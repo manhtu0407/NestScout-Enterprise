@@ -1158,6 +1158,20 @@ pub(crate) fn research_intent<'a, 'b>(
 #[derive(Default)]
 pub(crate) struct Understood { pub(crate) cleared: bool, pub(crate) job: Option<String>, pub(crate) quantity: Option<u64> }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn completed_args(args: &Value, latest: &str, task: Option<&Value>, understood: &Understood) -> Value {
+    let mut args = args.clone();
+    let Some(scope) = args["case_id"].as_str().and_then(scope_for) else { return args; };
+    if !args["units"].as_u64().is_some_and(|units| scope.units.contains(&units)) {
+        let only = |text: &str| { let found = stated_quantity(scope, text); (found.len() == 1).then(|| found.into_iter().next()).flatten() };
+        let drafted = task.and_then(|task| task["artifact"]["draft"]["description"].as_str());
+        let known = understood.quantity.or_else(|| only(latest)).or_else(|| drafted.and_then(only)).filter(|units| scope.units.contains(units));
+        if let Some(units) = known { args["units"] = json!(units); }
+    }
+    if args["scope_confirmed"] != true && price_requested(latest) && understood.job.as_deref().is_some_and(|job| scope.asked(job) || scope.asked(&uncounted(job))) { args["scope_confirmed"] = json!(true); }
+    args
+}
+
 pub(crate) fn priced_intent<'a, 'b>(
     args: &'a Value, latest: &str, items: impl Iterator<Item = &'b Value>,
     task: Option<&Value>, conversation: &str, understood: &Understood,
@@ -1193,7 +1207,7 @@ pub(crate) fn priced_intent<'a, 'b>(
             && readiness["scope_ready"] == true && readiness["units"] == units
             && readiness["case_id"] == case && readiness["draft_fingerprint"] == fingerprint(draft)
     }) {
-        return Err("explicit_current_price_request_and_quantity_required");
+        return Err(if price_requested(latest) { "explicit_current_price_request_and_quantity_required" } else { "price_question_required" });
     }
     if let Some(id) = args.get("task_id")
         && !task.is_some_and(|task| task["id"] == *id && describes(task, conversation, case)) {
@@ -1291,6 +1305,18 @@ fn recovery_source(task: &Value) -> bool {
         && artifact["effect_result"]["status"] == "succeeded" && artifact["effect_result"]["resource_kind"] == "service_request"
         && artifact["effect_result"]["resource_id"].as_str().is_some_and(|id| !id.is_empty())
         && !artifact["pricing_recovery"].is_object()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn with_quantity(artifact: &Value) -> Option<String> {
+    let (draft, understanding) = (&artifact["draft"], &artifact["understanding"]);
+    let units = understanding["price_job"]["quantity"].as_u64()?;
+    let description = draft["description"].as_str().filter(|text| !text.trim().is_empty())?;
+    let mut scopes = SCOPES.iter().filter(|scope| draft["service_id"] == scope.service && scope.describes(description));
+    let scope = scopes.next()?;
+    let partial = scope.sizing == Sizing::Area && matches!(understanding["coverage"].as_str(), Some("many" | "unsure"));
+    if scopes.next().is_some() || partial || !scope.units.contains(&units) || !stated_quantity(scope, description).is_empty() || description_units(scope, description).is_some() { return None; }
+    Some(format!("{}\nSố lượng: {units} {}", description.trim_end(), scope.unit.label()))
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -1426,6 +1452,17 @@ pub(crate) fn without_absent_control(text: &str, facts: &Value) -> String {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+fn worker_sets_the_price(text: &str) -> bool {
+    static QUOTES: OnceLock<Regex> = OnceLock::new();
+    const APART: [&str; 13] = ["khong", "chua", "ban", "khach", "kael", "nestscout", "minh", "truoc khi", "theo", "neu", "dung", "sau khi", "chap nhan"];
+    let quotes = QUOTES.get_or_init(|| Regex::new(r"\btho((?: \w+){0,9}?) (?:bao gia|bao lai gia|chot gia|ra gia|dua gia|dua ra gia|dinh gia|chot duoc gia|bao muc gia|moi chot duoc|(?:bao|chot|tinh|quyet dinh|xac nhan)(?: \w+){0,3} chi phi)\b").expect("a worker who names the price"));
+    normalize(text).split(['.', '!', '?', '\n', ';']).any(|sentence| {
+        let plain = sentence.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        quotes.captures_iter(&plain).any(|found| !APART.iter().any(|word| has_phrase(&found[1], word)))
+    })
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static str> {
     const BOOKING: [&str; 12] = ["da dat lich", "lich da duoc dat", "da xac nhan lich", "lich da duoc xac nhan", "da chot lich", "lich hen da duoc chot",
         "dat lich thanh cong", "da tao don", "don da duoc tao", "booking is confirmed", "has been booked", "is booked"];
@@ -1437,6 +1474,7 @@ pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static st
     const LOOKED_UP: [&str; 11] = ["lan tra nay", "da tra gia", "da tra cuu gia", "tra khong ra", "khong ra so", "chua tra duoc muc gia", "chua tra ra", "khong tim thay gia", "chua tim thay gia", "chua tim duoc gia", "khong tim duoc gia"];
     let state = facts["job_state_read"] == true;
     let submitted = facts["request_submitted"] == true;
+    if facts["price_comes_first"] == true && worker_sets_the_price(text) { return Some("order"); }
     if facts["price_lookup_refused"] == true && LOOKED_UP.iter().any(|words| has_phrase(&normalize(text), words)) { return Some("research"); }
     for sentence in normalize(&text.replace(" nhưng ", ", ")).split(['.', '!', '?', '\n', ';']) {
         let mut conditional = false;
@@ -1689,9 +1727,11 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
             Some(COVERAGE_ANSWER) => "Kael cần biết diện tích bạn nêu là cả nhà hay một phần trước khi tra giá.",
             Some(STATED_DANGER) => "Bạn cho biết có dấu hiệu nguy hiểm hoặc chưa chắc là an toàn, nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp trước khi báo giá.",
             Some("professional_assessment_required") => "Hạng mục này cần xem điều kiện thực tế nên Kael chưa báo giá được. Bạn có thể gửi yêu cầu kèm vài ảnh và mô tả ngắn để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
-            Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required"
-                | "unsupported_capacity_or_equipment") =>
-                "Kael chưa tra giá cho yêu cầu này. Cần làm rõ phạm vi, điều kiện và số lượng để tìm mức giá phù hợp.",
+            Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required") =>
+                "Kael chưa tra giá vì chưa rõ phạm vi hoặc số lượng. Bạn nhắn cụ thể cần làm gì và làm mấy cái, Kael tra giá ngay. Bạn cũng có thể gửi yêu cầu trước; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
+            Some("price_question_required") => "Gửi yêu cầu xong Kael tra giá ngay. Muốn xem giá trước khi gửi, bạn nhắn \"tra giá\".",
+            Some("unsupported_capacity_or_equipment") =>
+                "Kael chưa có mức giá chung cho loại máy hoặc công suất này. Bạn có thể gửi yêu cầu để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("seat_count_required") => "Kael cần biết sofa có mấy chỗ ngồi để tra đúng mức giá.",
             Some("screen_size_required") => "Kael cần biết tivi bao nhiêu inch để tra đúng mức giá.",
             Some("one_job_per_price_required") => "Yêu cầu này đang có nhiều hơn một việc nên Kael chưa tra giá. Hãy tách riêng từng việc để có mức giá đúng.",
@@ -2015,6 +2055,15 @@ mod tests {
             assert_eq!((unsupported_claim(text, &refused), unsupported_claim(text, &none)), (Some("research"), None), "{text}");
         }
         assert_eq!(unsupported_claim("Việc này cần xem thực tế nên Kael chưa tra giá.", &refused), None);
+        let priced_first = json!({"price_comes_first": true});
+        for text in ["Bạn muốn mình mở phiếu xác nhận, rồi khi thợ nhận việc và báo giá thì mình theo tiếp không?", "Chi phí tùy loại vòi, nên thợ sẽ phải xem tại chỗ mới chốt được.",
+            "Gửi xong thợ sẽ kiểm tra rồi báo giá cho bạn.", "Thợ sẽ kiểm tra tại chỗ và xác nhận nguyên nhân cùng chi phí."] {
+            assert_eq!((unsupported_claim(text, &priced_first), unsupported_claim(text, &none)), (Some("order"), None), "{text}");
+        }
+        for text in ["Bạn chấp nhận giá trước, sau đó NestScout tìm thợ nhận làm đúng mức này.", "NestScout chỉ tìm thợ sau khi bạn chốt giá trong mục Báo giá.", "Thợ không báo giá, giá do Kael tra.",
+            "Thợ kiểm tra trực tiếp trước khi báo giá.", "Thợ nhận việc theo đúng giá bạn đã chốt."] {
+            assert_eq!(unsupported_claim(text, &priced_first), None, "{text}");
+        }
         assert_eq!(unsupported_claim("Mình đã đặt lịch cho căn hộ của bạn.", &none), Some("commitment"));
         assert_eq!(unsupported_claim("Đơn đã được tạo cho bạn.", &none), Some("commitment"));
         assert_eq!(unsupported_claim("Đơn đã được tạo cho bạn.", &json!({"request_submitted":true})), None);
@@ -2695,6 +2744,23 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
     }
 
     #[test]
+    fn a_price_lookup_fills_in_what_the_customer_already_said() {
+        let latest = "mà thôi chỗ điện t kêu anh thợ quen r, sửa cái vòi thôi. bao nhiêu tiền vậy";
+        let known = Understood { cleared: false, job: Some("sửa cái vòi".into()), quantity: Some(1) };
+        let bare = json!({"case_id":"plumbing.tap-drip","units":null,"scope_confirmed":false});
+        let case = json!({"source_id":"plumbing.tap-drip","source_kind":"synthetic_case","citation_ref":"kael:example"});
+        assert_eq!(priced_intent(&bare, latest, [&case].into_iter(), None, "conversation", &known).err(), Some("bounded_scope_or_quantity_required"));
+        let filled = completed_args(&bare, latest, None, &known);
+        assert_eq!(priced_intent(&filled, latest, [&case].into_iter(), None, "conversation", &known).map(|intent| intent.units), Ok(1));
+        let other = Understood { cleared: false, job: Some("thay cả vòi mới".into()), quantity: Some(1) };
+        assert_eq!(completed_args(&bare, latest, None, &other)["scope_confirmed"], false);
+        let kept = json!({"case_id":"plumbing.tap-drip","units":2,"scope_confirmed":true});
+        assert_eq!(completed_args(&kept, latest, None, &known), kept);
+        let drafted = json!({"artifact":{"draft":{"description":"Sửa 2 vòi rửa chén bị rỉ nước"}}});
+        assert_eq!(completed_args(&bare, "sửa vòi giá sao", Some(&drafted), &Understood::default())["units"], 2);
+    }
+
+    #[test]
     fn thirteen_priced_jobs_are_told_apart_and_never_priced_together() {
         assert_eq!(SCOPES.len(), JOBS.len());
         for (case, service, units, latest) in JOBS {
@@ -2777,13 +2843,14 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let case = json!({"source_id":"minor_repairs.lock-replace","source_kind":"synthetic_case","citation_ref":"kael:example"});
         let read = |latest: &str, quantity: Option<u64>, task: Option<&Value>| priced_intent(&lock, latest, [&case].into_iter(), task, "conversation", &Understood { quantity, ..Understood::default() }).err();
         assert_eq!((read("Thay khóa cửa phòng giá bao nhiêu?", Some(1), None), read("Thay khóa cửa phòng giá bao nhiêu?", None, None)), (None, Some("explicit_current_price_request_and_quantity_required")));
-        for latest in ["Mỗi phòng thay khóa cửa giá bao nhiêu?", "Thay 2 khóa cửa phòng giá bao nhiêu?", "Thay khóa cửa phòng giúp mình"] {
+        for latest in ["Mỗi phòng thay khóa cửa giá bao nhiêu?", "Thay 2 khóa cửa phòng giá bao nhiêu?"] {
             assert_eq!(read(latest, Some(1), None), Some("explicit_current_price_request_and_quantity_required"), "{latest}");
         }
+        assert_eq!(read("Thay khóa cửa phòng giúp mình", Some(1), None), Some("price_question_required"));
         let unsafe_door = json!({"id":"draft","conversation_id":"conversation","kind":"service_request","status":"running","artifact":{"understanding":{"danger":"confirmed"},"draft":{"service_id":"minor-repair","description":"Thay 1 khóa cửa phòng","missing":[]}}});
         assert_eq!(read("Thay 1 khóa cửa phòng giá bao nhiêu?", None, Some(&unsafe_door)), Some(STATED_DANGER));
         for (case, latest) in [("plumbing.tap-drip", "Vòi bếp rò nước nhiều em ơi, sửa 1 vòi giúp chị"), ("air_conditioning.deep-clean", "Vệ sinh 1 máy lạnh, máy bám bụi nhiều anh ơi")] {
-            assert_eq!(intent_for(&args(case), latest, None).err(), Some("explicit_current_price_request_and_quantity_required"), "{latest}");
+            assert_eq!(intent_for(&args(case), latest, None).err(), Some("price_question_required"), "{latest}");
         }
         let home = json!({"case_id":"cleaning.whole-home","units":60,"scope_confirmed":true});
         assert_eq!(intent_for(&home, "Tổng vệ sinh nhà 60m2 gần trường học giá bao nhiêu?", None).err(), None);

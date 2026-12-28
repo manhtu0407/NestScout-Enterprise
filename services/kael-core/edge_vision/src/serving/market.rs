@@ -387,13 +387,22 @@ impl Session {
     pub async fn ask(&self, args: &Value) -> Result<Execution, Fault> {
         let desk = &self.desk;
         if self.sovereign.is_none() || self.question.get() { return Ok(unrepeated("one_question_at_a_time")); }
-        let asked = self.rule("understanding_ask", json!({"args": args, "tasks": desk.tasks.all(), "conversation": desk.conversation, "run_id": desk.run, "reading": self.reading(), "latest": self.message()})).unwrap_or_default();
+        let asked = self.rule("understanding_ask", json!({"args": args, "tasks": desk.tasks.all(), "conversation": desk.conversation, "run_id": desk.run, "reading": self.reading(), "latest": self.message(), "parted": self.parted.get()})).unwrap_or_default();
+        if asked["error"] == "different_jobs_in_one_line" {
+            self.parted.set(true);
+            return Ok(Execution { outcome: "denied", content: json!({"error": "different_jobs_in_one_line", "notice": "This line names different kinds of work. If the user wants each of them done, first save one draft for each with task_create and service_request_draft, with the address and time already given, then ask about one of them. If it is really one job, call this tool again as it is."}), task: None });
+        }
+        if asked["error"] == "quantity_already_given" {
+            return Ok(Execution { outcome: "denied", content: json!({"error": "quantity_already_given", "notice": "The customer already gave this quantity and it is saved with the job. Do not ask again. If they want a price, call knowledge_search and price_estimate_preview now with that quantity."}), task: None });
+        }
+        let mut asked = asked;
+        if asked["artifact"]["draft"].is_object() { crate::calendar::settle(&mut asked["artifact"]["draft"], wall_ms()); }
         if asked["error"].is_string() || !asked["artifact"].is_object() { return Ok(unrepeated(asked["error"].as_str().unwrap_or("question_unavailable"))); }
         let task = desk.tasks.get(&asked["task_id"]);
         let (title, status, summary) = match &task {
             Some(task) => {
                 let (status, summary) = draft_progress(task, &asked["artifact"]);
-                (task["title"].clone(), status, summary)
+                (task["title"].clone(), if status == "waiting_for_approval" { "waiting_for_input".to_owned() } else { status }, summary)
             }
             None => (asked["title"].clone(), "waiting_for_input".to_owned(), "Kael đang hỏi thêm để hiểu đúng việc".to_owned()),
         };
@@ -403,7 +412,7 @@ impl Session {
         *self.asked.borrow_mut() = asked["prompt"].as_str().map(str::to_owned);
         let draft = &asked["artifact"]["draft"];
         Ok(Execution::ok(json!({"status": "shown_to_user", "question": asked["prompt"], "saved": {"location": text_or(&draft["location"], ""), "preferred_time": text_or(&draft["preferred_time"], "")},
-            "notice": "The question is on screen. End this reply now with at most one short sentence and wait for the answer. Say an address or a time is recorded only when it is under saved."}), id_of(&saved)))
+            "notice": "The question is on screen right below your reply, so never call it the question above. End this reply now with at most one short sentence and wait for the answer. Say an address or a time is recorded only when it is under saved."}), id_of(&saved)))
     }
 
     pub async fn first_things_first(&self, tool: &str, args: &Value) -> Result<Option<Execution>, Fault> {

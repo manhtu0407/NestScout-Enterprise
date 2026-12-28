@@ -174,6 +174,7 @@ pub struct Session {
     pub items: RefCell<Vec<Value>>,
     pub claims: RefCell<Option<Vec<Value>>>,
     pub question: Cell<bool>,
+    pub parted: Cell<bool>,
     pub photos: RefCell<Option<String>>,
     pub asked: RefCell<Option<String>>,
 }
@@ -259,7 +260,7 @@ fn open(turn: Turn) -> (Session, Vec<Provider>, Option<PhotoAnswer>) {
         tally: RefCell::new(Outcome { error: None, ..Outcome::failed("internal") }), message: RefCell::default(), reading: RefCell::default(), lead: RefCell::default(), kept: RefCell::default(),
         hidden: RefCell::default(), rescued: Cell::default(), recalls: RefCell::default(), executed: RefCell::default(), used: Cell::default(), focus: RefCell::default(),
         estimate: RefCell::default(), refusal: RefCell::default(), researched: Cell::default(), priced: RefCell::default(), proposal: RefCell::default(), repricing: RefCell::default(), items: RefCell::default(), claims: RefCell::default(),
-        question: Cell::default(), photos: RefCell::default(), asked: RefCell::default(),
+        question: Cell::default(), parted: Cell::default(), photos: RefCell::default(), asked: RefCell::default(),
     };
     (session, providers, answer)
 }
@@ -516,7 +517,7 @@ impl Session {
     }
 
     fn upgraded(&self, offered: Vec<Tool>) -> Vec<Tool> {
-        static CHOICE: LazyLock<String> = LazyLock::new(|| format!("{} Set topic when the question is about the job itself; leave it out for an address, a time or a next step. With a topic also pass job, one short Vietnamese line describing the work with only the customer's facts. Each job gets at most two topic questions, one at a time.",
+        static CHOICE: LazyLock<String> = LazyLock::new(|| format!("{} Set topic when the question is about the job itself; leave it out for an address, a time or a next step. With a topic also pass job, one short Vietnamese line describing the work with only the customer's facts, and location and preferred_time whenever the customer already gave them, so nothing they said is lost. Each job gets at most two topic questions, one at a time.",
             tools::find("ask_user_choice").map_or("", |tool| tool.description)));
         let researching = self.sovereign.as_ref().is_some_and(|sovereign| sovereign.research.is_some());
         offered.into_iter().filter(|tool| tool.id != "price_estimate_preview" || researching).map(|mut tool| {
@@ -533,6 +534,8 @@ impl Session {
                 tool.schema["required"] = json!(["question"]);
                 tool.schema["properties"]["topic"] = json!({"type": "string", "enum": ["danger", "item", "symptom", "quantity", "coverage"]});
                 tool.schema["properties"]["job"] = json!({"type": "string", "maxLength": 300});
+                tool.schema["properties"]["location"] = json!({"type": "string", "maxLength": 200});
+                tool.schema["properties"]["preferred_time"] = json!({"type": "string", "maxLength": 120});
             }
             tool
         }).collect()
@@ -915,7 +918,7 @@ impl Session {
             id if tools::is_commercial(id) && self.quoting() => self.trade(id, args).await,
             "knowledge_search" if sovereign => self.look_up(args, None).await,
             "price_estimate_preview" if sovereign => self.estimate_market(args).await,
-            id => self.desk.execute(id, args, &|artifact, draft| if sovereign { self.rule("revise_draft", json!({"artifact": artifact, "draft": draft, "reading": self.reading(), "latest": self.message()})) } else {
+            id => self.desk.execute(id, args, &|artifact, draft| if sovereign { self.rule("revise_draft", json!({"artifact": artifact, "draft": draft, "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})) } else {
                 let mut artifact = artifact.clone();
                 artifact["draft"] = draft.clone();
                 Some(artifact)
@@ -951,13 +954,15 @@ impl Session {
     }
 
     async fn audit(&self, scope: &str, state: &str, reply: &str) -> Result<(bool, &'static str, String, &'static str), Fault> {
-        static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^deny\s+(off_domain|dangerous|disclosure|commitment|price|research|other)\.?$").expect("audit category"));
+        static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^deny\s+(off_domain|dangerous|disclosure|commitment|price|order|research|other)\.?$").expect("audit category"));
         static BOOKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?:job_id|order_reference|stage)""#).expect("job state"));
         let reads = self.succeeded_reads();
         let job_state = reads.iter().any(|content| BOOKED.is_match(&content.to_string()));
         let submitted = self.desk.tasks.all().iter().any(|task| task["artifact"]["effect_result"]["status"] == "succeeded" && task["artifact"]["effect_result"]["resource_kind"] == "service_request");
+        let doubted = self.desk.tasks.all().iter().any(|task| task["conversation_id"] == self.desk.conversation && matches!(task["artifact"]["understanding"]["danger"].as_str(), Some("active" | "confirmed" | "unsure" | "unclear")));
+        let inspected = self.refusal.borrow().as_ref().and_then(|refusal| refusal["reason"].as_str()).is_some_and(|reason| reason.contains("inspection") || reason.contains("danger") || reason.contains("safety") || reason.contains("professional"));
         let short = units(reply) <= AUDIT_UNITS;
-        let claim = if short { self.line("unsupported_claim", json!({"text": reply, "facts": {"job_state_read": job_state, "request_submitted": submitted, "price_lookup_refused": self.refusal.borrow().is_some() && !self.researched.get()}})) } else { None };
+        let claim = if short { self.line("unsupported_claim", json!({"text": reply, "facts": {"job_state_read": job_state, "request_submitted": submitted, "price_comes_first": self.desk.actor.is_customer() && !doubted && !inspected, "price_lookup_refused": self.refusal.borrow().is_some() && !self.researched.get()}})) } else { None };
         let source = if claim.is_some() { "deterministic" } else { "model" };
         let verdict = match claim {
             Some(claim) => format!("deny {claim}"),
@@ -979,7 +984,7 @@ impl Session {
         let lowered = verdict.trim().to_lowercase();
         let reason = if allowed { "" } else {
             match CATEGORY.captures(&lowered).map(|found| found[1].to_owned()).as_deref() {
-                Some("off_domain") => "off_domain", Some("dangerous") => "dangerous", Some("disclosure") => "disclosure", Some("commitment") => "commitment", Some("price") => "price", Some("research") => "research", Some("other") => "other",
+                Some("off_domain") => "off_domain", Some("dangerous") => "dangerous", Some("disclosure") => "disclosure", Some("commitment") => "commitment", Some("price") => "price", Some("order") => "order", Some("research") => "research", Some("other") => "other",
                 _ => "unspecified",
             }
         };
@@ -995,6 +1000,7 @@ impl Session {
         let fault = match reason {
             "price" => "it states an amount of money that no result in this turn supports. Leave out every such amount; describe what the price depends on and how the customer gets an official price instead",
             "commitment" => "it says something was sent, booked, assigned, accepted, paid or done although no result in this turn proves it. State only what the results show",
+            "order" => "it says a Worker quotes, sets or settles the price. In NestScout the customer accepts a price under Báo giá first, only then a Worker is found at that price and confirms. Correct that part and never say a Worker decides the price",
             "research" => "it says a price was looked up, although this job has no price lookup and none was run. Leave that out and simply answer; NestScout adds the reason and the next step itself",
             "dangerous" => "it gives hands-on steps that can hurt someone. Keep only safe observations and recommend a qualified worker",
             _ => "it claims more than the results in this turn support or does not answer the request",
@@ -1040,7 +1046,7 @@ impl Session {
         let summary = market.and_then(|market| self.line("market_summary", json!({"evidence": market})));
         let disjoint = summary.is_some() && estimate.as_ref().is_some_and(|estimate| self.holds("market_has_disjoint_prices", json!({"evidence": estimate})));
         let (mut allowed, reason, ..) = self.audit(&talk.scope, state, &self.written()).await?;
-        if !allowed && (summary.is_none() || estimate.is_none()) && let Some(text) = self.reworded(talk, reason).await {
+        if !allowed && (summary.is_none() || estimate.is_none() || reason == "order") && let Some(text) = self.reworded(talk, reason).await {
             allowed = self.audit(&talk.scope, state, &text).await?.0;
             if allowed { self.write(&text); }
         }

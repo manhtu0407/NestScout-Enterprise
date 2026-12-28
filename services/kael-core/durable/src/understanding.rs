@@ -30,7 +30,7 @@ fn missing_facts(understanding: &Value) -> Vec<&'static str> {
     let mut lines = Vec::new();
     match understanding["danger"].as_str() {
         Some("active" | "confirmed") => lines.push("khách báo có dấu hiệu nguy hiểm, thợ kiểm tra trước khi báo giá."),
-        Some("unsure" | "unclear") => lines.push("khách chưa xác nhận chỗ này có an toàn hay không, thợ kiểm tra trước khi báo giá."),
+        Some("unsure" | "unclear") => lines.push("chưa chắc chỗ này an toàn, thợ kiểm tra trước khi báo giá."),
         _ => {}
     }
     match understanding["coverage"].as_str() {
@@ -58,6 +58,7 @@ pub(crate) fn after_revision(understanding: &Value, before: &Value, after: &Valu
     let (before, after) = (before["service_id"].as_str().unwrap_or_default(), after["service_id"].as_str().unwrap_or_default());
     if before != after && !before.is_empty() {
         kept["coverage"] = Value::Null;
+        if kept["price_job"].is_object() { kept["price_job"] = Value::Null; }
         if kept["danger"] == "cleared" { kept["danger"] = Value::String("none".into()); }
     }
     kept
@@ -84,6 +85,19 @@ mod turn {
     pub(crate) fn open_drafts<'a>(tasks: &'a Value, conversation: &str) -> Vec<&'a Value> {
         tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request"
             && matches!(task["status"].as_str(), Some("running" | "waiting_for_input")) && task["artifact"]["pricing_recovery"].is_null()).collect()
+    }
+
+    fn on_card<'a>(tasks: &'a Value, conversation: &str, reading: &Value, latest: &str) -> Option<&'a Value> {
+        let (said, about) = (subjects(latest), about(reading, latest));
+        let shown: Vec<&Value> = tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request"
+            && task["status"] == "waiting_for_approval" && task["artifact"]["pricing_recovery"].is_null() && about.is_none_or(|service| filed(task) == service))
+            .filter(|task| said.is_empty() || held(task).is_empty() || !said.is_disjoint(&held(task))).collect();
+        if about.is_none() && shown.len() > 1 { return None; }
+        shown.into_iter().max_by_key(|task| task["updated_at"].as_str().unwrap_or_default())
+    }
+
+    pub(crate) fn meant<'a>(tasks: &'a Value, conversation: &str, reading: &Value, latest: &str) -> Option<&'a Value> {
+        focus(tasks, conversation, reading, latest).or_else(|| on_card(tasks, conversation, reading, latest))
     }
 
     fn current(artifact: &Value) -> Value {
@@ -193,30 +207,44 @@ mod turn {
         if let [task] = fitting.as_slice() { Some(task) } else { None }
     }
 
+    fn warned_about(text: &str) -> Subjects {
+        static TURN: OnceLock<Regex> = OnceLock::new();
+        let turn = TURN.get_or_init(|| Regex::new(r"(?i)[,.;:!?\n]|\b(?:mà|nhưng|nhung|còn)\b").expect("where a sentence turns to something else"));
+        let trades: std::collections::HashSet<&str> = turn.split(text).filter(|part| warned(part)).flat_map(subjects).map(|(_, service)| service).collect();
+        subjects(text).into_iter().filter(|(_, service)| trades.is_empty() || trades.contains(service)).collect()
+    }
+
     pub(crate) fn remembered(reading: &Value, tasks: &Value, conversation: &str, previous: &Value, latest: &str) -> Value {
         let mut reading = reading.clone();
         if reading["danger"] != "none" || !priced(&reading) && !price_question(latest) { return reading; }
-        let near = focus(tasks, conversation, &reading, latest);
+        let near = meant(tasks, conversation, &reading, latest);
         if near.and_then(|task| waiting(&task["artifact"])).is_some_and(|asked| asked["topic"] == "danger") { return reading; }
         let topic = Some(subjects(latest)).filter(|said| !said.is_empty()).or_else(|| near.map(held)).unwrap_or_default();
         let service = reading["service"].as_str().or(near.map(filed).filter(|filed| !filed.is_empty()));
         let earlier: Vec<&str> = previous.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let gas = |items: &Subjects| items.iter().any(|(item, _)| *item == "gas");
-        let answers: Vec<(Subjects, usize, bool)> = open_drafts(tasks, conversation).into_iter().filter(|task| cleared(&task["artifact"])).filter_map(|task| {
+        let said_at = |task: &Value| {
             let answer = asked(&task["artifact"]["understanding"], "danger")?["answer"].as_str()?;
+            earlier.iter().rposition(|text| shortened(text) == answer)
+        };
+        let jobs = || tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request");
+        let answers: Vec<(Subjects, usize, bool)> = jobs().filter(|task| cleared(&task["artifact"])).filter_map(|task| {
             let held = held(task);
             let about_gas = filed(task) != "electric" || gas(&held);
-            Some((held, earlier.iter().rposition(|text| shortened(text) == answer)?, about_gas))
+            Some((held, said_at(task)?, about_gas))
         }).collect();
+        let replies: Vec<usize> = jobs().filter(|task| matches!(task["artifact"]["understanding"]["danger"].as_str(), Some("cleared" | "unsure"))).filter_map(said_at).collect();
         let doubted = earlier.iter().enumerate().any(|(at, text)| {
-            if !warned(text) { return false; }
-            let mut named = subjects(text);
+            if !warned(text) || replies.contains(&at) { return false; }
+            let whole = subjects(text);
+            let mut named = warned_about(text);
             if plugged(text) { named.insert(("o cam", "electric")); }
             let wiring = named.iter().any(|(item, _)| matches!(*item, "day dien" | "tu dien" | "cau dao")) && topic.iter().any(|(_, service)| *service == "electric");
             let shower = [&named, &topic].iter().all(|items| items.iter().any(|(item, _)| matches!(*item, "voi" | "nuoc nong")));
             let related = named.is_empty() || wiring || shower || if topic.is_empty() { service.is_none_or(|service| named.iter().any(|(_, of)| *of == service)) } else { !topic.is_disjoint(&named) };
-            related && !answers.iter().any(|(held, answered, _)| *answered > at && (held.is_empty() || !held.is_disjoint(if topic.is_empty() { &named } else { &topic })))
-                || gas(&named) && !answers.iter().any(|(_, answered, about_gas)| *answered > at && *about_gas)
+            let beside = !related && !topic.is_disjoint(&whole) && !replies.iter().any(|answered| *answered > at);
+            beside || related && !answers.iter().any(|(held, answered, _)| *answered > at && (held.is_empty() || !held.is_disjoint(if topic.is_empty() { &named } else { &topic })))
+                || gas(&whole) && !answers.iter().any(|(_, answered, about_gas)| *answered > at && *about_gas)
         });
         if !doubted { return reading; }
         reading["danger"] = json!("unclear");
@@ -267,7 +295,11 @@ mod turn {
 
     fn amount_answered(options: &Value, latest: &str, reading: &Value) -> Option<u64> {
         static AMOUNT: OnceLock<Regex> = OnceLock::new();
-        if let Some(option) = chosen(options, latest) { return option.parse().ok(); }
+        if let Some(option) = chosen(options, latest) {
+            let words = normalize(option);
+            if ["hon", "tren", "duoi", "it nhat", "toi thieu", "tro len", "khoang"].iter().any(|bound| has_phrase(&words, bound)) { return None; }
+            return match reading::amounts(option)[..] { [only] if only > 0 => Some(only), _ => None };
+        }
         let plain = normalize(latest);
         let amount = AMOUNT.get_or_init(|| Regex::new(r"^(?:(?:da|vang|chi|co|khoang|tam|can|lam|chac|em|e|minh|tong|cong) )*((?:[0-9]{1,3}|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)(?: (?:muoi|mot|hai|ba|bon|nam|sau|bay|tam|chin))*)(?: (?:thoi|a|nha|nhe|em|anh|chi|shop|ban|do|luon))*$").expect("nothing but an amount"));
         let one = |found: Vec<u64>| if let [only] = found.as_slice() { Some(*only).filter(|only| *only > 0) } else { None };
@@ -306,6 +338,15 @@ mod turn {
         }
     }
 
+    fn told(artifact: &mut Value, topic: Option<&str>, options: &Value, answer: &str) {
+        let Some(description) = artifact["draft"]["description"].as_str().filter(|text| !text.trim().is_empty()) else { return; };
+        let shareable = chosen(options, answer).is_some() || !answer.chars().any(|ch| ch.is_ascii_digit());
+        if matches!(topic, Some("item" | "symptom")) && shareable && !has_phrase(&normalize(description), &normalize(answer)) {
+            artifact["draft"]["description"] = json!(format!("{}\nKhách cho biết: {}", description.trim_end(), shortened(answer.trim())));
+        }
+        if let Some(counted) = crate::market_evidence::with_quantity(artifact) { artifact["draft"]["description"] = json!(counted); }
+    }
+
     fn settled(artifact: &mut Value, reading: &Value) {
         if waiting(artifact).is_none() && next(artifact, reading).is_none() { artifact["understanding"]["price_request"] = Value::Null; }
     }
@@ -318,7 +359,28 @@ mod turn {
             artifact["understanding"] = understanding;
             settled(&mut artifact, reading);
         }
+        if let Some(counted) = crate::market_evidence::with_quantity(&artifact) { artifact["draft"]["description"] = json!(counted); }
         described(&mut artifact);
+        artifact
+    }
+
+    pub(crate) fn redrafted(artifact: &Value, tasks: &Value, conversation: &str, reading: &Value, latest: &str) -> Value {
+        let mut artifact = seeded(artifact, reading, latest);
+        let own = artifact["draft"]["service_id"].as_str().unwrap_or_default().to_owned();
+        let told = artifact["draft"]["description"].as_str().unwrap_or_default().lines().filter(|line| !line.trim_start().starts_with(NOTE)).collect::<Vec<_>>().join("\n");
+        let harmful_here = |text: &str| subjects(text).iter().any(|(item, _)| *item == "gas") || warned(text) && warned_about(text).iter().any(|(_, service)| *service == own);
+        if own.is_empty() || artifact["understanding"]["danger"] != "unclear" || asked(&artifact["understanding"], "danger").is_some() || harmful_here(&told) { return artifact; }
+        let carried = tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request"
+            && (task["status"] != "cancelled" || asked(&task["artifact"]["understanding"], "danger").is_some())).any(|task| {
+            let text = [&task["title"], &task["artifact"]["draft"]["description"]].into_iter().filter_map(Value::as_str).collect::<Vec<_>>().join(". ");
+            let apart = if filed(task).is_empty() { let trades = subjects(&text); !trades.is_empty() && trades.iter().all(|(_, service)| *service != own) } else { filed(task) != own };
+            apart && warned(&text) && !subjects(&text).iter().any(|(item, _)| *item == "gas")
+        });
+        if carried {
+            artifact["understanding"]["danger"] = json!("none");
+            if let Some(ask) = artifact["understanding"]["ask"].as_array_mut() { ask.retain(|topic| topic != "danger"); }
+            described(&mut artifact);
+        }
         artifact
     }
 
@@ -384,10 +446,13 @@ mod turn {
         }
         if open.is_some() && held.is_string() {
             if let Some(amount) = open.as_ref().filter(|_| topic == Some("quantity")).and_then(|open| amount_answered(&open["options"], latest, reading)) {
-                let job = if held_job["text"] == held { held_job["job"].clone() } else { Value::Null };
+                let job = if held_job["text"] == held || subjects(held.as_str().unwrap_or_default()).is_empty() { held_job["job"].clone() } else { Value::Null };
                 understanding["price_job"] = json!({"text": held, "job": job, "quantity": amount});
             } else { understanding["price_job"] = held_job; }
             understanding["price_request"] = held;
+        } else if let Some(amount) = open.as_ref().filter(|_| topic == Some("quantity")).and_then(|open| amount_answered(&open["options"], latest, reading)) {
+            if !understanding["price_job"].is_object() { understanding["price_job"] = json!({"text": clipped(latest), "job": null}); }
+            understanding["price_job"]["quantity"] = json!(amount);
         }
         let mut artifact = scheduled(&task["artifact"], latest, true);
         let timed = artifact["draft"]["preferred_time"] != task["artifact"]["draft"]["preferred_time"];
@@ -402,6 +467,8 @@ mod turn {
         let latest_request = if resume { artifact["understanding"]["price_request"].take() } else { Value::Null };
         settled(&mut artifact, &reading);
         if !timed && task["artifact"]["understanding"].is_null() && artifact["understanding"] == current(&Value::Null) { return None; }
+        let answered = artifact["understanding"]["asked"].as_array().and_then(|asked| asked.last()).is_some_and(|asked| asked["state"] == "answered");
+        if let Some(open) = open.as_ref().filter(|_| answered) { told(&mut artifact, topic, &open["options"], latest); }
         described(&mut artifact);
         (artifact != task["artifact"]).then(|| json!({"artifact": artifact, "resume": latest_request, "reading": reading, "settled": topic}))
     }
@@ -416,6 +483,7 @@ mod turn {
         let wanted = |topic: &str| [&reading["ask"], &understanding["ask"]].iter().any(|topics| topics.as_array().is_some_and(|topics| topics.iter().any(|entry| entry == topic)));
         if service == Some("house-cleaning") && understanding["coverage"].is_null() && open("coverage") && (understanding["price_request"].is_string() || wanted("coverage")) { return Some("coverage"); }
         TOPICS.iter().copied().filter(|topic| !matches!(*topic, "danger" | "coverage")).find(|topic| wanted(topic) && open(topic)
+            && !(*topic == "quantity" && understanding["price_job"]["quantity"].is_u64())
             && !(*topic == "quantity" && draft["description"].as_str().is_some_and(|text| !reading::amounts(text).is_empty())))
     }
 
@@ -430,29 +498,44 @@ mod turn {
         }
     }
 
+    fn given(artifact: &Value, args: &Value) -> Value {
+        let mut draft = artifact["draft"].clone();
+        if !draft.is_object() { return artifact.clone(); }
+        for (field, longest) in [("location", 200), ("preferred_time", 120)] {
+            let Some(said) = args[field].as_str().map(str::trim).filter(|said| (1..=longest).contains(&said.chars().count()) && !said.chars().any(char::is_control)) else { continue; };
+            if draft[field].as_str().is_some_and(|known| !known.trim().is_empty()) { continue; }
+            draft[field] = json!(said);
+            if let Some(missing) = draft["missing"].as_array_mut() { missing.retain(|name| name != field); }
+        }
+        if draft == artifact["draft"] { artifact.clone() } else { crate::market_evidence::revise_draft_artifact(artifact, &draft) }
+    }
+
     pub(crate) fn ask(input: &Value, conversation: &str, run_id: &str) -> Result<Value, &'static str> {
         let args = &input["args"];
         let reading = &input["reading"];
         let latest = input["latest"].as_str().unwrap_or_default();
         let topic = TOPICS.iter().copied().find(|topic| args["topic"] == *topic).ok_or("unknown_question_topic")?;
-        let near = focus(&input["tasks"], conversation, reading, latest);
+        let near = meant(&input["tasks"], conversation, reading, latest);
         let trade = near.map(filed).filter(|service| !service.is_empty()).or_else(|| about(reading, latest)).or(input["service"].as_str());
         let topic = if topic == "coverage" && trade.is_some_and(|service| !service.is_empty() && service != "house-cleaning") { "item" } else { topic };
         let (task_id, artifact) = match near {
             None if about(reading, latest).is_none() && topic != "danger" && !open_drafts(&input["tasks"], conversation).is_empty() => return Err("one_open_draft_required"),
             None => {
                 let job = [args["job"].as_str().unwrap_or_default(), latest].into_iter().map(str::trim).find(|text| !text.is_empty()).ok_or("job_description_required")?;
+                let trades: std::collections::HashSet<&str> = subjects(job).into_iter().map(|(_, service)| service).collect();
+                if trades.len() > 1 && input["parted"] != true { return Err("different_jobs_in_one_line"); }
                 let service = about(reading, latest).or(input["service"].as_str()).unwrap_or_default();
-                (Value::Null, seeded(&json!({"effect_required": true, "draft": {"description": job.chars().take(600).collect::<String>(), "location": "",
-                    "preferred_time": "", "service_id": service, "missing": ["location"]}}), reading, latest))
+                (Value::Null, seeded(&given(&json!({"effect_required": true, "draft": {"description": job.chars().take(600).collect::<String>(), "location": "",
+                    "preferred_time": "", "service_id": service, "missing": ["location"]}}), args), reading, latest))
             }
-            Some(task) => (task["id"].clone(), seeded(&task["artifact"], reading, latest)),
+            Some(task) => (task["id"].clone(), seeded(&given(&task["artifact"], args), reading, latest)),
         };
         let mut artifact = artifact;
         let mut understanding = current(&artifact);
         if waiting(&artifact).is_some() { return Err("one_question_at_a_time"); }
         if count(&understanding) >= MAX_ASKED { return Err("question_limit_reached"); }
         if asked(&understanding, topic).is_some() { return Err("already_asked"); }
+        if topic == "quantity" && !reading["quantity"].is_u64() && understanding["price_job"]["quantity"].is_u64() { return Err("quantity_already_given"); }
         if matches!(understanding["danger"].as_str(), Some("active" | "confirmed" | "unsure")) { return Err("professional_must_inspect_first"); }
         if understanding["danger"] == "unclear" && topic != "danger" { return Err("danger_question_comes_first"); }
         let service = artifact["draft"]["service_id"].as_str();
@@ -472,7 +555,8 @@ mod turn {
             }
         };
         if topic == "danger" { understanding["danger"] = json!("unclear"); }
-        if topic != "symptom" && priced(reading) && understanding["price_request"].is_null() { wants_price(&mut understanding, reading, latest); }
+        let looked_up = topic == "symptom" && artifact["diagnostic_readiness"]["scope_ready"] == true;
+        if priced(reading) && !looked_up && understanding["price_request"].is_null() { wants_price(&mut understanding, reading, latest); }
         if let Some(list) = understanding["asked"].as_array_mut() { list.push(json!({"topic": topic, "options": options, "run_id": run_id, "state": "waiting"})); }
         artifact["understanding"] = understanding;
         let title: String = artifact["draft"]["description"].as_str().and_then(|text| text.lines().next()).unwrap_or_default().chars().take(80).collect();
@@ -571,8 +655,10 @@ mod turn {
 
     pub(crate) fn refusal(input: &Value, conversation: &str, scope: &Scope) -> Option<&'static str> {
         let reading = &input["reading"];
-        let drafts = open_drafts(&input["tasks"], conversation);
-        let said = subjects(input["latest"].as_str().unwrap_or_default());
+        let latest = input["latest"].as_str().unwrap_or_default();
+        let mut drafts = open_drafts(&input["tasks"], conversation);
+        drafts.extend(on_card(&input["tasks"], conversation, reading, latest));
+        let said = subjects(latest);
         let (near, apart): (Vec<&Value>, Vec<&Value>) = drafts.into_iter().partition(|task| filed(task) == scope.service || filed(task).is_empty() && (said.is_empty() || held(task).is_empty() || !said.is_disjoint(&held(task))));
         if let Some(reason) = near.iter().chain(apart.iter().filter(|task| !said.is_disjoint(&held(task)))).find_map(|task| stated_danger(&task["artifact"])) { return Some(reason); }
         let draft = if input["task"].is_object() { Some(&input["task"]) } else { near.iter().copied().find(|task| filed(task) == scope.service).or(near.first().copied()) };
@@ -588,7 +674,7 @@ mod turn {
 
     pub(crate) fn explained(reason: &'static str, input: &Value, conversation: &str) -> &'static str {
         if reason != ELECTRICAL_DOUBT || !input["reading"].is_object() { return reason; }
-        let draft = if input["task"].is_object() { Some(&input["task"]) } else { focus(&input["tasks"], conversation, &input["reading"], input["latest"].as_str().unwrap_or_default()) };
+        let draft = if input["task"].is_object() { Some(&input["task"]) } else { meant(&input["tasks"], conversation, &input["reading"], input["latest"].as_str().unwrap_or_default()) };
         let known = draft.map_or(&Value::Null, |task| &task["artifact"]["understanding"]);
         let described = draft.filter(|task| task["artifact"]["draft"]["service_id"] == "electric").and_then(|task| task["artifact"]["draft"]["description"].as_str());
         let faulty = [input["latest"].as_str(), described].into_iter().flatten().any(|text| electrical_doubt(&still_said(text), "electric", true));
@@ -596,12 +682,14 @@ mod turn {
     }
 
     pub(crate) fn understood(input: &Value, conversation: &str) -> Understood {
-        let near = if input["task"].is_object() { Some(&input["task"]) } else { focus(&input["tasks"], conversation, &input["reading"], input["latest"].as_str().unwrap_or_default()) };
+        let near = if input["task"].is_object() { Some(&input["task"]) } else { meant(&input["tasks"], conversation, &input["reading"], input["latest"].as_str().unwrap_or_default()) };
         let known = near.map_or(&Value::Null, |task| &task["artifact"]["understanding"]);
         let held = &known["price_job"];
         let latest = clipped(input["latest"].as_str().unwrap_or_default());
         let source = if input["reading"]["full"] == true { &input["reading"] } else if held["text"] == latest.as_str() { held } else { &Value::Null };
-        Understood { cleared: near.is_some_and(|task| matches!(task["artifact"]["draft"]["service_id"].as_str(), None | Some("" | "electric")) && cleared_for(&task["artifact"], &latest)), job: source["job"].as_str().map(str::to_owned), quantity: source["quantity"].as_u64() }
+        let repeated = price_question(&latest) && subjects(&latest).is_empty() && source["quantity"].is_null();
+        let (job, quantity) = if repeated { (source["job"].as_str().filter(|job| !subjects(job).is_empty()).or(held["job"].as_str()), held["quantity"].as_u64()) } else { (source["job"].as_str(), source["quantity"].as_u64()) };
+        Understood { cleared: near.is_some_and(|task| matches!(task["artifact"]["draft"]["service_id"].as_str(), None | Some("" | "electric")) && cleared_for(&task["artifact"], &latest)), job: job.map(str::to_owned), quantity }
     }
 }
 
@@ -802,6 +890,118 @@ mod tests {
         assert_eq!(focus(&json!([bare.clone()]), "c1", &outlet(latest), latest).map(|task| task["id"].clone()), Some(json!("t1")));
         bare["title"] = json!("Vệ sinh máy lạnh");
         assert!(focus(&json!([bare]), "c1", &outlet(latest), latest).is_none());
+    }
+
+    #[test]
+    fn a_warning_about_the_outlet_is_not_asked_again_for_the_tap_beside_it() {
+        let warning = "vòi rửa chén rỉ nước tùm lum mà cái ổ điện kế bên có mùi khét";
+        let answer = "hết r, khô queo, ko nóng ko khét gì nữa";
+        let latest = "sửa cái vòi thôi, bao nhiêu tiền vậy";
+        let outlet_job = |danger: &str, answer: &str| { let mut job = task(json!({"draft": {"description": "Ổ điện bị mùi khét", "service_id": "electric", "missing": []},
+            "understanding": {"danger": danger, "coverage": null, "asked": [{"topic": "danger", "options": [], "run_id": RUN, "state": "passed", "answer": answer}], "ask": [], "price_request": null}}));
+            job["status"] = json!("waiting_for_approval"); job };
+        let tap = |previous: Value, tasks: Value| remembered(&read(json!({"scope": "service", "service": "water", "danger": "none", "price": "now"}), latest), &tasks, "c1", &previous, latest)["danger"].clone();
+        assert_eq!(tap(json!([warning, answer]), json!([outlet_job("unsure", answer)])), "none");
+        assert_eq!(tap(json!([warning]), json!([])), "unclear");
+        assert_eq!(tap(json!([warning, "có, còn khét"]), json!([outlet_job("confirmed", "có, còn khét")])), "unclear");
+        let again = "ổ điện đó sửa bao nhiêu";
+        assert_eq!(remembered(&outlet(again), &json!([outlet_job("unsure", answer)]), "c1", &json!([warning, answer]), again)["danger"], "unclear");
+    }
+
+    #[test]
+    fn a_question_keeps_the_address_and_time_already_given_and_one_kind_of_work() {
+        let latest = "cúp điện r. kêu thợ sửa cả 2 cái đi, 45 lê văn lương q7 chiều mốt 3h";
+        let both = json!({"topic": "item", "job": "Sửa vòi bếp rỉ nước và ổ điện kế bên bị khét", "location": "45 Lê Văn Lương, Quận 7", "preferred_time": "chiều mốt 3h"});
+        assert_eq!(asking(latest, &outlet(latest), json!([]), both.clone()).unwrap_err(), "different_jobs_in_one_line");
+        let kept = ask(&json!({"tasks": [], "latest": latest, "reading": outlet(latest), "args": both, "parted": true}), "c1", RUN).unwrap();
+        assert_eq!((&kept["artifact"]["draft"]["location"], &kept["artifact"]["draft"]["preferred_time"], &kept["artifact"]["draft"]["missing"]),
+            (&json!("45 Lê Văn Lương, Quận 7"), &json!("chiều mốt 3h"), &json!([])));
+        let known = task(json!({"draft": {"description": "Thay ổ cắm", "location": "Quận 1", "preferred_time": "", "service_id": "electric", "missing": ["preferred_time"]}}));
+        let filled = asking("ổ cắm bếp, chiều mốt 3h", &outlet("ổ cắm bếp, chiều mốt 3h"), json!([known]), json!({"topic": "symptom", "location": "Quận 7", "preferred_time": "chiều mốt 3h"})).unwrap();
+        assert_eq!((&filled["artifact"]["draft"]["location"], &filled["artifact"]["draft"]["preferred_time"]), (&json!("Quận 1"), &json!("chiều mốt 3h")));
+    }
+
+    #[test]
+    fn the_doubt_about_one_job_is_not_written_on_the_other_job_beside_it() {
+        let latest = "cúp điện r. kêu thợ sửa cả 2 cái đi";
+        let reading = remembered(&read(json!({"scope": "service", "danger": "none", "price": "after"}), latest), &json!([]), "c1", &json!(["vòi bếp nhà t rỉ nước, ổ điện kế bên khét lẹt luôn"]), latest);
+        assert_eq!(reading["danger"], "unclear");
+        let tap = json!({"draft": {"description": "Vòi bếp bị rỉ nước.", "location": "45 Lê Văn Lương, Quận 7", "service_id": "water", "missing": []}});
+        let mut outlet_job = task(json!({}));
+        outlet_job["title"] = json!("Sửa ổ điện bị khét, nhà cúp điện");
+        let drafted = |artifact: &Value, tasks: Value| redrafted(artifact, &tasks, "c1", &reading, latest);
+        assert_eq!(drafted(&tap, json!([outlet_job]))["understanding"]["danger"], "none");
+        assert_eq!(drafted(&tap, json!([outlet_job]))["draft"]["description"], "Vòi bếp bị rỉ nước.");
+        assert_eq!(drafted(&tap, json!([]))["understanding"]["danger"], "unclear");
+        let burnt = json!({"draft": {"description": "Ổ điện kế bên vòi bếp bị khét", "service_id": "electric", "missing": []}});
+        let mut tap_job = task(tap.clone());
+        tap_job["title"] = json!("Sửa vòi bếp rỉ nước");
+        assert_eq!(drafted(&burnt, json!([tap_job]))["understanding"]["danger"], "unclear");
+        let mut stove = task(json!({}));
+        stove["title"] = json!("Bếp gas có mùi gas khét");
+        assert_eq!(drafted(&tap, json!([stove]))["understanding"]["danger"], "unclear");
+    }
+
+    #[test]
+    fn looking_a_price_up_again_keeps_the_quantity_the_customer_already_gave() {
+        let latest = "tra lại giá";
+        let tap = task(json!({"draft": {"description": "Vòi rửa chén bị rỉ nước", "service_id": "water", "missing": []},
+            "understanding": {"danger": "none", "coverage": null, "asked": [], "ask": [], "price_request": null, "price_job": {"job": "sửa vòi", "text": "thì sửa cái vòi đó bao nhiêu", "quantity": 1}}}));
+        let again = read(json!({"scope": "service", "service": "water", "danger": "none", "price": "now", "ask": ["quantity"]}), latest);
+        let known = understood(&json!({"tasks": [tap], "latest": latest, "reading": again}), "c1");
+        assert_eq!((known.job.as_deref(), known.quantity), (Some("sửa vòi"), Some(1)));
+        assert_eq!(asking(latest, &again, json!([tap]), json!({"topic": "quantity"})).unwrap_err(), "quantity_already_given");
+        assert_eq!(next(&tap["artifact"], &again), None);
+        let more = "sửa vòi lavabo bao nhiêu";
+        let other = read(json!({"scope": "service", "service": "water", "danger": "none", "price": "now"}), more);
+        assert_eq!(understood(&json!({"tasks": [tap], "latest": more, "reading": other}), "c1").quantity, None);
+    }
+
+    #[test]
+    fn an_answer_to_a_question_is_written_on_the_request_that_will_be_sent() {
+        let leaking = |topic: &str, options: Value, held: Value| task(json!({"draft": {"description": "Vòi rửa chén bị rỉ nước.", "service_id": "water", "missing": []},
+            "understanding": {"danger": "none", "coverage": null, "asked": [{"topic": topic, "options": options, "run_id": RUN, "state": "waiting"}], "ask": [], "price_request": "tra lại giá", "price_job": held}}));
+        let saved = |task: &Value, said: &str| noted(task, &read(json!({"scope": "service", "service": "water", "danger": "none"}), said), said, "run-2").unwrap();
+        let tap = json!({"job": "sửa vòi", "text": "sửa vòi bao nhiêu", "quantity": null});
+        let one = saved(&leaking("quantity", json!(["1 vòi", "2 vòi", "Nhiều hơn 2 vòi"]), tap.clone()), "2 vòi");
+        assert_eq!(one["artifact"]["draft"]["description"], "Vòi rửa chén bị rỉ nước.\nSố lượng: 2 vòi");
+        assert_eq!((&one["reading"]["job"], &one["reading"]["quantity"]), (&json!("sửa vòi"), &json!(2)));
+        assert!(crate::market_evidence::sending_price_summary(&one["artifact"]).contains("Kael tra giá ngay"));
+        let many = saved(&leaking("quantity", json!(["1 vòi", "2 vòi", "Nhiều hơn 2 vòi"]), tap.clone()), "Nhiều hơn 2 vòi");
+        assert_eq!(many["artifact"]["draft"]["description"], "Vòi rửa chén bị rỉ nước.");
+        let neck = saved(&leaking("symptom", json!(["Rỉ ở cổ vòi, chỉ khi mở nước", "Rỉ ở chân vòi"]), tap), "Rỉ ở cổ vòi, chỉ khi mở nước");
+        assert_eq!(neck["artifact"]["draft"]["description"], "Vòi rửa chén bị rỉ nước.\nKhách cho biết: Rỉ ở cổ vòi, chỉ khi mở nước");
+        let typed = |said: &str| saved(&leaking("symptom", json!(["Rỉ ở chân vòi"]), Value::Null), said)["artifact"]["draft"]["description"].clone();
+        assert_eq!(typed("rỉ ngay chỗ tay gạt á"), "Vòi rửa chén bị rỉ nước.\nKhách cho biết: rỉ ngay chỗ tay gạt á");
+        assert_eq!(typed("rỉ chỗ tay gạt, nhà t số 45 Lê Văn Lương"), "Vòi rửa chén bị rỉ nước.");
+        let rewritten = |quantity: Value, description: &str| redrafted(&json!({"draft": {"description": description, "service_id": "water", "missing": []}, "understanding": {"danger": "none", "coverage": null, "asked": [], "ask": [],
+            "price_request": null, "price_job": {"job": "sửa vòi", "text": "sửa cái vòi đó bao nhiêu", "quantity": quantity}}}), &json!([]), "c1", &Value::Null, "")["draft"]["description"].clone();
+        assert_eq!(rewritten(json!(1), "Vòi rửa chén rỉ nước ở cổ vòi"), "Vòi rửa chén rỉ nước ở cổ vòi\nSố lượng: 1 vòi");
+        assert_eq!(rewritten(json!(1), "Sửa 2 vòi rửa chén rỉ nước"), "Sửa 2 vòi rửa chén rỉ nước");
+        assert_eq!(rewritten(Value::Null, "Vòi rửa chén rỉ nước"), "Vòi rửa chén rỉ nước");
+    }
+
+    #[test]
+    fn a_price_question_waits_for_the_answer_about_the_symptom() {
+        let latest = "cái vòi lavabo bị nhỏ giọt hoài, sửa bao nhiêu";
+        let reading = read(json!({"scope": "service", "service": "water", "danger": "none", "price": "now", "job": "sửa vòi lavabo", "quantity": 1, "quantity_quote": "cái vòi lavabo"}), latest);
+        let asked = asking(latest, &reading, json!([]), json!({"topic": "symptom", "question": "Nước nhỏ giọt ở đâu trên vòi?", "job": latest, "options": ["Ở đầu vòi", "Ở chân vòi"]})).unwrap();
+        let answered = noted(&task(asked["artifact"].clone()), &read(json!({"scope": "service", "service": "water", "danger": "none"}), "Ở đầu vòi"), "Ở đầu vòi", "run-2").unwrap();
+        assert_eq!((&answered["resume"], &answered["reading"]["price"], &answered["reading"]["quantity"]), (&json!(latest), &json!("now"), &json!(1)));
+    }
+
+    #[test]
+    fn a_question_about_a_job_on_a_card_stays_with_that_job() {
+        let mut card = task(json!({"draft": {"description": "Sửa vòi rửa chén bị rỉ nước", "location": "45 Lê Văn Lương, Quận 7", "service_id": "water", "missing": []}}));
+        card["status"] = json!("waiting_for_approval");
+        let latest = "sửa cái vòi thôi, bao nhiêu tiền vậy";
+        let reading = read(json!({"scope": "service", "service": "water", "danger": "none", "price": "now", "ask": ["item"]}), latest);
+        let shown = asking(latest, &reading, json!([card]), json!({"topic": "item", "job": "Sửa vòi rửa chén"})).unwrap();
+        assert_eq!((&shown["task_id"], &shown["artifact"]["draft"]["location"]), (&json!("t1"), &json!("45 Lê Văn Lương, Quận 7")));
+        let sofa = "giặt sofa 3 chỗ bao nhiêu";
+        let other = read(json!({"scope": "service", "service": "sofa", "danger": "none", "price": "now", "ask": ["item"]}), sofa);
+        assert_eq!(asking(sofa, &other, json!([card]), json!({"topic": "item", "job": "Giặt sofa"})).unwrap()["task_id"], Value::Null);
+        assert!(focus(&json!([card]), "c1", &reading, latest).is_none());
     }
 
     #[test]
@@ -1016,7 +1216,7 @@ mod tests {
         let place = "Vòi bếp đó, 1 cái giá bao nhiêu?";
         let settled = noted(&task(shown["artifact"].clone()), &whole(json!({"service": "water", "job": "vòi bếp", "quantity": 1, "quantity_quote": "1 cái", "price": "now"}), place), place, "run-2").unwrap();
         assert_eq!((settled["resume"].as_str(), known(&settled)), (Some(vague), (Some("thay vòi".to_owned()), Some(2))));
-        let first = json!([task(json!({"draft": {"description": "Thay vòi bếp", "service_id": "water"}, "understanding": {"danger": "none", "coverage": null, "asked": [], "ask": [], "price_request": null}}))]);
+        let first = json!([task(json!({"draft": {"description": "Thay vòi bếp", "service_id": "water"}, "diagnostic_readiness": {"scope_ready": true}, "understanding": {"danger": "none", "coverage": null, "asked": [], "ask": [], "price_request": null}}))]);
         assert_eq!(asking(vague, &reading, first, json!({"topic": "symptom"})).unwrap()["artifact"]["understanding"]["price_request"], Value::Null);
     }
 
@@ -1112,7 +1312,7 @@ mod tests {
         let mut artifact = json!({"draft": {"description": "Thay ổ cắm\nKael ghi: chưa rõ số lượng."}, "understanding": {"danger": "unsure"}});
         described(&mut artifact);
         described(&mut artifact);
-        assert_eq!(artifact["draft"]["description"], "Thay ổ cắm\nKael ghi: khách chưa xác nhận chỗ này có an toàn hay không, thợ kiểm tra trước khi báo giá.");
+        assert_eq!(artifact["draft"]["description"], "Thay ổ cắm\nKael ghi: chưa chắc chỗ này an toàn, thợ kiểm tra trước khi báo giá.");
         artifact["understanding"]["danger"] = json!("cleared");
         described(&mut artifact);
         assert_eq!(artifact["draft"]["description"], "Thay ổ cắm");

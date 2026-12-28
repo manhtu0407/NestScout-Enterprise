@@ -12,6 +12,12 @@ const WET_OUTLET: &str = "Nước cũng đang rỉ gần đó: chỉ khóa van n
 const LEAKS: [&str; 14] = ["rỉ nước", "rò nước", "rò rỉ", "nhỏ nước", "chảy nước", "nước chảy", "ngập", "tràn nước", "ri nuoc", "ro nuoc", "ro ri", "nho nuoc", "chay nuoc", "leak"];
 
 #[cfg(target_arch = "wasm32")]
+pub fn hazard_reply(message: &str) -> String {
+    let wired = crate::job_measure::subjects(message).iter().any(|(_, service)| *service == "electric");
+    format!("{HAZARD} {}", if wired && leaks_nearby(message) { WET_OUTLET } else { "Khi đã an toàn, bạn nhắn mình để lên yêu cầu cho thợ nhé." })
+}
+
+#[cfg(target_arch = "wasm32")]
 pub fn outlet_hazard_reply(message: &str) -> String {
     if leaks_nearby(message) { format!("{OUTLET_HAZARD_REPLY} {WET_OUTLET}") } else { OUTLET_HAZARD_REPLY.to_owned() }
 }
