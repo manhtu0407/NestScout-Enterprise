@@ -153,6 +153,11 @@ test('quote items expose status, expiry and superseded versions and drop quotes 
   expect(toQuoteItems([request], [quote({ request_id: 'other' })], now)).toEqual([]);
 });
 
+test('the quote answered last is listed first', () => {
+  const quotes = [quote({ id: 'old', accepted_at: hoursAgo(9) }), quote({ id: 'refused', rejected_at: hoursAgo(5) }), quote({ id: 'fresh', accepted_at: hoursAgo(1) })];
+  expect(toQuoteItems([request], quotes, now).map(item => item.id)).toEqual(['fresh', 'refused', 'old']);
+});
+
 test('actionable quote count uses the latest version per known request', () => {
   const second: ServiceRequest = { id: 'r2', description: 'Lắp đèn', location: '', created_at: hoursAgo(2) };
   const quotes = [

@@ -275,7 +275,8 @@ function expiryLabel(quote: ServiceQuote, status: QuoteStatus, superseded: Servi
 export function toQuoteItems(requests: readonly RequestRecord[], quotes: readonly ServiceQuote[], now: Date, language: Language = 'vi'): QuoteItem[] {
   const requestById = new Map(requests.map(request => [request.id, request]));
   const quotesByRequest = groupBy(quotes, quote => quote.request_id);
-  return quotes.flatMap(quote => {
+  const moment = (quote: ServiceQuote) => Date.parse(quote.accepted_at ?? quote.rejected_at ?? quote.expires_at);
+  return [...quotes].sort((first, second) => moment(second) - moment(first)).flatMap(quote => {
     const request = requestById.get(quote.request_id);
     if (!request) return [];
     const status: QuoteStatus = quote.accepted_at !== null ? 'accepted' : quote.rejected_at !== null ? 'rejected' : 'pending';
