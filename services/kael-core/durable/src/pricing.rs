@@ -35,7 +35,7 @@ pub fn estimate(ctx: &RunContext, args: &Value, search: impl FnOnce(&str) -> Exe
             return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":"market_evidence_not_persisted","binding":false}), None);
         }
     }
-    if let Some(task) = linked {
+    if let Some(task) = linked.filter(|task| task["status"] != "waiting_for_approval") {
         let Some(artifact) = research_artifact(&task, &result, &ctx.run_id, ctx.config.research_pilot.is_some()) else {
             return succeeded(json!({"kind":"unavailable","research_attempt":true,"reason":"diagnostic_draft_missing","binding":false}), None);
         };

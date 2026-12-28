@@ -661,6 +661,29 @@ test('agreement typed in chat never executes or re-issues a pending confirmation
   assert.equal(effectsCount(h.db), 1, 'only the confirmation control executes the operation');
 });
 
+test('a confirmation that ran out is opened again from the saved draft and only the new one works', async () => {
+  const h = scripted(effects, [
+    ...submitFlow(),
+    request => {
+      assert.match(request.system, /open the fresh confirmation for it in the same turn/);
+      assert.equal(knownTasks(request)[0].card, 'closed');
+      return { tools: [call('service_request_submit', { task_id: knownTasks(request)[0].task_id })] };
+    },
+    { text: ['Yêu cầu chưa gửi. Mình mở lại thẻ xác nhận rồi, bạn trượt để gửi nhé.'] },
+  ]);
+  const { conversation, approval } = await pendingApproval(h);
+  h.db.approvals.get(approval.id).expires_at = new Date(0).toISOString();
+  const asked = await h.message(users.customer, 'Yêu cầu của mình gửi chưa vậy', { conversation });
+  const renewed = asked.events.find(event => event.type === 'approval_required')?.approval;
+  assert.notEqual(renewed?.id, approval.id);
+  assert.deepEqual(renewed.details, approval.details);
+  assert.equal(h.db.approvals.get(approval.id).status, 'superseded');
+  assert.equal(effectsCount(h.db), 0);
+  assert.equal(terminal(await h.decide(users.customer, conversation, approval)).code, 'approval_invalid');
+  assert.equal(terminal(await h.decide(users.customer, conversation, renewed)).type, 'run_completed');
+  assert.equal(effectsCount(h.db), 1);
+});
+
 test('the owner gate and the account are checked again when a confirmation is used', async () => {
   const h = scripted(effects, submitFlow());
   const { conversation, approval } = await pendingApproval(h);

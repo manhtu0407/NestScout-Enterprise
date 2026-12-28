@@ -360,7 +360,7 @@ mod turn {
                     answer != "unsure"
                 }
                 Some("quantity") => chosen(options, latest).is_some() || !reading::amounts(latest).is_empty(),
-                _ => !skips_question(latest) && !["khong biet", "khong ro", "ko biet", "ko ro", "khong chac"].iter().any(|words| has_phrase(&normalize(latest), words)),
+                _ => (chosen(options, latest).is_some() || !latest.trim_end().ends_with('?')) && !skips_question(latest) && !["khong biet", "khong ro", "ko biet", "ko ro", "khong chac"].iter().any(|words| has_phrase(&normalize(latest), words)),
             };
             understanding["asked"][answered]["state"] = json!(if known { "answered" } else { "passed" });
             understanding["asked"][answered]["answer"] = json!(shortened(latest));
@@ -745,6 +745,9 @@ mod tests {
         let first = "Máy lạnh nhỏ nước, hẹn thợ 9 giờ sáng mai nha";
         let opened = asking(first, &read(json!({"scope": "service", "service": "aircon", "danger": "none"}), first), json!([]), json!({"topic": "symptom", "job": "Máy lạnh nhỏ nước"})).unwrap();
         assert_eq!(opened["artifact"]["draft"]["preferred_time"], "9 giờ sáng mai");
+        for (said, state) in [("khoan đã, gọi thợ đến mà không sửa thì có mất tiền không vậy?", "passed"), ("Quạt chạy yếu, chỉ ra gió", "answered")] {
+            assert_eq!(noted(&task(opened["artifact"].clone()), &plain(said), said, "run-2").unwrap()["artifact"]["understanding"]["asked"][0]["state"], state, "{said}");
+        }
         assert!(guidance(&cooler("")["artifact"], &plain("Xin chào")).contains("\"missing\":[\"preferred_time\"]"));
     }
 

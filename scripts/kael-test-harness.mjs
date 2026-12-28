@@ -176,6 +176,9 @@ export function memoryStore(db, owner) {
     async recordTool(input) {
       if (!db.tools.some(row => row.runId === input.runId && row.callId === input.callId)) db.tools.push({ ...input, owner });
     },
+    async openConversation(mode) {
+      return conversationState(db, owner, mode);
+    },
     async requestApproval(input) {
       if (!runningRun(input.runId)) return { status: 'invalid' };
       if (effectUnresolved(db, owner, input.tool)) return { status: 'unresolved' };
@@ -475,6 +478,7 @@ const ownerRoutes = {
   kael_messages: async (store, _body, query) => (await store.loadContext(query.get('conversation_id').slice(3), null, Number(query.get('limit')))).history.map((row, at) => ({ seq: at + 1, ...row })).reverse(),
   'rpc/kael_context_tasks': async (store, body) => (await store.loadContext(body.p_conversation_id, body.p_mode, 1)).tasks,
   'rpc/kael_context_summary': async () => null,
+  'rpc/kael_open_conversation': (store, body) => store.openConversation(body.p_mode),
   'rpc/kael_manage_memory': (store, body) => store.manageMemory(body),
   kael_memory_preferences: store => store.preferences(),
   kael_autonomy: store => store.autonomy(),

@@ -6,7 +6,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::job_measure::{INCHES, SEATS, Sizing, acts_on, area_ranges, by_place, counted, has_phrase, inch_ranges, listed_together, names_another_job, per_part, seat_ranges, plain_electrical_swap, shows_electrical_fault, supplied, without_names, without_past_marker, shows_wet_or_faulty, written};
+use crate::job_measure::{INCHES, SEATS, Sizing, acts_on, area_ranges, by_place, counted, has_phrase, inch_ranges, itemised, listed_together, names_another_job, per_part, seat_ranges, plain_electrical_swap, shows_electrical_fault, supplied, without_names, without_past_marker, shows_wet_or_faulty, written};
 use crate::denials::still_said;
 use crate::understanding::{COVERAGE_ANSWER, DANGER_ANSWER, STATED_DANGER, cleared, cleared_for, stated_danger};
 use crate::util::{fingerprint, iso_from_ms, parse_iso_ms, sha256_hex};
@@ -964,12 +964,11 @@ fn check_offer(market: &Value, args: &Value) -> Result<Value, &'static str> {
 }
 
 fn explicit_quantity(scope: &Scope, input: &str) -> HashSet<u64> {
-    if scope.phrasing != Phrasing::Contains && scope.counts("cai") {
-        let (rest, placed) = by_place(input);
-        if placed > 0 {
-            let stated = explicit_quantity(scope, &rest);
-            return if stated.is_empty() || stated == HashSet::from([placed]) { HashSet::from([placed]) } else { HashSet::from([0]) };
-        }
+    if let Some(total) = itemised(input, |unit| scope.counts(unit)) { return HashSet::from([total]); }
+    let (rest, placed) = by_place(input, |unit| scope.counts(unit));
+    if placed > 0 {
+        let stated = explicit_quantity(scope, &rest);
+        return if stated.is_empty() || stated == HashSet::from([placed]) { HashSet::from([placed]) } else { HashSet::from([0]) };
     }
     let found: Vec<u64> = counted(input).into_iter().filter(|(_, unit)| scope.counts(unit)).map(|(units, _)| units).collect();
     let summed = scope.phrasing != Phrasing::Contains && ((found.len() > 1 && listed_together(input))
@@ -1019,18 +1018,18 @@ fn confirmed_quantity_reused(task: &Value, scope: &Scope, units: u64, latest: &s
     description_units(scope, description) == Some(units)
         && explicit_quantity(scope, &request).is_empty()
         && (recovery || price_requested(latest))
-        && draft_matches(task, conversation, case)
+        && describes(task, conversation, case) && task["artifact"]["draft"]["missing"].as_array().is_some_and(Vec::is_empty)
 }
 
 pub(crate) fn draft_matches(task: &Value, conversation: &str, case: &str) -> bool {
-    drafted_for(task, conversation, case) && task["artifact"]["draft"]["missing"].as_array().is_some_and(Vec::is_empty)
+    task["status"] != "waiting_for_approval" && describes(task, conversation, case) && task["artifact"]["draft"]["missing"].as_array().is_some_and(Vec::is_empty)
 }
 
-fn drafted_for(task: &Value, conversation: &str, case: &str) -> bool {
+fn describes(task: &Value, conversation: &str, case: &str) -> bool {
     let draft = &task["artifact"]["draft"];
     let Some(scope) = scope_for(case) else { return false; };
     task["conversation_id"] == conversation && task["kind"] == "service_request"
-        && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))
+        && matches!(task["status"].as_str(), Some("running" | "waiting_for_input" | "waiting_for_approval"))
         && draft["service_id"] == scope.service
         && draft["description"].as_str().is_some_and(|description| {
             !description.trim().is_empty() && (scope.subjects.is_empty() || scope.requested(description, cleared(&task["artifact"])))
@@ -1169,7 +1168,7 @@ pub(crate) fn priced_intent<'a, 'b>(
         return Err("explicit_current_price_request_and_quantity_required");
     }
     if let Some(id) = args.get("task_id")
-        && !task.is_some_and(|task| task["id"] == *id && drafted_for(task, conversation, case)) {
+        && !task.is_some_and(|task| task["id"] == *id && describes(task, conversation, case)) {
         return Err("current_matching_service_draft_required");
     }
     let description = task.and_then(|task| task["artifact"]["draft"]["description"].as_str());
@@ -1336,11 +1335,17 @@ fn missing_control(sentence: &str, facts: &Value) -> Option<&'static str> {
         "thẻ duyệt", "mở thẻ", "mở sẵn thẻ", "mở sẵn bước xác nhận", "đã mở bước xác nhận", "swipe to confirm", "slide to confirm", "confirmation card"];
     const QUESTION: [&str; 9] = ["phương án vừa hiện", "phương án trên màn hình", "câu hỏi vừa hiện", "câu hỏi trên màn hình", "lựa chọn vừa hiện", "lựa chọn trong app", "lựa chọn trong ứng dụng", "đã hiện các lựa chọn", "lựa chọn trên màn hình"];
     const OPEN: [&str; 14] = ["sẽ", "chưa", "không", "đừng", "nếu", "khi nào", "sau khi", "hết hạn", "đã đóng", "trước đó", "will ", "if ", "not ", "no "];
+    const SHOWN: [&str; 3] = ["đang hiện", "vừa hiện", "trên màn hình"];
+    const DENIED: [&str; 6] = ["không", "chưa", "hết hạn", "đã đóng", "trước đó", "nữa"];
     let lowered = sentence.nfc().collect::<String>().to_lowercase();
-    let says = |words: &[&str]| words.iter().any(|word| lowered.contains(word));
-    if says(&OPEN) { return None; }
-    if facts["card"] != true && says(&CARD) { return Some("card"); }
-    (facts["question"] != true && says(&QUESTION)).then_some("question")
+    lowered.split(['—', '–']).find_map(|part| {
+        let says = |text: &str, words: &[&str]| words.iter().any(|word| text.contains(word));
+        let shown = facts["card"] != true && part.split(',').any(|clause| clause.contains("thẻ") && says(clause, &SHOWN) && !says(clause, &DENIED));
+        if shown { return Some("card"); }
+        if says(part, &OPEN) { return None; }
+        if facts["card"] != true && says(part, &CARD) { return Some("card"); }
+        (facts["question"] != true && says(part, &QUESTION)).then_some("question")
+    })
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -1606,8 +1611,10 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
             Some("seat_count_required") => "Kael cần biết sofa có mấy chỗ ngồi để tra đúng mức giá.",
             Some("screen_size_required") => "Kael cần biết tivi bao nhiêu inch để tra đúng mức giá.",
             Some("one_job_per_price_required") => "Yêu cầu này đang có nhiều hơn một việc nên Kael chưa tra giá. Hãy tách riêng từng việc để có mức giá đúng.",
-            Some("current_matching_service_draft_required" | "update_service_draft_quantity_first") =>
-                "Kael chưa tra giá. Hãy xác nhận phạm vi và số lượng trong bản nháp hiện tại trước khi tiếp tục.",
+            Some("update_service_draft_quantity_first") =>
+                "Kael chưa tra giá vì số lượng bạn vừa nhắn khác với số trong yêu cầu đang soạn. Bạn nhắn tổng số cần làm, Kael sửa yêu cầu rồi tra giá ngay.",
+            Some("current_matching_service_draft_required") =>
+                "Kael chưa tra giá vì yêu cầu đang soạn chưa ghi đúng việc này. Bạn nhắn việc cần làm và số lượng, Kael sửa yêu cầu rồi tra giá ngay.",
             Some("bounded_research_completed") => "Kael đã dùng hết các hướng tra cứu khác nhau cho phạm vi này. Bạn gửi yêu cầu để nhận báo giá trong mục Báo giá, rồi chấp nhận trước khi NestScout tìm thợ.",
             Some("retrieve_relevant_case_first") => "Kael cần làm rõ vấn đề để xác định đúng hạng mục trước khi tra giá.",
             _ => "Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn có thể gửi yêu cầu để nhận báo giá, hoặc nhắn thêm loại thiết bị và tình trạng để Kael tra lại.",
@@ -1917,7 +1924,12 @@ mod tests {
         assert_eq!(absent_control(promised, &json!({"card": true, "question": false})), None);
         assert_eq!(without_absent_control(promised, &bare), "Mình đang đề nghị mở yêu cầu bảo hành. kết quả sẽ có sau khi xem máy.");
         assert_eq!(absent_control("Mình đã hiện các lựa chọn trong app — bạn chọn giúp mình nhé.", &bare), Some("question"));
-        for text in ["Bạn có thể xác nhận địa chỉ giúp mình không?", "Thẻ xác nhận trước đó đã hết hạn.", "Bạn cho mình địa chỉ, mình sẽ mở thẻ xác nhận ngay.", "Bạn mở Yêu cầu của tôi rồi bấm Đồng ý phạm vi."] {
+        for text in ["Bạn gửi yêu cầu đi thì giá cụ thể sẽ hiện ở mục Báo giá để bạn xem — bạn vuốt thẻ xác nhận đang hiện trên màn hình nhé.",
+            "Giá sẽ hiện ở Báo giá khi bạn trượt thẻ đang hiện trên màn hình.", "Yêu cầu chưa gửi, bạn trượt thẻ xác nhận vừa hiện nhé."] {
+            assert_eq!(absent_control(text, &bare), Some("card"), "{text}");
+            assert_eq!(absent_control(text, &json!({"card": true, "question": false})), None, "{text}");
+        }
+        for text in ["Thẻ xác nhận cũ không còn trên màn hình nữa.", "Bạn có thể xác nhận địa chỉ giúp mình không?", "Thẻ xác nhận trước đó đã hết hạn.", "Bạn cho mình địa chỉ, mình sẽ mở thẻ xác nhận ngay.", "Bạn mở Yêu cầu của tôi rồi bấm Đồng ý phạm vi."] {
             assert_eq!(absent_control(text, &bare), None, "{text}");
         }
     }
@@ -2385,6 +2397,34 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let sink_item = json!({"source_id":"plumbing.sink-seal","source_kind":"synthetic_case","citation_ref":"kael:example"});
         assert!(matches!(research_intent(&sink, "Thay keo 2 mét tới giá bao nhiêu?", [&sink_item].into_iter(), None, "conversation"),
             Err("current_matching_service_draft_required")));
+    }
+
+    #[test]
+    fn a_total_followed_by_where_each_unit_stands_is_one_quantity() {
+        let args = |units: u64| json!({"task_id":"draft","case_id":"air_conditioning.deep-clean","units":units,"scope_confirmed":true});
+        let drafted = |description: &str| json!({"id":"draft","conversation_id":"conversation","kind":"service_request","status":"running",
+            "artifact":{"draft":{"service_id":"aircon","description":description,"missing":[]}}});
+        for (units, latest, description) in [
+            (2, "thế thì thôi, t chỉ cần vệ sinh 2 máy lạnh treo tường 1 ngựa thôi, giá bao nhiêu để t đặt", "Vệ sinh 2 máy lạnh Daikin treo tường 1 ngựa (1 máy ở phòng khách, 1 máy ở phòng khác trong nhà). Khách chỉ cần vệ sinh, không cần kiểm tra sửa chữa."),
+            (2, "ơ t nói rõ vệ sinh 2 máy r mà, khoảng nhiêu tiền", "Vệ sinh 2 máy lạnh treo tường 1 ngựa, 1 máy phòng khách, 1 máy phòng ngủ"),
+            (3, "Vệ sinh 3 máy lạnh giá bao nhiêu?", "Vệ sinh 3 máy lạnh treo tường 1 ngựa, gồm 2 máy Daikin và 1 máy Panasonic"),
+            (2, "Vệ sinh 1 máy lạnh phòng khách, 1 máy lạnh phòng ngủ giá bao nhiêu?", "Vệ sinh 2 máy lạnh treo tường 1 ngựa"),
+            (2, "ủa giá bao nhiêu vậy", "Vệ sinh 2 máy lạnh treo tường 1 ngựa (1 máy phòng khách, 1 máy phòng ngủ)"),
+        ] {
+            let mut asked = drafted(description);
+            assert_eq!(intent_for(&args(units), latest, Some(&asked)).map(|intent| intent.units), Ok(units), "{latest} / {description}");
+            asked["status"] = json!("waiting_for_approval");
+            assert_eq!(intent_for(&args(units), latest, Some(&asked)).map(|intent| intent.units), Ok(units), "on the card: {latest} / {description}");
+            assert!(!draft_matches(&asked, "conversation", "air_conditioning.deep-clean"));
+        }
+        for (units, latest, description) in [
+            (2, "Vệ sinh 2 máy lạnh giá bao nhiêu?", "Vệ sinh 3 máy lạnh treo tường 1 ngựa (1 máy phòng khách, 2 máy phòng ngủ)"),
+            (3, "Vệ sinh 3 máy lạnh giá bao nhiêu?", "Vệ sinh 3 máy lạnh treo tường 1 ngựa (1 máy phòng khách, 1 máy phòng ngủ)"),
+            (2, "Vệ sinh 2 máy lạnh giá bao nhiêu?", "Vệ sinh 2 máy Daikin, 1 máy LG, 1 máy Panasonic, đều là máy lạnh treo tường 1 ngựa"),
+        ] {
+            assert_eq!(intent_for(&args(units), latest, Some(&drafted(description))).err(), Some("update_service_draft_quantity_first"), "{description}");
+        }
+        assert_eq!(intent_for(&args(1), "Vệ sinh 1 máy lạnh phòng khách, 1 máy lạnh phòng ngủ giá bao nhiêu?", None).err(), Some("explicit_current_price_request_and_quantity_required"));
     }
 
     #[test]
