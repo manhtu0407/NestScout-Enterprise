@@ -113,7 +113,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
       return {
         ...base,
         stage,
-        stageLabel: correction ? 'Khách yêu cầu chỉnh sửa' : stamped ? `Bắt đầu ${stamped.toLocaleLowerCase('vi')}` : undefined,
+        stageLabel: correction ? 'Khách yêu cầu chỉnh sửa' : stamped ? `Cập nhật ${stamped.toLocaleLowerCase('vi')}` : undefined,
         correctionNote: correction?.note,
         canPropose: !pendingChange,
       };

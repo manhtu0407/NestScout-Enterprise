@@ -151,6 +151,10 @@ function seedSnapshot(owner: string, scope: CustomerDataScope): Snapshot | null 
   return { owner, scope, data: { ...emptyData, ...recalled, ...(scope === 'requests' ? { requestDetailsPending: true } : {}) }, loaded: true, seeded: true };
 }
 
+function detailsKnown({ loaded, data }: Snapshot): boolean {
+  return loaded && !data.requestDetailsPending && !data.requestDetailsUnavailable;
+}
+
 function isDenied(error: unknown): boolean {
   return error instanceof AuthSessionError || (error instanceof WorkflowError && error.failure === 'forbidden');
 }
@@ -212,7 +216,8 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
     const state = writes.current;
     const startedWrites = state.started;
     loadScope(userId, scope, controller.signal, requests => {
-      if (!controller.signal.aborted) setSnapshot({ owner: userId, scope, data: { ...emptyData, requests, requestDetailsPending: true }, loaded: true });
+      if (!controller.signal.aborted) setSnapshot(previous => previous.owner === userId && previous.scope === scope && detailsKnown(previous) ? previous
+        : { owner: userId, scope, data: { ...emptyData, requests, requestDetailsPending: true }, loaded: true });
     }).then(
       next => {
         if (controller.signal.aborted) return;
@@ -231,7 +236,7 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
             forgetCustomerData();
             setSnapshot(previous => previous.seeded ? { ...emptySnapshot, owner: userId, scope } : previous);
           }
-          setSnapshot(previous => previous.owner === userId && previous.scope === scope && previous.data.requestDetailsPending
+          setSnapshot(previous => previous.owner === userId && previous.scope === scope && (previous.data.requestDetailsPending || (scope === 'requests' && detailsKnown(previous)))
             ? { ...previous, data: { ...previous.data, requestDetailsPending: false, requestDetailsUnavailable: true } } : previous);
         }
       },

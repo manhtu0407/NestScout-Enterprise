@@ -67,6 +67,22 @@ test('every task status has its own picture, and what needs the user never looks
   expect(new Set(pictures).size).toBe(statuses.length);
 });
 
+test('finished tasks fold into one line so what needs the user stays in view, and the latest result stays visible', async () => {
+  const done = ['Đơn cũ 1', 'Đơn cũ 2', 'Đơn cũ 3', 'Vừa gửi xong'].map((title, index) => ({ id: `${index}`, title, kind: 'workflow_action' as const, status: 'completed' as const, version: 3, summary: '' }));
+  const waiting = { id: 'w', title: 'Gửi yêu cầu thợ sửa lại', kind: 'workflow_action' as const, status: 'waiting_for_approval' as const, version: 2, summary: '' };
+  const view = await render(<KaelTaskList tasks={[...done.slice(0, 3), waiting, ...done.slice(3)]}/>);
+  expect(screen.getByLabelText('Gửi yêu cầu thợ sửa lại: Chờ bạn xác nhận')).toBeTruthy();
+  expect(screen.getByLabelText('Vừa gửi xong: Đã xong')).toBeTruthy();
+  expect(screen.queryByLabelText('Đơn cũ 1: Đã xong')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Xem 3 việc đã kết thúc'));
+  expect(screen.getByLabelText('Đơn cũ 1: Đã xong')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Thu gọn việc đã kết thúc'));
+  expect(screen.queryByLabelText('Đơn cũ 1: Đã xong')).toBeNull();
+  await view.rerender(<KaelTaskList tasks={done.slice(2)}/>);
+  expect(screen.getByLabelText('Đơn cũ 3: Đã xong')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
 test('a long task title is never cut and the picture follows the status as it changes', async () => {
   const title = 'Tìm thợ sửa vòi nước bị rỉ ở bồn rửa bếp và kiểm tra lại toàn bộ đường ống dưới tủ';
   const task = { id: '1', title, kind: 'service_request' as const, version: 2, summary: '' };

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Animated, Image, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { Check, CircleAlert, Clock, Search, type LucideIcon } from 'lucide-react-native';
 
@@ -33,6 +34,7 @@ export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
 };
 
 const stalledStatuses: readonly KaelTaskStatus[] = ['running'];
+const settledStatuses: readonly KaelTaskStatus[] = ['completed', 'cancelled'];
 
 type TaskLook = Readonly<{ art: keyof typeof kaelTaskImages; color: ColorValue }>;
 
@@ -94,16 +96,24 @@ function TaskRow({ look, title, status, divided }: { look: TaskLook; title: stri
 type TaskListProps = { tasks: readonly KaelTask[]; processingTaskId?: string | null; processingLabel?: string | null; idle?: boolean; approvals?: readonly KaelApproval[] };
 
 export function KaelTaskList({ tasks, processingTaskId = null, processingLabel = null, idle = false, approvals }: TaskListProps) {
+  const [open, setOpen] = useState(false);
   if (tasks.length === 0) return null;
+  const earlier = tasks.filter(task => settledStatuses.includes(task.status) && task.id !== processingTaskId).slice(0, -1);
+  const folds = earlier.length >= metrics.taskFoldFrom;
+  const shown = folds && !open ? tasks.filter(task => !earlier.includes(task)) : tasks;
+  const foldLabel = open ? 'Thu gọn việc đã kết thúc' : `Xem ${earlier.length} việc đã kết thúc`;
   return <FadeIn><View accessibilityLabel="Việc Kael đang theo dõi" style={styles.tasks}>
-    {tasks.map((task, index) => {
+    {folds && <PressScale accessibilityRole="button" accessibilityLabel={foldLabel} accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)} style={styles.taskFold}>
+      <Text style={styles.taskFoldText}>{foldLabel}</Text>
+    </PressScale>}
+    {shown.map((task, index) => {
       const transient = task.id === processingTaskId && processingLabel !== null;
       const stalled = idle && !transient && stalledStatuses.includes(task.status);
       const lapsed = idle && !transient && approvals !== undefined && task.status === 'waiting_for_approval' && !approvals.some(approval => approval.task_id === task.id);
       const uncertain = idle && !transient && approvals?.some(approval => approval.task_id === task.id && approval.kind === 'reconcile') === true;
       const look = transient ? activeLook : uncertain ? unclearLook : stalled ? stalledLook : lapsed ? lapsedLook : taskLooks[task.status];
       const label = transient ? processingLabel : uncertain ? 'Chưa rõ kết quả' : stalled ? 'Đang chờ bạn nhắn tiếp' : lapsed ? 'Cần chuẩn bị lại' : kaelTaskStatusLabels[task.status];
-      return <TaskRow key={task.id} look={look} title={task.title} status={label} divided={index > 0}/>;
+      return <TaskRow key={task.id} look={look} title={task.title} status={label} divided={folds || index > 0}/>;
     })}
   </View></FadeIn>;
 }
@@ -149,6 +159,8 @@ export function KaelIncompleteNote() {
 const styles = StyleSheet.create({
   activity: { gap: metrics.cardGap, paddingVertical: motion.thinkingPaddingVertical },
   tasks: { paddingHorizontal: metrics.taskInset, borderRadius: metrics.taskRadius, borderCurve: 'continuous', backgroundColor: colors.cardSurface },
+  taskFold: { minHeight: metrics.declineHeight, justifyContent: 'center' },
+  taskFoldText: { color: colors.decline, fontSize: metrics.declineSize, fontWeight: metrics.declineWeight },
   taskRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.taskRowGap },
   taskArt: { width: metrics.taskArt, height: metrics.taskArt },
   taskCopy: { flex: 1, minWidth: 0, paddingVertical: metrics.taskPaddingVertical },

@@ -99,6 +99,26 @@ test('a stalled request detail read retains the verified request list', async ()
   await view.unmount();
 });
 
+test('reloading after an action keeps the page that is already open until the new details arrive', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readQuotes).mockResolvedValue([]);
+  const { result } = await renderHook(() => useCustomerData('customer-1', 'requests'));
+  await waitFor(() => expect(result.current.data.requestDetailsPending).toBeFalsy());
+  const seen: (boolean | undefined)[] = [];
+  let answer: (quotes: never[]) => void = () => undefined;
+  jest.mocked(readQuotes).mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+  jest.mocked(readRequests).mockClear();
+  await act(async () => result.current.refresh());
+  await waitFor(() => expect(readRequests).toHaveBeenCalled());
+  await act(async () => { await Promise.resolve(); });
+  seen.push(result.current.data.requestDetailsPending);
+  await act(async () => answer([]));
+  expect(seen).toEqual([undefined]);
+  jest.mocked(readQuotes).mockRejectedValue(new Error('offline'));
+  await act(async () => result.current.refresh());
+  await waitFor(() => expect(result.current.data.requestDetailsUnavailable).toBe(true));
+});
+
 test('a failed detail read preserves the request list and exposes a retry state', async () => {
   jest.mocked(readDispatchSummaries).mockResolvedValue([]);
   jest.mocked(readQuotes).mockRejectedValue(new Error('offline'));
