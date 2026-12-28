@@ -27,8 +27,9 @@ const DECIDED: &str = "&decision=in.(pending,approved)&order=sequence.desc";
 const PAY: &str = "An amount here is the price agreed with the customer. Payouts are not available in the app yet, so never promise what the Worker will receive, when, or that no fee applies.";
 const WARRANTY: &str = "Until this time NestScout has faulty workmanship redone free of charge; parts follow the manufacturer's own warranty. Tell the customer this when finished work fails again or when they ask about warranty. Support reviews each report first, so never promise a refund or a visit time.";
 const WARRANTY_OVER: &str = "The warranty on this finished job has ended, so a warranty report can no longer be opened for it.";
-const PAYMENT: &str = "payment says where the payment of a finished job stands and the one next step: repeat that step when anyone asks how to pay, about cash or when the money arrives, and never say payment information is missing while payment is present. An amount recorded for finished work is not money received until payment says paid.";
+const PAYMENT: &str = "payment says where the payment of a finished job stands and the one next step: repeat that step when anyone asks how to pay, about cash or when the money arrives, and never say payment information is missing while payment is present. Cash is supported: the customer chooses it in the app, then both sides confirm the amount there. An amount recorded for finished work is not money received until payment says paid.";
 const EARNED: &str = "These are the agreed prices of finished jobs, not money already received. Whether a job was paid is in worker_jobs under payment: read it before answering about money for one job.";
+const EARLIER: &str = "If the customer refers to an earlier order, such as như cũ or như lần trước, read customer_requests before asking for a missing detail: a cancelled or finished order still carries its address and the wanted time in its description.";
 const RECENT: usize = 3;
 const REDO: &str = "The customer looked at the finished work and asked for this correction. The Worker fixes exactly that, then hands in again under Công việc, tab Chờ duyệt, with Nộp lại. It is part of the same agreed job, so there is no new price and no new order.";
 const REDOING: &str = "The customer already asked the Worker to correct the finished work and the Worker has it. Wait for the Worker to hand in again; do not send the same correction twice.";
@@ -62,6 +63,7 @@ fn payment_step(checkout: &Value, worker: bool, disputed: bool) -> Option<Value>
     let confirmed = checkout["confirmed"] == true;
     let (state, next) = match state {
         "unavailable" if disputed => ("paused", "Thanh toán đang tạm dừng cho tới khi nhân viên xử lý xong hồ sơ hỗ trợ. Bạn chưa cần trả tiền lúc này."),
+        "unavailable" if worker => ("not_paid_yet", "Ứng dụng chưa có giao dịch nào của đơn này để bạn xác nhận, tức là chưa ghi nhận khách đã trả. Khi khách chọn trả tiền mặt trong ứng dụng, bạn mở mục Công việc, tab Lịch sử, chọn đơn này, nhập số tiền rồi bấm Xác nhận đã nhận tiền."),
         "ready" if worker && checkout["auto_accepted"] == true => ("not_paid_yet", "Khách chưa phản hồi nên đơn đã tự động nghiệm thu. Khi đã cầm đủ tiền mặt, bạn mở mục Công việc, tab Lịch sử, chọn đơn này rồi bấm Ghi nhận khách trả tiền mặt."),
         "signature_required" | "ready" if worker => ("not_paid_yet", "Khách chưa trả tiền trong ứng dụng. Khách ký xác nhận và chọn cách trả tiền xong, phần Thanh toán của đơn này trong mục Công việc, tab Lịch sử sẽ cho bạn xác nhận đã nhận tiền."),
         "signature_required" => ("needs_signature", "Để trả tiền cho thợ, bạn mở mục Yêu cầu của tôi, tab Đã xong, chọn đơn này, bấm Ký xác nhận hoàn tất dịch vụ rồi chọn cách trả tiền."),
@@ -463,6 +465,7 @@ impl Desk {
         let reopened = task["status"] == "waiting_for_approval";
         let mut saved = kept(self.save(Some(&task), retitled(&task, &draft), task["kind"].clone(), status, &missing_summary(&left), artifact, "draft_prepared").await?, id);
         if reopened && saved.succeeded() { saved.content["notice"] = json!("The corrected draft is saved and the earlier confirmation card no longer applies. When nothing is missing, call service_request_submit now so the customer gets a new card with the corrected details."); }
+        if !reopened && !left.is_empty() && saved.succeeded() { saved.content["notice"] = json!(EARLIER); }
         if passed && saved.succeeded() { saved.content["notice"] = json!(calendar::PASSED); }
         Ok(saved)
     }

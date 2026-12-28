@@ -477,6 +477,7 @@ test('the job read tells the Worker what to correct and the price the customer a
   const job = randomUUID();
   const other = randomUUID();
   const finished = randomUUID();
+  const unpaid = randomUUID();
   const base = { scope: 'Hai máy lạnh', amount_minor: 400000, currency: 'VND', version: 5 };
   const scope = { job_id: job, id: randomUUID(), sequence: 1, currency: 'VND', rationale: 'Thêm máy', old_amount_minor: 400000, new_amount_minor: 600000, new_scope: 'Ba máy', basis: 'worker_itemized', decision: 'approved' };
   let seen;
@@ -488,19 +489,20 @@ test('the job read tells the Worker what to correct and the price the customer a
     },
   ], {
     workerCards: [{ kind: 'job', ref_id: job, title: 'Vệ sinh máy lạnh', description: '', location: '12 Lý Tự Trọng', customer_label: 'Khách', updated_at: '2026-11-01T00:00:00Z' }],
-    workerJobs: [{ ...base, job_id: job, stage: 'working' }, { ...base, job_id: other, stage: 'assigned' }, { ...base, job_id: finished, stage: 'completed' }],
-    checkouts: { [finished]: { state: 'awaiting_payment', method: 'direct', confirmed: false } },
+    workerJobs: [{ ...base, job_id: job, stage: 'working' }, { ...base, job_id: other, stage: 'assigned' }, { ...base, job_id: finished, stage: 'completed' }, { ...base, job_id: unpaid, stage: 'completed' }],
+    checkouts: { [finished]: { state: 'awaiting_payment', method: 'direct', confirmed: false }, [unpaid]: { state: 'unavailable' } },
     workerCorrections: [{ job_id: job, submitted_from_version: 4, note: 'Máy phòng ngủ còn chảy nước' }],
     scopeChanges: [scope],
   });
   h.db.capabilities.set(users.worker.id, ['customer', 'worker']);
   assert.equal(terminal(await h.message(users.worker, 'Việc của mình sao rồi?', { mode: 'worker' })).type, 'run_completed');
-  const [corrected, plain, done] = seen.jobs;
+  const [corrected, plain, done, waiting] = seen.jobs;
   assert.equal(corrected.correction_requested.customer_wrote, 'Máy phòng ngủ còn chảy nước');
   assert.match(corrected.correction_requested.next, /no new price and no new order/);
   assert.deepEqual([corrected.agreed_now.amount_minor, corrected.agreed_now.scope], [600000, 'Ba máy']);
   assert.deepEqual([plain.correction_requested, plain.agreed_now, plain.payment], [undefined, undefined, undefined]);
   assert.equal(done.payment.state, 'confirm_received');
+  assert.equal(waiting.payment.state, 'not_paid_yet', 'the backend shows a Worker nothing until the customer chooses how to pay');
   assert.match(done.payment.next, /tab Lịch sử, chọn đơn này, nhập số tiền rồi bấm Xác nhận đã nhận tiền/);
 });
 
