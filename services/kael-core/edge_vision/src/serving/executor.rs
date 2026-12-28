@@ -442,7 +442,7 @@ impl Desk {
         })
     }
 
-    async fn workflow(&self, tool: &'static str, args: &Value) -> Result<Execution, Trouble> {
+    pub async fn workflow(&self, tool: &'static str, args: &Value) -> Result<Execution, Trouble> {
         let Some(task) = self.tasks.get(&args["task_id"]) else { return Ok(Execution::failed("unknown_task", None)) };
         let id = id_of(&task);
         if task["kind"] != "workflow_action" || is_terminal(&words(&task["status"])) { return Ok(Execution::failed("task_not_open_workflow_action", id)); }

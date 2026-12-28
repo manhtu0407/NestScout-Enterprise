@@ -279,6 +279,13 @@ pub async fn price(turn: Turn, sent: &Value) -> Option<Outcome> {
     Some(Outcome { status: "completed", text, complete: true, error: None, ..session.tally.borrow().clone() })
 }
 
+pub async fn advance(turn: Turn, done: &Value) -> String {
+    let (session, ..) = open(turn);
+    let text = format!("\n\n{}", session.desk.follow_worker(done).await);
+    session.desk.emit(json!({"type": "message_delta", "text": text}));
+    text
+}
+
 pub async fn run(turn: Turn) -> Outcome {
     let (session, providers, answer) = open(turn);
     match session.converse(providers, answer).await {

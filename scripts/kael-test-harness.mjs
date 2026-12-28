@@ -183,10 +183,11 @@ export function memoryStore(db, owner) {
       if (!runningRun(input.runId)) return { status: 'invalid' };
       if (effectUnresolved(db, owner, input.tool)) return { status: 'unresolved' };
       const task = ownTask(input.taskId);
-      if (!task || task.kind !== 'service_request' || !['running', 'waiting_for_input'].includes(task.status)) return { status: 'invalid' };
+      const submits = input.tool === 'service_request_submit';
+      if (!task || task.kind !== (submits ? 'service_request' : 'workflow_action') || !['running', 'waiting_for_input'].includes(task.status)) return { status: 'invalid' };
       if (task.version !== input.expectedVersion) return { status: 'stale' };
       const draft = task.artifact.draft;
-      if (!draft || draft.missing.length > 0 || input.args.description !== draft.description || input.args.location !== draft.location || input.args.preferred_time !== draft.preferred_time) return { status: 'invalid' };
+      if (submits && (!draft || draft.missing.length > 0 || input.args.description !== draft.description || input.args.location !== draft.location || input.args.preferred_time !== draft.preferred_time)) return { status: 'invalid' };
       if (JSON.stringify(input.args.photos ?? []) !== JSON.stringify(task.artifact.photos?.media_ids ?? []) || (input.args.photo_note ?? '') !== (task.artifact.photos?.note ?? '')) return { status: 'invalid' };
       for (const approval of db.approvals.values()) if (approval.task_id === task.id && approval.status === 'pending') approval.status = 'superseded';
       touch(task, 'waiting_for_approval', 'Đang chờ bạn xác nhận gửi yêu cầu');
@@ -232,7 +233,8 @@ export function memoryStore(db, owner) {
       if (approval.outcome === 'succeeded' || approval.outcome === 'failed') return { status: 'final', outcome: approval.outcome, result: clone(approval.result), task: taskJson(task) };
       let verified = outcome;
       const created = db.requests.get(result.resource_id);
-      if (outcome === 'succeeded' && (created?.owner !== owner || created?.key !== id)) verified = 'uncertain';
+      const kind = approval.tool === 'service_request_submit' ? 'service_request' : result.resource_kind;
+      if (outcome === 'succeeded' && kind === 'service_request' && (created?.owner !== owner || created?.key !== id)) verified = 'uncertain';
       const target = verified === 'succeeded' ? 'completed' : verified === 'failed' ? 'waiting_for_input' : 'paused';
       const closed = task.status === 'cancelled' || task.status === 'failed';
       if (task.version !== approval.effect_task_version || !(closed || task.status === 'running') || (!closed && !canTransition(task.status, target))) {
@@ -241,16 +243,16 @@ export function memoryStore(db, owner) {
         return { status: 'conflict', outcome: 'uncertain', result: clone(approval.result), task: taskJson(task) };
       }
       approval.outcome = verified;
-      approval.result = verified === 'succeeded' ? { resource_kind: 'service_request', resource_id: result.resource_id } : { reason: outcome === 'succeeded' ? 'unverified_result' : result.reason ?? 'unverified_result' };
+      approval.result = verified === 'succeeded' ? { resource_kind: kind, resource_id: result.resource_id } : { reason: outcome === 'succeeded' ? 'unverified_result' : result.reason ?? 'unverified_result' };
       if (closed) {
         if (verified === 'succeeded') {
-          task.artifact.effect_result = { status: 'succeeded', resource_kind: 'service_request', resource_id: result.resource_id };
+          task.artifact.effect_result = { status: 'succeeded', resource_kind: kind, resource_id: result.resource_id };
           touch(task, task.status);
         }
         return { status: 'ok', outcome: verified, result: clone(approval.result), task: taskJson(task) };
       }
       if (verified === 'succeeded') {
-        task.artifact.effect_result = { status: 'succeeded', resource_kind: 'service_request', resource_id: result.resource_id };
+        task.artifact.effect_result = { status: 'succeeded', resource_kind: kind, resource_id: result.resource_id };
         touch(task, 'completed', 'Đã gửi yêu cầu dịch vụ; chưa có thợ hay lịch hẹn được xác nhận');
       } else if (verified === 'failed') touch(task, 'waiting_for_input', 'Hệ thống chưa nhận yêu cầu; bản nháp vẫn được giữ');
       else touch(task, 'paused', 'Chưa xác định được kết quả gửi; có thể xác nhận lại an toàn');

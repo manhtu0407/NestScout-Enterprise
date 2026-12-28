@@ -28,6 +28,7 @@ pub struct Answer<'a> {
     pub signal: Signal,
     pub commercial: Option<&'a Ledger>,
     pub unpriced: RefCell<Option<Value>>,
+    pub advanced: RefCell<Option<Value>>,
 }
 
 const REFUSED: &str = "Hệ thống chưa thực hiện thao tác này vì dữ liệu đã thay đổi hoặc không còn hợp lệ. Chưa có gì thay đổi; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.";
@@ -246,6 +247,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
             answer.say(&mut outcome, &text);
             if submit { answer.issue_price(&mut outcome, &completion["task"], resource).await; }
+            if tool == "worker_job_advance" { *answer.advanced.borrow_mut() = Some(args.clone()); }
         }
         "failed" => {
             answer.say(&mut outcome, if closed && submit { "Hệ thống chưa nhận yêu cầu này nên chưa có yêu cầu nào được gửi. Việc Kael theo dõi yêu cầu này đã được đóng trước đó." } else { copy.refused });

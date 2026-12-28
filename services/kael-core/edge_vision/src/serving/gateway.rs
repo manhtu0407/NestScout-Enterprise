@@ -567,14 +567,16 @@ impl Run<'_> {
         let mut config = gateway.config.clone();
         let sovereign = self.sovereign()?;
         if let Action::Approval { kind, id, fingerprint } = &self.turn.action {
-            let (outcome, unpriced) = {
+            let (mut outcome, unpriced, advanced) = {
                 let answer = Answer { approval: id, fingerprint, decision: kind, actor: &self.actor, config: &config, store: &self.store, run: &self.id, conversation: &self.conversation,
-                    emit: emit.clone(), signal: self.signal, commercial: sovereign.as_ref().and_then(|(sovereign, _)| sovereign.commercial.as_ref()), unpriced: RefCell::default() };
-                (approval::resolve(&answer).await?, answer.unpriced.take())
+                    emit: emit.clone(), signal: self.signal, commercial: sovereign.as_ref().and_then(|(sovereign, _)| sovereign.commercial.as_ref()), unpriced: RefCell::default(), advanced: RefCell::default() };
+                (approval::resolve(&answer).await?, answer.unpriced.take(), answer.advanced.take())
             };
+            let after = |sovereign| Turn { actor: self.actor.clone(), config: config.clone(), store: self.store.clone(), sovereign, references: false, photo_step: false, answer: None, image: false,
+                scoped_image: false, providers: Vec::new(), run: self.id.clone(), conversation: self.conversation.clone(), signal: self.signal, emit: emit.clone() };
+            if let Some(done) = advanced { outcome.text.push_str(&runtime::advance(after(None), &done).await); }
             let (Some(sent), Some((sovereign, _))) = (unpriced, sovereign) else { return Ok(outcome) };
-            let priced = runtime::price(Turn { actor: self.actor.clone(), config, store: self.store.clone(), sovereign: Some(sovereign), references: false, photo_step: false, answer: None, image: false,
-                scoped_image: false, providers: Vec::new(), run: self.id.clone(), conversation: self.conversation.clone(), signal: self.signal, emit }, &sent).await;
+            let priced = runtime::price(after(Some(sovereign)), &sent).await;
             return Ok(match priced { Some(priced) => Outcome { text: format!("{}\n\n{}", outcome.text, priced.text), ..priced }, None => outcome });
         }
         let mut providers = Vec::new();

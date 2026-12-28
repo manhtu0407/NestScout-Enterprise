@@ -2480,11 +2480,13 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       assert.deepEqual([bJobs.offers, bJobs.jobs], [[], []], 'Worker B sees neither the offer nor Worker A job');
       assert.notEqual((await rpc(workerB, 'advance_service_job', { p_job_id: jobId, p_version: 1, p_next: 'en_route' })).status, 200, 'Worker B cannot touch Worker A job');
 
-      const travelTurn = await say(workerA, 'worker', workflowTask('Báo đang đi', task => call('worker_job_advance', { task_id: task, job_id: jobId, version: 1, next: 'en_route' })));
+      const travelTurn = await say(workerA, 'worker', workflowTask('Báo đang đi', task => call('worker_job_advance', { task_id: task, job_id: jobId, version: 1, next: 'en_route', reached: 'arrived' })));
       const travel = await approve(workerA, 'worker', approvalOf(travelTurn), travelTurn.conversation);
       assert.match(text(travel), /đang trên đường tới/);
+      assert.equal(approvalOf(travel).summary, 'Báo đã đến nơi', 'the next stage the Worker already reached opens by itself');
       assert.equal(one(`select stage || ':' || version from public.service_jobs where id='${jobId}';`), 'en_route:2');
-      assert.equal((await rpc(workerA, 'advance_service_job', { p_job_id: jobId, p_version: 2, p_next: 'arrived' })).status, 200);
+      await approve(workerA, 'worker', approvalOf(travel), travelTurn.conversation);
+      assert.equal(one(`select stage || ':' || version from public.service_jobs where id='${jobId}';`), 'arrived:3');
       assert.equal((await rpc(workerA, 'advance_service_job', { p_job_id: jobId, p_version: 3, p_next: 'working' })).status, 200);
       assert.equal((await rpc(workerA, 'submit_service_work', { p_job_id: jobId, p_version: 4, p_key: randomUUID(), p_evidence: 'Đã vệ sinh dàn lạnh và kiểm tra gas' })).status, 200);
       assert.equal(one(`select stage from public.service_jobs where id='${jobId}';`), 'submitted');

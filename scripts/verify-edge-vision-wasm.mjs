@@ -249,7 +249,7 @@ const openChat = async ({ user = users.customer, mode = 'client', features = ['p
     db.current = true;
     seen.push({ system, tools: (body.tools ?? []).map(tool => tool.function.name), messages: body.messages });
     const next = script.shift();
-    const step = typeof next === 'function' ? next(saved.id) : next;
+    const step = typeof next === 'function' ? next(saved?.id) : next;
     assert.ok(step, 'Unexpected generation call');
     if (step === 'hang') return hang(signal);
     if (step.status) return new Response(null, { status: step.status });
@@ -372,6 +372,36 @@ const recheck = await askReference([() => Response.json([jobRow(ownCode, activeJ
 assert.deepEqual([recheck.read, recheck.last.type, recheck.text], [2, 'run_completed', 'Mã đơn …, ….']);
 const legacy = await askReference([], [{ chunks: ['Mã đơn là NS-5555-', '6666-7777 hoặc ', ownCode, '.'] }], { sovereign: false });
 assert.deepEqual([legacy.last.type, legacy.text, legacy.said], ['run_completed', 'Mã đơn là … hoặc ….', ['Mã đơn là … hoặc ….']]);
+const stepJob = async (reached, breaks = () => false) => {
+  const job = { job_id: activeJob, stage: 'assigned', version: 1, scope: 'Thay 1 vòi lavabo' };
+  const chat = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'worker_job_advance', rest: (path, body) => {
+    if (path.startsWith('rpc/worker_jobs')) return breaks(job) ? new Response('unavailable', { status: 503 }) : Response.json([job]);
+    if (path === 'rpc/advance_service_job') return Response.json(Object.assign(job, { stage: body.p_next, version: job.version + 1 }).version);
+    return Response.json([]);
+  } });
+  const confirm = turn => chat.send({ type: 'approve', approval_id: turn.approval.id, fingerprint: turn.approval.fingerprint }, []);
+  const first = await chat.send({ type: 'message', text: 'Mình tới nhà khách rồi, vô làm luôn' }, [
+    ['task_create', { title: 'Báo tiến độ', kind: 'workflow_action', status: 'running', note: '' }],
+    () => ['worker_job_advance', { task_id: [...chat.db.tasks.keys()].at(-1), job_id: activeJob, version: 1, next: 'en_route', reached }], 'Bạn trượt thẻ nhé.']);
+  return { ...chat, job, confirm, first, travel: await confirm(first) };
+};
+const ahead = await stepJob('working');
+assert.deepEqual([ahead.first.approval.summary, ahead.job.stage, ahead.travel.last.type], ['Báo đang đi tới nhà khách', 'en_route', 'run_completed']);
+assert.equal(ahead.travel.approval.summary, 'Báo đã đến nơi');
+assert.match(ahead.travel.text, /^Đã cập nhật: bạn đang trên đường tới nhà khách\.\n\nBạn báo đã tới nơi rồi, nên mình mở luôn thẻ/);
+assert.equal(ahead.travel.events.filter(event => event.type === 'message_delta').map(event => event.text).join(''), ahead.travel.text);
+const arrived = await ahead.confirm(ahead.travel);
+assert.deepEqual([ahead.job.stage, arrived.approval.summary], ['arrived', 'Bắt đầu làm việc']);
+const started = await ahead.confirm(arrived);
+assert.deepEqual([ahead.job.stage, started.approval], ['working', undefined]);
+assert.match(started.text, /tab Đang làm, nút Nộp kết quả\.$/);
+const stepwise = await stepJob('en_route');
+assert.equal(stepwise.travel.approval, undefined);
+assert.match(stepwise.travel.text, /Tới nơi, bạn nhắn "đã tới"/);
+const halted = await stepJob('working', job => job.version > 1);
+assert.deepEqual([halted.job.stage, halted.travel.last.type, halted.travel.approval], ['en_route', 'run_completed', undefined]);
+assert.match(halted.travel.text, /Tới nơi, bạn nhắn "đã tới"/);
+console.log('A worker who is several steps ahead gets the next card right after each confirmation');
 const december = () => new Date('2026-12-08T03:00:00Z');
 const modelCalls = async (text, task, steps) => {
   const chat = await openChat({ draft: null, task, opening: ['Xin chào', 'Chào bạn'], features: null, now: december });

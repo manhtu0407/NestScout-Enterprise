@@ -241,12 +241,45 @@ impl Desk {
 
     async fn plan_advance(&self, task: &Value, args: &Value) -> Planned {
         let job = self.called("worker_jobs").await?.into_iter().find(|row| row["job_id"] == args["job_id"]);
-        let next = |stage: &Value| match stage.as_str() { Some("assigned") => "en_route", Some("en_route") => "arrived", Some("arrived") => "working", _ => "" };
-        let Some(job) = job.filter(|job| same(&job["version"], &args["version"]) && args["next"] == next(&job["stage"])) else { return Ok(Err("job_changed")) };
-        plan_of(match args["next"].as_str() { Some("en_route") => "Báo đang đi tới nhà khách", Some("arrived") => "Báo đã đến nơi", _ => "Bắt đầu làm việc" },
+        let Some(job) = job.filter(|job| same(&job["version"], &args["version"]) && stage_after(&job["stage"]).is_some_and(|next| args["next"] == next)) else { return Ok(Err("job_changed")) };
+        plan_of(step_title(&args["next"]),
             json!({"Công việc": cut(&job["scope"], 300), "Trạng thái hiện tại": stage_label(&job["stage"]), "Bước tiếp theo": stage_label(&args["next"])}),
-            json!({"task_id": task["id"], "job_id": job["job_id"], "version": job["version"], "next": args["next"]}))
+            json!({"task_id": task["id"], "job_id": job["job_id"], "version": job["version"], "next": args["next"], "reached": args["reached"]}))
     }
+
+    pub async fn follow_worker(&self, done: &Value) -> &'static str {
+        if step_rank(&done["reached"]) > step_rank(&done["next"]) && let Ok(Some(next)) = self.open_next_step(done).await {
+            return if next == "working" { "Bạn báo đã bắt tay vào làm, nên mình mở luôn thẻ \"Bắt đầu làm việc\". Bạn trượt để xác nhận nhé." }
+                else { "Bạn báo đã tới nơi rồi, nên mình mở luôn thẻ \"Báo đã đến nơi\". Bạn trượt để xác nhận nhé." };
+        }
+        match done["next"].as_str() {
+            Some("en_route") => "Tới nơi, bạn nhắn \"đã tới\", mình mở thẻ tiếp cho bạn.",
+            Some("arrived") => "Khi bắt tay vào việc, bạn nhắn \"bắt đầu làm\", mình mở thẻ tiếp cho bạn.",
+            _ => "Làm xong, bạn nộp kết quả ở mục Công việc, tab Đang làm, nút Nộp kết quả.",
+        }
+    }
+
+    async fn open_next_step(&self, done: &Value) -> Result<Option<&'static str>, Trouble> {
+        let Some(job) = self.called("worker_jobs").await?.into_iter().find(|row| row["job_id"] == done["job_id"]) else { return Ok(None) };
+        let Some(next) = stage_after(&job["stage"]).filter(|next| step_rank(&json!(next)) <= step_rank(&done["reached"])) else { return Ok(None) };
+        let Ok(task) = self.save(None, json!(step_title(&json!(next))), json!("workflow_action"), "running", "", json!({}), "created").await? else { return Ok(None) };
+        let args = json!({"task_id": task["id"], "job_id": job["job_id"], "version": job["version"], "next": next, "reached": done["reached"]});
+        let opened = self.workflow("worker_job_advance", &args).await.is_ok_and(|execution| execution.outcome == "approval_required");
+        if !opened { let _ = self.revise(&task, "cancelled", "", json!({}), "status_cancelled").await?; }
+        Ok(opened.then_some(next))
+    }
+}
+
+fn stage_after(stage: &Value) -> Option<&'static str> {
+    match stage.as_str()? { "assigned" => Some("en_route"), "en_route" => Some("arrived"), "arrived" => Some("working"), _ => None }
+}
+
+fn step_rank(stage: &Value) -> usize {
+    ["en_route", "arrived", "working"].iter().position(|step| stage == step).map_or(0, |at| at + 1)
+}
+
+fn step_title(next: &Value) -> &'static str {
+    match next.as_str() { Some("en_route") => "Báo đang đi tới nhà khách", Some("arrived") => "Báo đã đến nơi", _ => "Bắt đầu làm việc" }
 }
 
 pub async fn plan(desk: &Desk, tool: &str, task: &Value, args: &Value) -> Planned {
