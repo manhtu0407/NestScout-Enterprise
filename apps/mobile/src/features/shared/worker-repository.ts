@@ -3,6 +3,7 @@ import { authenticatedRequest, authenticatedStorageRequest, storageSource, type 
 import type { MediaFile } from './customer-media-repository';
 import { readJobReports, type JobReport } from './job-reports';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
+import { wholeTitle } from './whole-title';
 import { WorkflowError, workflowErrorFrom } from './workflow-error';
 
 export type Offer = {
@@ -104,7 +105,7 @@ export async function readWorkerJobCards(userId: string, signal: AbortSignal): P
       && (row.photos === undefined || (Array.isArray(row.photos) && row.photos.length <= 3 && row.photos.every(path => typeof path === 'string' && scenePhotoPath.test(path))));
   })) throw new Error('Invalid job cards');
   return Promise.all(complete(result as (Omit<WorkerJobCard, 'photos'> & { photos?: readonly string[] })[]).map(async ({ photos = [], ...card }) => ({
-    ...card, photos: await Promise.all(photos.map(path => storageSource(userId, 'kael-media', path, path, signal))),
+    ...card, title: wholeTitle(card.title), photos: await Promise.all(photos.map(path => storageSource(userId, 'kael-media', path, path, signal))),
   })));
 }
 

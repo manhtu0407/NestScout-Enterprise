@@ -1,6 +1,7 @@
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 import { callRpc } from './customer-data-repository';
+import { wholeTitle } from './whole-title';
 import { workflowErrorFrom } from './workflow-error';
 
 const conductStates = ['active', 'appealed', 'voided', 'kept'] as const;
@@ -18,7 +19,7 @@ function toEvent(row: unknown): ConductEvent {
   if (!isRecord(row) || typeof row.id !== 'string' || typeof row.kind !== 'string' || !isPoints(row.points) || !isMoment(row.occurred_at)
     || !(conductStates as readonly unknown[]).includes(row.state) || (row.decision_note !== null && typeof row.decision_note !== 'string')
     || typeof row.title !== 'string') throw new Error('Invalid conduct response');
-  return { id: row.id, kind: row.kind, points: row.points, occurredAt: row.occurred_at, state: row.state as ConductState, decisionNote: row.decision_note, title: row.title };
+  return { id: row.id, kind: row.kind, points: row.points, occurredAt: row.occurred_at, state: row.state as ConductState, decisionNote: row.decision_note, title: wholeTitle(row.title) };
 }
 
 export async function readWorkerConduct(userId: string, signal: AbortSignal): Promise<WorkerConductRecord | null> {

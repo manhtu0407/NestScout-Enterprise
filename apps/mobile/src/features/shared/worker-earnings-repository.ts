@@ -1,4 +1,5 @@
 import { callRpc } from './customer-data-repository';
+import { wholeTitle } from './whole-title';
 
 export type WorkerEarningRecord = {
   job_id: string;
@@ -21,5 +22,5 @@ function isEarning(value: unknown): value is WorkerEarningRecord {
 export async function readWorkerEarnings(userId: string, signal: AbortSignal): Promise<WorkerEarningRecord[]> {
   const result = await callRpc(userId, 'worker_earnings', {}, signal);
   if (!Array.isArray(result) || !result.every(isEarning)) throw new Error('Invalid worker earnings response');
-  return result;
+  return result.map(row => ({ ...row, title: wholeTitle(row.title) }));
 }

@@ -1,5 +1,6 @@
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
+import { wholeReviewTitle } from './whole-title';
 import { workflowErrorFrom } from './workflow-error';
 
 export type CustomerNotificationKind = 'quote_received' | 'job_assigned' | 'job_progress' | 'work_submitted' | 'job_completed' | 'scope_proposed' | 'dispatch_exhausted' | 'job_released' | 'escalation_received' | 'escalation_resolved' | 'job_en_route' | 'job_arrived' | 'job_working' | 'job_paused' | 'signature_requested';
@@ -178,7 +179,7 @@ export async function reviewJobWorker(userId: string, jobId: string, review: Job
 export async function readSavedWorkers(userId: string, signal: AbortSignal): Promise<SavedWorkerRecord[]> {
   const result = await callRpc(userId, 'saved_workers', {}, signal);
   if (!Array.isArray(result) || !result.every(isSavedWorkerRecord)) throw new Error('Invalid saved worker response');
-  return result;
+  return result.map(worker => ({ ...worker, reviews: worker.reviews.map(wholeReviewTitle) }));
 }
 
 export async function saveWorker(userId: string, profileId: string, signal: AbortSignal): Promise<void> {
