@@ -28,6 +28,14 @@ test('the overview lists accepted work of the month without presenting it as mon
   expect(screen.queryByText(/Số dư có thể rút/)).toBeNull();
 });
 
+test('the small figures stay short enough for a phone and are read out in full', async () => {
+  const today = toEarningsView(sampleEarningRecords(now).slice(0, 1).map(row => ({ ...row, amount_minor: 1_234_567 })), now);
+  await render(<WorkerEarningsScreen initialMode="overview" earnings={today} payout={null} performPayout={noPayout} onBack={jest.fn()} />);
+  expect(screen.getByText('1,2tr')).toBeTruthy();
+  expect(screen.getByLabelText(/^TB mỗi việc: 1\.234\.567/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Cao nhất: .+ · 1\.234\.567/)).toBeTruthy();
+});
+
 test('without accepted work the overview shows no entry list and no balance', async () => {
   await render(<WorkerEarningsScreen initialMode="overview" earnings={emptyView} payout={null} performPayout={noPayout} onBack={jest.fn()} />);
   expect(screen.queryByText('Việc khách đã nghiệm thu trong tháng')).toBeNull();

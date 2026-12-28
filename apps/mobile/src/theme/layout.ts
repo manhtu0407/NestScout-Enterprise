@@ -420,7 +420,7 @@ export const horizonLayout = {
       cardRadius: 28, cardPadding: 20, cardGap: 18, deltaHeight: 26, deltaRadius: 13, deltaPaddingHorizontal: 10, deltaSize: 12,
       segmentHeight: 38, segmentPadding: 4, segmentRadius: 19, segmentSize: 13, plotHeight: 156, axisWidth: 40, axisSize: 11, plotGap: 10, columnGap: 6, columnRadius: 10,
       growDuration: 320, growStagger: 28, fadeDuration: 220, fadeOffset: 8, pressScale: 0.9,
-      statGap: 10, statPadding: 12, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 22, stateWidth: 92, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
+      statGap: 10, statPadding: 12, statPaddingHorizontal: 6, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 22, stateWidth: 92, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
     },
     supportScreens: {
       paddingHorizontal: 22, edgeFadeLength: 20, backMarginTop: 14, backMarginLeft: -3, titleSize: 24, titleLineHeight: 30, headerGap: 12, subtitleInset: 53, titleWeight: '600', titleMarginBottom: 4,
