@@ -176,7 +176,7 @@ test('a thrown stream failure is visible and releases the conversation for anoth
   const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, emptyLoader));
   await act(async () => { result.current.send('Xin chào'); });
   expect(result.current.running).toBe(false);
-  expect(result.current.notice).toMatch(/Chưa rõ Kael đã trả lời xong/);
+  expect(result.current.notice).toMatch(/Kael chưa nhận được tin nhắn/);
   await act(async () => { result.current.send('Thử lại'); });
   expect(streamer).toHaveBeenCalledTimes(2);
   expect(result.current.running).toBe(false);
@@ -644,6 +644,7 @@ describe('first turn interrupted before run_started', () => {
 
   const interruptedText = /Kết nối bị gián đoạn/;
   const unconfirmedText = /Chưa rõ Kael đã trả lời xong/;
+  const undeliveredText = /Kael chưa nhận được tin nhắn/;
   const unverifiedText = /Mất kết nối, chưa tải lại được cuộc trò chuyện/;
 
   test('a backend-persisted first turn is rehydrated when the connection fails before response headers', async () => {
@@ -732,7 +733,7 @@ describe('first turn interrupted before run_started', () => {
   test('a stored conversation holding different text does not confirm the interrupted message', async () => {
     const other: KaelConversationSnapshot = { ...empty, conversationId: conversation, messages: [stored(1, 'user', 'Một câu hỏi khác'), stored(2, 'assistant', 'Trả lời khác.')] };
     const { result } = await firstTurn(async () => other);
-    expect(result.current.notice).toMatch(unconfirmedText);
+    expect(result.current.notice).toMatch(undeliveredText);
     expect(result.current.messages.map(message => message.text)).toEqual([text]);
   });
 
@@ -743,10 +744,10 @@ describe('first turn interrupted before run_started', () => {
     expect(result.current.messages.map(message => message.text)).toEqual([text]);
   });
 
-  test('no matching persisted message stays unconfirmed with the local message, and a later verification adopts the stored conversation instead of creating a second one', async () => {
+  test('no matching persisted message is reported as undelivered with the local message, and a later verification adopts the stored conversation instead of creating a second one', async () => {
     let snapshot: KaelConversationSnapshot = empty;
     const { result, requests, streamer } = await firstTurn(async () => snapshot);
-    expect(result.current.notice).toMatch(unconfirmedText);
+    expect(result.current.notice).toMatch(undeliveredText);
     expect(result.current.messages.map(message => message.text)).toEqual([text]);
     expect(result.current.conversationId).toBeNull();
     snapshot = persisted(stored(2, 'assistant', 'Đã ghi nhận yêu cầu.'));
@@ -1140,6 +1141,50 @@ describe('recovering from a failed turn', () => {
     expect(requests).toHaveLength(1);
     expect(result.current).toMatchObject({ notice: null, recovery: null });
     expect(result.current.messages.at(-1)?.text).toBe('Đã ghi nhận.');
+  });
+
+  const lost = { events: [] as Body[], outcome: { kind: 'interrupted' } as KaelTurnOutcome };
+  const line = (id: number, role: 'user' | 'assistant', text: string) => ({ id: `88888888-8888-4888-8888-8888888888${String(id).padStart(2, '0')}`, role, text, incomplete: false });
+  const history: KaelConversationSnapshot = { ...empty, conversationId: conversation, messages: [line(1, 'user', 'Vòi nước bị rỉ'), line(2, 'assistant', 'Kael đã ghi nhận.')] };
+
+  test('a message lost before it reached the server stays in the chat and is resent under its first request identity', async () => {
+    const { result, requests } = await render([lost, done], async () => history);
+    await act(async () => { result.current.send('Vòi nước bị rỉ'); });
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.notice).toMatch(/Kael chưa nhận được tin nhắn/);
+    expect(result.current.messages.map(message => message.text)).toEqual(['Vòi nước bị rỉ', 'Kael đã ghi nhận.', 'Vòi nước bị rỉ']);
+    expect(result.current.recovery?.kind).toBe('retry');
+    await act(async () => { await result.current.recover(); });
+    expect(requests.map(request => request.requestId)).toEqual([requests[0]!.requestId, requests[0]!.requestId]);
+    expect(result.current.messages.map(message => message.text)).toEqual(['Vòi nước bị rỉ', 'Kael đã ghi nhận.', 'Vòi nước bị rỉ', 'Xong.']);
+    expect(result.current).toMatchObject({ notice: null, recovery: null });
+  });
+
+  test('a lost message survives checks made while offline and can be resent once the server answers', async () => {
+    const loader = jest.fn(async () => history).mockResolvedValueOnce(history).mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+    const { result, requests } = await render([lost, done], loader);
+    await act(async () => { result.current.send('Bồn cầu bị nghẹt'); });
+    await act(async () => { await result.current.recover(); });
+    expect(result.current.recovery?.kind).toBe('reload');
+    expect(result.current.messages.at(-1)?.text).toBe('Bồn cầu bị nghẹt');
+    await act(async () => { await result.current.recover(); });
+    expect(result.current.recovery?.kind).toBe('retry');
+    expect(requests).toHaveLength(1);
+  });
+
+  test('a message lost while an older conversation is open is checked against that conversation', async () => {
+    const older = { ...history, conversationId: '33333333-3333-4333-8333-333333333333' };
+    const opener = jest.fn(async () => older);
+    const latest = jest.fn(async () => history);
+    const feedback = jest.fn();
+    const { streamer } = scriptedStreamer([lost]);
+    const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, latest, feedback, opener));
+    await act(async () => { await result.current.open(older.conversationId); });
+    await act(async () => { result.current.send('Bồn cầu bị nghẹt'); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(result.current.conversationId).toBe(older.conversationId);
+    expect(result.current.recovery?.kind).toBe('retry');
+    expect(result.current.messages.at(-1)?.text).toBe('Bồn cầu bị nghẹt');
   });
 
   test('a history that failed to load is loaded again on request', async () => {
