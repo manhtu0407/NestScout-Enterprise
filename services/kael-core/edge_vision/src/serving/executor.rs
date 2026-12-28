@@ -37,6 +37,8 @@ const TIME_NOTICE: &str = "Every time below is already Vietnam local time; repea
 const VISIT_NOTICE: &str = "preferred_visit_at is the only current visit time. It already includes every change both sides agreed to, so it wins over any day or hour written inside a description or scope. Before a job exists it is the customer's wish, not a confirmed appointment. job_change is a proposal still waiting for an answer; last_settled_change is the most recent one already answered, and says who decided what. worker_name is the name the Worker shows publicly: give it when the customer asks who is coming; when it is absent the Worker has not set one. The stage returned here replaces any stage mentioned earlier in the chat.";
 const APPROVE_SCOPE: &str = "Only the customer approves extra work, and only in the app: open Yêu cầu của tôi, tab Đang làm, tap Xem báo giá và quyết định, read the items and the total, then tap Đồng ý phạm vi. You have no card for approving it, so when the customer agrees give this path at once, and never offer to approve it, never list approving as a choice you can carry out and never say the price is missing. When the customer refuses, open the rejection card with scope_change_decision.";
 const CHANGES: &str = "job_change_requests?select=id,job_id,kind,proposed_for,reason,requested_by,status,decided_at";
+const RELEASED: &str = "earlier_workers lists every Worker who accepted this order before and no longer has it, newest first. When the customer asks why the Worker changed, or about one who was coming, tell them this plainly and never say there was no change: the order and the accepted price stayed the same.";
+const RELEASES: &str = "service_job_releases?select=request_id,stage,reason,released_by_role,released_at";
 pub const UNREADABLE: &str = "Không xác định";
 
 fn settled_order(mut row: Value, closed: bool) -> Value {
@@ -83,6 +85,19 @@ fn payment_step(checkout: &Value, worker: bool, disputed: bool) -> Option<Value>
 fn urgency(row: &Value) -> u8 {
     if row["order_status"].is_string() { return 2; }
     u8::from(["pending_submission", "scope_proposal", "job_change"].iter().all(|name| row[*name].is_null()))
+}
+
+fn left_early(row: &Value) -> Value {
+    let who = match (row["released_by_role"].as_str(), row["reason"].as_str()) {
+        (_, Some("agreed_cancellation")) => "Khách và thợ đã đồng ý hủy lần hẹn này",
+        (Some("worker"), Some("unavailable")) => "Thợ tự rút vì không rảnh nữa",
+        (Some("worker"), Some("schedule_conflict")) => "Thợ tự rút vì trùng lịch",
+        (Some("worker"), Some("cannot_reach")) => "Thợ tự rút vì không thể đến nơi",
+        (Some("worker"), _) => "Thợ tự rút",
+        (Some("customer"), _) => "Khách đã yêu cầu đổi thợ",
+        _ => "NestScout đã rút thợ này khỏi đơn",
+    };
+    json!({"what_happened": who, "at": shown_time(&row["released_at"]), "had_reported_being_on_the_way": row["stage"] == "en_route"})
 }
 
 fn stage_meaning(stage: &Value) -> &'static str {
@@ -305,6 +320,7 @@ impl Desk {
         let hired = if jobs.is_empty() { Vec::new() } else {
             match self.called("job_worker_cards").await { Ok(rows) => rows, Err(Trouble::Backend(_)) => Vec::new(), Err(stopped) => return Err(stopped) }
         };
+        let left = self.rows(&format!("{RELEASES}&request_id=in.({ids})&order=released_at.desc")).await?;
         let now = wall_ms();
         let finished: Vec<Value> = requests.iter().filter_map(|request| jobs.iter().find(|job| job["request_id"] == request["id"] && job["stage"] == "completed").map(|job| job["id"].clone())).take(RECENT).collect();
         let terms = if finished.is_empty() { Vec::new() } else { listed(tolerated(self.call("service_job_terms", json!({"p_jobs": finished})).await)?).unwrap_or_default() };
@@ -322,6 +338,8 @@ impl Desk {
                     "retries_left": row["retries_left"], "last_outcome": row["last_outcome"]})),
                 "job": null, "pending_submission": null,
             });
+            let left: Vec<Value> = left.iter().filter(|left| left["request_id"] == request["id"]).take(RECENT).map(left_early).collect();
+            if !left.is_empty() { row["earlier_workers"] = json!(left); }
             if let Some(booking) = of(&bookings) { row["booking"] = customer_booking(&booking); }
             let Some(job) = job else { return settled_order(row, !request["cancelled_at"].is_null()) };
             let own = |rows: &'_ [Value]| rows.iter().filter(|row| row["job_id"] == job["id"]).cloned().collect::<Vec<_>>();
@@ -349,7 +367,7 @@ impl Desk {
             settled_order(row, !request["cancelled_at"].is_null() || matches!(job["stage"].as_str(), Some("completed" | "cancelled")))
         }).collect();
         rows.sort_by_key(urgency);
-        Ok(Execution::ok(json!({"notice": DATA_NOTICE, "requests": rows, "reading_guide": format!("{TIME_NOTICE} {VISIT_NOTICE} {DISPATCH_NOTICE} {PAYMENT} {FIXTURE_NOTICE}")}), None))
+        Ok(Execution::ok(json!({"notice": DATA_NOTICE, "requests": rows, "reading_guide": format!("{TIME_NOTICE} {VISIT_NOTICE} {RELEASED} {DISPATCH_NOTICE} {PAYMENT} {FIXTURE_NOTICE}")}), None))
     }
 
     async fn for_jobs(&self, ids: &str, head: &str, tail: &str) -> Result<Vec<Value>, Trouble> {

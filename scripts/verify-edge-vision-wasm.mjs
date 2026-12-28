@@ -429,6 +429,19 @@ const refusals = async (...input) => { const chat = await handBack(...input); as
 assert.match(await refusals('assigned', 2), /job_changed/);
 assert.match(await refusals('arrived', 3), /worker_already_arrived/);
 assert.match(await refusals('assigned', 3, { pending: [{ id: crypto.randomUUID() }] }), /open_change_proposal_must_be_settled_first/);
+const offerCard = async card => {
+  const [invitation, quote] = [crypto.randomUUID(), crypto.randomUUID()];
+  const chat = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'worker_offer_decision', rest: path => {
+    if (path === 'rpc/worker_offers') return Response.json([{ invitation_id: invitation, quote_id: quote, quote_version: 1, scope: 'Vệ sinh 1 máy lạnh', amount_minor: 165000, currency: 'VND', basis: 'kael_evidence', expires_at: '2099-01-01T00:00:00Z' }]);
+    if (path === 'rpc/worker_job_cards') return Response.json([{ kind: 'offer', ref_id: invitation, description: 'Vệ sinh 1 máy lạnh', preferred_visit_at: null, ...card }]);
+    return Response.json(path === 'rpc/kael_evidence_quote_ready' ? true : []);
+  } });
+  const { approval } = await chat.send({ type: 'message', text: 'Nhận việc này' }, [['task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' }],
+    () => ['worker_offer_decision', { task_id: [...chat.db.tasks.keys()].at(-1), invitation_id: invitation, quote_id: quote, quote_version: 1, decision: 'accept' }], 'Bạn xem thẻ nhé.']);
+  return approval.details['Khách muốn làm'];
+};
+assert.deepEqual([await offerCard({ preferred_visit_at: '2026-12-30T02:00:00Z' }), await offerCard({ description: 'Vệ sinh 1 máy lạnh\nThời gian mong muốn: Sáng Thứ Tư 30/12/2026' }), await offerCard({})],
+  ['09:00 30/12/2026', 'Sáng Thứ Tư 30/12/2026', undefined]);
 console.log('A worker can hand a job back, sees the conduct points first, and is refused once at the door');
 const finishJob = async (tool, args, stage, checkout, warranty = '2099-01-01T00:00:00Z') => {
   const submission = { id: crypto.randomUUID(), job_id: activeJob, evidence: 'Đã thay vòi', decision: 'pending' };
@@ -755,6 +768,10 @@ assert.match(pricedOnSend.sent.text, /\n\n\*\*Ước tính tiền công tại TP
 const unsearchedOnSend = await sendJob([], dripJob);
 assert.deepEqual([unsearchedOnSend.queries.length, unsearchedOnSend.context.quotes.length], [1, 0]);
 assert.match(unsearchedOnSend.sent.text, /\n\nKael chưa hoàn tất lượt tra giá/);
+const bookedOnSend = await sendJob([], { ...dripJob, preferred_time: 'Thứ Tư 09/12/2026, 9 giờ sáng' });
+assert.deepEqual(bookedOnSend.named('set_request_preferred_visit').map(call => call.body), [{ p_request_id: sourceRequest, p_at: '2026-12-09T02:00:00.000Z' }]);
+const looseOnSend = await sendJob([], { ...dripJob, preferred_time: 'Sáng Thứ Tư 09/12/2026' });
+assert.deepEqual([looseOnSend.named('submit_service_request').length, looseOnSend.named('set_request_preferred_visit').length], [1, 0]);
 const unpricedOnSend = await sendJob([], { description: 'Sửa vòi sen tắm bị yếu nước', location: 'Quận 7' });
 assert.deepEqual([unpricedOnSend.queries.length, unpricedOnSend.context.attempts.length], [0, 0]);
 assert.match(unpricedOnSend.card, /Kael chưa có bảng giá cho loại việc này/);

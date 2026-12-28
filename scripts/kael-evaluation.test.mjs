@@ -332,6 +332,10 @@ test('the request read reports the dispatch outcome of the caller own requests a
       { request_id: mine, state: 'no_match', open_invites: 0, earliest_expiry: null, rounds: 1, can_retry: true, can_cancel: true, can_reclassify: false, next_retry_at: null, retries_left: 2, last_outcome: 'no_eligible_worker' },
       { request_id: theirs, state: 'searching', open_invites: 3, earliest_expiry: '2026-11-01T01:00:00Z', rounds: 1, can_retry: false, can_cancel: true, can_reclassify: false, next_retry_at: null, retries_left: 2, last_outcome: 'invited' },
     ],
+    releases: [
+      { request_id: mine, stage: 'en_route', reason: 'unavailable', released_by_role: 'worker', released_at: '2026-11-01T03:00:00Z' },
+      { request_id: theirs, stage: 'assigned', reason: 'no_show', released_by_role: 'customer', released_at: '2026-11-01T04:00:00Z' },
+    ],
   };
   let seen;
   const h = scripted(effects, [
@@ -347,7 +351,9 @@ test('the request read reports the dispatch outcome of the caller own requests a
     state: 'no_match', open_invites: 0, earliest_expiry: null, rounds: 1, can_retry: true, can_cancel: true, can_reclassify: false,
     next_retry_at: null, retries_left: 2, last_outcome: 'no_eligible_worker',
   }]);
+  assert.deepEqual(seen.requests.map(row => row.earlier_workers), [[{ what_happened: 'Thợ tự rút vì không rảnh nữa', at: '10:00 01/11/2026', had_reported_being_on_the_way: true }]]);
   assert.match(seen.reading_guide, /Invited workers are not an assignment/);
+  assert.match(seen.reading_guide, /never say there was no change/);
   assert.equal(JSON.stringify(seen).includes(theirs), false);
   assert.equal(effectsCount(h.db), 0);
 });

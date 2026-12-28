@@ -1,9 +1,10 @@
 use serde_json::{Value, json};
 
-use super::executor::{Desk, Trouble, UNREADABLE, cut, row_read, same, too_long};
+use super::executor::{Desk, Trouble, UNREADABLE, cut, merge, row_read, same, too_long};
 use super::host::{Response, Signal, wall_ms};
 use super::store::Rest;
-use super::text::{encode, hash, safe_integer, text_or, words};
+use super::text::{clip, encode, hash, safe_integer, text_or, words};
+use crate::calendar::moment;
 use crate::util::{iso_from_ms, money, parse_iso_ms, parse_user_instant_ms, vietnam_time};
 
 pub struct Plan {
@@ -56,6 +57,8 @@ fn stage_label(stage: &Value) -> String {
     }
 }
 
+const WANTED: &str = "\nThời gian mong muốn: ";
+
 fn when(value: &Value) -> String {
     vietnam_time(value.as_str().unwrap_or_default())
 }
@@ -70,7 +73,7 @@ impl Desk {
             let Some(mut request) = self.row(&row_read("service_requests", "description,preferred_visit_at", "id", &job["request_id"])).await? else { return Ok(None) };
             let change = self.row(&format!("service_scope_changes?select=new_scope&job_id=eq.{}&decision=eq.approved&order=sequence.desc&limit=1", encode(&words(&job["id"])))).await?;
             let work = words(&request["description"]);
-            request["description"] = change.map_or_else(|| json!(work.split("\nThời gian mong muốn: ").next().unwrap_or_default()), |change| change["new_scope"].clone());
+            request["description"] = change.map_or_else(|| json!(work.split(WANTED).next().unwrap_or_default()), |change| change["new_scope"].clone());
             return Ok(Some(request));
         }
         Ok(self.called("worker_job_cards").await?.into_iter().find(|row| row["kind"] == "job" && row["ref_id"] == job["id"]))
@@ -239,7 +242,12 @@ impl Desk {
         let bound = json!({"task_id": task["id"], "invitation_id": offer["invitation_id"], "quote_id": offer["quote_id"], "quote_version": offer["quote_version"], "decision": args["decision"],
             "pricing_basis": offer["basis"], "production_price_verified": offer["production_price_verified"] == true, "kael_evidence_ready": ready});
         if !pricing_allowed("worker_offer_decision", &bound) { return Ok(Err("production_pricing_unavailable")); }
-        let mut details = json!({"Phạm vi": cut(&offer["scope"], 300), "Giá đã thỏa thuận": money(&offer["amount_minor"]), "Lời mời hết hạn": when(&offer["expires_at"]), "Cơ sở báo giá": basis_label(&offer["basis"], true)});
+        let card = self.called("worker_job_cards").await?.into_iter().find(|row| row["kind"] == "offer" && row["ref_id"] == args["invitation_id"]).unwrap_or_default();
+        let wanted = if card["preferred_visit_at"].is_string() { Some(when(&card["preferred_visit_at"])) }
+            else { text_or(&card["description"], "").split_once(WANTED).map(|(_, said)| clip(said, 120).to_owned()) };
+        let mut details = json!({"Phạm vi": cut(&offer["scope"], 300), "Giá đã thỏa thuận": money(&offer["amount_minor"])});
+        if let Some(wanted) = wanted { details["Khách muốn làm"] = json!(wanted); }
+        merge(&mut details, &json!({"Lời mời hết hạn": when(&offer["expires_at"]), "Cơ sở báo giá": basis_label(&offer["basis"], true)}));
         if accept { details["Sau khi xác nhận"] = json!(if ready { "Hệ thống kiểm tra lời mời và xác nhận việc được giao cho bạn. Chưa phát sinh thanh toán." } else { "Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh." }); }
         plan_of(if accept { "Nhận việc" } else { "Từ chối lời mời" }, details, bound)
     }
@@ -376,7 +384,7 @@ fn effect_call<'a>(approval: &'a str, tool: &str, args: &'a Value) -> Option<Cal
     Some(match tool {
         "service_request_submit" => {
             let (description, preferred) = (text_or(&args["description"], ""), text_or(&args["preferred_time"], ""));
-            let described = if preferred.is_empty() { description.to_owned() } else { format!("{description}\nThời gian mong muốn: {preferred}") };
+            let described = if preferred.is_empty() { description.to_owned() } else { format!("{description}{WANTED}{preferred}") };
             Call { submits: true, ..call("rpc/submit_service_request", json!({"p_submission_key": approval, "p_description": described, "p_location": text_or(&args["location"], ""),
                 "p_service_id": args["service_id"].as_str().filter(|service| !service.is_empty())}), None) }
         }
@@ -438,6 +446,12 @@ async fn observe(evidence: &Evidence<'_>, rest: &Rest, signal: Signal) -> Option
 
 async fn database_refused(response: Response, signal: Signal) -> bool {
     response.json(signal).await.is_ok_and(|body| body["code"].as_str().is_some_and(|code| code.len() == 5 && code.bytes().all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())))
+}
+
+pub async fn record_visit(rest: &Rest, request: &str, said: &str, signal: Signal) -> Option<bool> {
+    let at = moment(said, wall_ms())?;
+    let Ok(response) = rest.post("rpc/set_request_preferred_visit", json!({"p_request_id": request, "p_at": iso_from_ms(at)}), signal).await else { return Some(false) };
+    Some(response.ok() && response.json(signal).await.is_ok_and(|saved| saved.is_string()))
 }
 
 pub async fn perform(approval: &str, granted: &Value, rest: &Rest, signal: Signal) -> Effect {

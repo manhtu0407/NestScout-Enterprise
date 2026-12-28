@@ -11,7 +11,7 @@ use super::runtime::Outcome;
 use super::store::{Fault, Store};
 use super::text::{clip, text_or};
 use super::tools::{Actor, confirmable};
-use super::workflow::{Effect, perform, pricing_allowed};
+use super::workflow::{Effect, perform, pricing_allowed, record_visit};
 use crate::agent::evaluate;
 use crate::tasks::task_view;
 
@@ -157,6 +157,11 @@ impl Answer<'_> {
         });
     }
 
+    async fn schedule(&self, said: &str, request: &str) {
+        let Some(saved) = record_visit(&self.store.rest, request, said, self.signal).await else { return };
+        log(json!({"event": "kael_visit_recorded", "run_id": self.run, "status": if saved { "saved" } else { "unavailable" }}));
+    }
+
     async fn landed(&self, tool: &str, args: &Value) -> Option<&'static str> {
         if tool != "worker_offer_decision" || args["decision"] != "accept" { return None; }
         let outcome = self.store.rest.rpc("accept_or_hold_outcome", json!({"p_invitation_id": args["invitation_id"], "p_key": self.approval}), self.signal).await.ok()?;
@@ -250,6 +255,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
             let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận (mã {}). Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.", resource.chars().take(8).collect::<String>()) }
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
             answer.say(&mut outcome, &text);
+            if submit && !reconciling { answer.schedule(text_or(&args["preferred_time"], ""), resource).await; }
             if submit { answer.issue_price(&mut outcome, &completion["task"], resource).await; }
             if tool == "worker_job_advance" || (tool == "work_submission_decision" && args["decision"] == "accepted") { *answer.advanced.borrow_mut() = Some(args.clone()); }
         }
