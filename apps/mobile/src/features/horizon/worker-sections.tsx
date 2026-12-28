@@ -8,6 +8,7 @@ import { PressScale, readPayoutQrSource } from '@/features/shared';
 import { NotificationsScreen } from './notifications-screen';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 import { useFinanceCapability } from './use-finance-capability';
+import { useRevisit } from './use-revisit';
 import { useWorkerData } from './use-worker-data';
 import { toEarningsView } from './worker-earnings';
 import { WorkerEarningsScreen } from './worker-earnings-screen';
@@ -39,7 +40,8 @@ export function WorkerSection({ id, focus, onBack, onNavigate, onAskKael }: Prop
   const access = useAccess();
   const userId = access.phase === 'worker' && access.identity === 'verified' ? access.userId : null;
   const worker = useWorkerData(userId);
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
+  useRevisit(() => { setNow(new Date()); worker.refresh(); });
   const { data } = worker;
   const jobs = useMemo(() => toWorkerJobs(data.snapshot, data.cards, new Date()), [data.snapshot, data.cards]);
   const stage = workerJobStageForSidebarId(id);

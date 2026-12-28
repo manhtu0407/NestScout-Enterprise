@@ -16,6 +16,7 @@ import { ModePicker, type HorizonMode } from './mode-picker';
 import { kaelIntroSession } from './kael-intro-session';
 import { countUnreadNotifications } from './request-views';
 import { useCustomerData } from './use-customer-data';
+import { useRevisit } from './use-revisit';
 import { useWorkerData } from './use-worker-data';
 
 export function MeRoute() {
@@ -31,6 +32,7 @@ export function MeRoute() {
   const mode: MeMode = access.phase === 'worker' ? 'worker' : access.phase === 'client' ? 'client' : 'guest';
   const customer = useCustomerData(userId, mode === 'worker' ? 'settings' : 'all');
   const worker = useWorkerData(access.phase === 'worker' && access.identity === 'verified' ? access.userId : null);
+  useRevisit(() => { customer.refresh(); worker.refresh(); });
   const identity = { name: customer.data.profile?.display_name.trim() || undefined, avatar: customer.data.avatar };
   const [found, setFound] = useState<{ userId: string; cases: number | null } | null>(null);
   useEffect(() => {

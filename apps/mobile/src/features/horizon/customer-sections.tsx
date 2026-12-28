@@ -12,6 +12,7 @@ import { HelpScreen } from './help-screen';
 import { jobChangesApiFor } from './job-changes-api';
 import { setDevicePush, useDevicePreference } from './device-push';
 import { useAiConsent } from './use-ai-consent';
+import { useRevisit } from './use-revisit';
 import { NotificationsScreen } from './notifications-screen';
 import { ProfileEditScreen } from './profile-edit-screen';
 import { QuotesScreen } from './quotes-screen';
@@ -63,7 +64,8 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   const forgetLocations = useMemo(() => userId === null ? undefined : () => forgetMyLocations(userId, new AbortController().signal), [userId]);
   const dataExport = useMemo(() => userId === null ? undefined : () => exportPersonalData(userId, new AbortController().signal), [userId]);
   const jobChanges = useMemo(() => userId === null ? undefined : { userId, api: jobChangesApiFor(userId) }, [userId]);
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
+  useRevisit(() => { setNow(new Date()); customer.refresh(); });
   const { data } = customer;
   const title = navigationTitle(id, language);
 

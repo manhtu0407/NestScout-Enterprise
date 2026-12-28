@@ -14,7 +14,7 @@ const mockCustomerRead = jest.fn();
 let mockSaved: { profile: { display_name: string } | null; professional?: { display_name: string } } = { profile: null };
 let mockIdentity: { identity: string; userId?: string; phase: string } = { identity: 'verified', userId: 'operator-1', phase: 'client' };
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn(), dismissTo: jest.fn() }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn(), dismissTo: jest.fn() }), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
 jest.mock('@/features/access', () => ({
   ...jest.requireActual('@/features/access'),
   useAccess: () => ({ ...mockIdentity, setIntent: jest.fn(), signOut: jest.fn(), notice: null, pendingMode: null, switchMode: jest.fn(), cancelModeRequest: jest.fn() }),
