@@ -42,6 +42,7 @@ type Props = {
   jobChanges?: { userId: string; api: JobChangesApi };
   onBack: () => void;
   onAskKael?: (job: WorkerJob) => void;
+  onOpenPayout?: () => void;
   sample?: boolean;
 };
 
@@ -67,7 +68,7 @@ type CardProps = { financeEnabled?: boolean; job: WorkerJob; actions: Actions; f
 
 const maxText = 4000;
 
-export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, financeEnabled, onBack, onAskKael, sample = false }: Props) {
+export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, financeEnabled, onBack, onAskKael, onOpenPayout, sample = false }: Props) {
   const stagesTarget = useOnboardingTarget('job-stages');
   const [stage, setStage] = useState(initialStage);
   const [notice, setNotice] = useState<string | null>(null);
@@ -175,10 +176,11 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, fina
           </View>
         ) : null}
         {stage === 'done' && visible.length > 0 && settlementArt ? (
-          <View style={styles.strip}>
+          <PressScale accessibilityRole="button" accessibilityLabel="Xem ở Rút tiền" disabled={!onOpenPayout} onPress={onOpenPayout} style={styles.strip}>
             <Image accessibilityIgnoresInvertColors source={settlementArt} style={styles.factArt} />
             <Text style={styles.stripText}>Tiền đã về chưa? Xem ở Rút tiền.</Text>
-          </View>
+            {onOpenPayout ? <Icon name="chevron" size={metrics.noticeIconSize} color={colors.waitingText} strokeWidth={card.toggleStroke} /> : null}
+          </PressScale>
         ) : null}
         {visible.length > 0 ? (
           visible.map(job => (

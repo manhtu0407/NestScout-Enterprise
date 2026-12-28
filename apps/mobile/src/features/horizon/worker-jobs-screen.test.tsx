@@ -237,6 +237,13 @@ test('sample finished work says it is sample and that no real payment exists yet
   expect(screen.getAllByText('Tiền đã về chưa? Xem ở Rút tiền.')).toHaveLength(1);
 });
 
+test('the payout hint on finished work opens the payout page', async () => {
+  const onOpenPayout = jest.fn();
+  await render(<WorkerJobsScreen initialStage="done" jobs={sampleWorkerJobs} perform={jest.fn()} onBack={jest.fn()} onOpenPayout={onOpenPayout} />);
+  await fireEvent.press(screen.getByLabelText('Xem ở Rút tiền'));
+  expect(onOpenPayout).toHaveBeenCalledTimes(1);
+});
+
 test('a worker who has not arrived can step back from a job and give a reason', async () => {
   await render(<SampleWorkerJobsScreen initialStage="assigned" onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Rút khỏi việc ${assignedJob}`));

@@ -116,5 +116,5 @@ export function WorkerSection({ id, focus, onBack, onNavigate, onAskKael }: Prop
   if (stage === null) return null;
   const target = jobs.find(job => job.id === focus);
   const selected = target?.stage ?? stage;
-  return <WorkerJobsScreen key={`${userId}:${selected}`} initialStage={selected} jobs={target ? [target, ...jobs.filter(job => job !== target)] : jobs} perform={worker.perform} financeEnabled={finance === 'enabled'} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />;
+  return <WorkerJobsScreen key={`${userId}:${selected}`} initialStage={selected} jobs={target ? [target, ...jobs.filter(job => job !== target)] : jobs} perform={worker.perform} financeEnabled={finance === 'enabled'} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} onOpenPayout={onNavigate ? () => onNavigate('worker-payout') : undefined} />;
 }
