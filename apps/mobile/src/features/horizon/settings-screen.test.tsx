@@ -128,6 +128,12 @@ test('choosing English raises the New York scene, and it leaves by itself', asyn
   expect(layerStyle('taxi').opacity).toBe(0);
 });
 
+test('each scene is painted down to the edge of the screen, under the home indicator', async () => {
+  await openLanguageIn('en');
+  expect(layerStyle('vi')).toMatchObject({ top: 0, bottom: -metrics.insets.bottom });
+  expect(layerStyle('en')).toMatchObject({ top: 0, bottom: -metrics.insets.bottom });
+});
+
 test('changing back while a scene plays sends it away and the other scene still finishes', async () => {
   await openLanguageIn('en');
   await choose('Tiếng Việt');

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { useGlassAccessibility } from '@/features/shared';
@@ -91,6 +92,7 @@ export function LanguageScene({ language, showing, onPlayed }: Props) {
   const { reduceMotion } = useGlassAccessibility();
   const colors = useHorizonPalette().languageScene;
   const viewport = useWindowDimensions();
+  const { bottom: homeIndicator } = useSafeAreaInsets();
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
   const [distance] = useState(() => createLayer(languageScenes[language].distance));
   const [layers] = useState(() => languageScenes[language].layers.map(createLayer));
@@ -131,7 +133,7 @@ export function LanguageScene({ language, showing, onPlayed }: Props) {
   }, [showing, reduceMotion, distance, layers, ground]);
 
   return (
-    <View testID={`language-scene-${language}`} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={styles.stage} onLayout={event => setMeasured({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
+    <View testID={`language-scene-${language}`} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={[styles.stage, { bottom: -homeIndicator }]} onLayout={event => setMeasured({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
       <Animated.View style={[styles.wash, { opacity: ground }]}>
         <Svg width={width} height={height}>
           <Defs>
@@ -161,7 +163,7 @@ export function LanguageScene({ language, showing, onPlayed }: Props) {
 }
 
 const styles = StyleSheet.create({
-  stage: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' },
+  stage: { position: 'absolute', top: 0, right: 0, left: 0, overflow: 'hidden' },
   wash: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   ground: { position: 'absolute', right: 0, bottom: 0, left: 0 },
   layer: { position: 'absolute' },

@@ -5,7 +5,7 @@ type Registration = (token: symbol, active: boolean) => void;
 
 const ConfirmationGestureContext = createContext<Registration>(() => undefined);
 
-export function ConfirmationGestureScope({ children }: { children: ReactNode }) {
+export function ConfirmationGestureScope({ ownsSwipe = false, children }: { ownsSwipe?: boolean; children: ReactNode }) {
   const navigation = useNavigation();
   const tokens = useRef(new Set<symbol>());
   const [active, setActive] = useState(false);
@@ -14,11 +14,12 @@ export function ConfirmationGestureScope({ children }: { children: ReactNode }) 
     else tokens.current.delete(token);
     setActive(tokens.current.size > 0);
   }, []);
+  const locked = ownsSwipe || active;
 
   useLayoutEffect(() => {
-    navigation.setOptions({ gestureEnabled: active ? false : undefined, fullScreenGestureEnabled: active ? false : undefined });
+    navigation.setOptions({ gestureEnabled: locked ? false : undefined, fullScreenGestureEnabled: locked ? false : undefined });
     return () => navigation.setOptions({ gestureEnabled: undefined, fullScreenGestureEnabled: undefined });
-  }, [active, navigation]);
+  }, [locked, navigation]);
 
   return <ConfirmationGestureContext.Provider value={register}>{children}</ConfirmationGestureContext.Provider>;
 }

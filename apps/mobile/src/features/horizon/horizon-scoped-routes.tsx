@@ -17,9 +17,9 @@ export function SectionRoute() {
 }
 
 export function CommunityRoute() {
-  return <ConfirmationGestureScope><Community /></ConfirmationGestureScope>;
+  return <ConfirmationGestureScope ownsSwipe><Community /></ConfirmationGestureScope>;
 }
 
 export function MeRoute() {
-  return <ConfirmationGestureScope><Me /></ConfirmationGestureScope>;
+  return <ConfirmationGestureScope ownsSwipe><Me /></ConfirmationGestureScope>;
 }

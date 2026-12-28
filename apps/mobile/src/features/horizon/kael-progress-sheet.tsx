@@ -12,14 +12,15 @@ type Props = {
   open: boolean;
   progress: KaelProgress | null;
   bottomOffset: number;
+  statusBarHeight?: number;
   onClose: () => void;
 };
 
-export function KaelProgressSheet({ open, progress, bottomOffset, onClose }: Props) {
+export function KaelProgressSheet({ open, progress, bottomOffset, statusBarHeight = 0, onClose }: Props) {
   if (!open) return null;
   const hint = progress === null ? 'Chưa có yêu cầu đặt dịch vụ nào đang diễn ra' : progress.hint;
   return <>
-    <Pressable accessible={false} onPress={onClose} style={styles.scrim}/>
+    <Pressable testID="kael-progress-scrim" accessible={false} onPress={onClose} style={[styles.scrim, { top: -statusBarHeight }]}/>
     <View accessibilityViewIsModal accessibilityLabel="Tiến độ đặt dịch vụ" style={[styles.sheet, { bottom: bottomOffset }]}>
       <SwipeView style={styles.head} onSwipeDown={onClose}>
         {progress !== null && <KaelSpinnerCheck done={progress.finished} label={progress.spinnerLabel}/>}
@@ -53,7 +54,7 @@ export function KaelProgressSheet({ open, progress, bottomOffset, onClose }: Pro
 }
 
 const styles = StyleSheet.create({
-  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.progressScrim },
+  scrim: { position: 'absolute', right: 0, bottom: 0, left: 0, backgroundColor: colors.progressScrim },
   sheet: { position: 'absolute', left: metrics.progressInset, right: metrics.progressInset, maxHeight: metrics.progressMaxHeight, borderRadius: metrics.progressRadius, borderWidth: metrics.progressBorderWidth, borderColor: colors.progressBorder, backgroundColor: colors.progressSurface, overflow: 'hidden' },
   head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: metrics.progressItemGap, padding: metrics.progressPadding },
   headCopy: { flex: 1 },

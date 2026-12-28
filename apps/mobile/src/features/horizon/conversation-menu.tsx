@@ -12,9 +12,9 @@ const colors = horizonColors.conversationMenu;
 
 export type ConversationMenuItem = { id: string; label: string; icon: IconName; destructive?: boolean; onPress: () => void };
 
-type Props = { title: string; items: readonly ConversationMenuItem[]; onClose: () => void };
+type Props = { title: string; items: readonly ConversationMenuItem[]; statusBarHeight: number; onClose: () => void };
 
-export function ConversationMenu({ title, items, onClose }: Props) {
+export function ConversationMenu({ title, items, statusBarHeight, onClose }: Props) {
   const localize = useLocalizedCopy();
   const { reduceMotion } = useGlassAccessibility();
   const [progress] = useState(() => new Animated.Value(0));
@@ -43,7 +43,7 @@ export function ConversationMenu({ title, items, onClose }: Props) {
   const menuOpacity = progress.interpolate({ inputRange: [...glass.menuFadeInput], outputRange: [...glass.menuFadeOutput] });
   const contentOpacity = progress.interpolate({ inputRange: [...metrics.contentFadeInput], outputRange: [...metrics.contentFadeOutput] });
   return <View style={styles.overlay}>
-    <Animated.View style={[styles.scrim, { opacity: progress }]}>
+    <Animated.View testID="conversation-menu-scrim" style={[styles.scrim, { top: -statusBarHeight, opacity: progress }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={localize("Đóng menu cuộc trò chuyện", "Close conversation menu")} onPress={() => dismiss()} style={styles.scrimTarget}/>
     </Animated.View>
     <Animated.View style={[styles.menu, { opacity: menuOpacity, transform: [{ scale }] }]}>
@@ -62,7 +62,7 @@ export function ConversationMenu({ title, items, onClose }: Props) {
 
 const styles = StyleSheet.create({
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
+  scrim: { position: 'absolute', right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
   scrimTarget: { flex: 1 },
   menu: { position: 'absolute', top: metrics.top, right: horizonLayout.kaelHomeScreen.rootPaddingHorizontal, width: metrics.width, transformOrigin: 'top right' },
   surface: { padding: metrics.padding },

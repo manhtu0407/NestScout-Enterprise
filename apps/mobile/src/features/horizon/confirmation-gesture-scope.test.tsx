@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ConfirmationGestureScope } from './confirmation-gesture-scope';
 import { sampleQuotes } from './content';
+import { CommunityRoute, MeRoute, RequestsRoute, SectionRoute } from './horizon-scoped-routes';
 import { KaelApprovalCard } from './kael-run-panels';
 import { OperatorFinanceDeskScreen } from './operator-finance-desk';
 import { QuotesScreen } from './quotes-screen';
@@ -13,6 +14,10 @@ import { WorkerJobsScreen } from './worker-jobs-screen';
 const mockSetOptions = jest.fn();
 const mockNavigation = { setOptions: mockSetOptions };
 jest.mock('expo-router', () => ({ useNavigation: () => mockNavigation }));
+jest.mock('./horizon-entry', () => ({ HorizonRoute: () => null }));
+jest.mock('./horizon-sections', () => ({ RequestsRoute: () => null, SectionRoute: () => null }));
+jest.mock('./community-route', () => ({ CommunityRoute: () => null }));
+jest.mock('./me-route', () => ({ MeRoute: () => null }));
 
 const slider = (label: string, disabled = false) => <SlideToConfirm key={label} label={label} accessibilityLabel={label} disabled={disabled} onConfirm={jest.fn()} />;
 const options = (enabled: boolean | undefined) => ({ gestureEnabled: enabled, fullScreenGestureEnabled: enabled });
@@ -35,6 +40,30 @@ test('a route keeps native back gestures disabled until its final active slider 
 
 test('a route with no active confirmation retains default navigation options', async () => {
   await render(<ConfirmationGestureScope>{slider('Kael', true)}</ConfirmationGestureScope>);
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
+  expect(mockSetOptions).not.toHaveBeenCalledWith(options(false));
+});
+
+test('a page that answers its own swipes keeps the system back gesture off, with or without a confirmation', async () => {
+  const view = await render(<ConfirmationGestureScope ownsSwipe>{slider('Customer')}</ConfirmationGestureScope>);
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(false));
+  mockSetOptions.mockClear();
+  await view.rerender(<ConfirmationGestureScope ownsSwipe>{slider('Customer', true)}</ConfirmationGestureScope>);
+  expect(mockSetOptions).not.toHaveBeenCalledWith(options(undefined));
+});
+
+test('the Community and Me tabs answer their own swipes, so the system never starts a second page change under the finger', async () => {
+  await render(<CommunityRoute />);
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(false));
+  mockSetOptions.mockClear();
+  await render(<MeRoute />);
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(false));
+});
+
+test('pages opened on top keep the system back gesture', async () => {
+  await render(<SectionRoute />);
+  expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
+  await render(<RequestsRoute />);
   expect(mockSetOptions).toHaveBeenLastCalledWith(options(undefined));
   expect(mockSetOptions).not.toHaveBeenCalledWith(options(false));
 });
