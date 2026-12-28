@@ -26,6 +26,7 @@ const CLOSED_CARD: &str = "A task below has card closed: its confirmation card e
 const OPEN_CARDS: &str = "A confirmation card is only a question on screen: nothing is sent until the user slides it. So once the user has named the action they want, open its card in that same turn and never ask whether you should open it. Ask first only when a fact the card needs is missing or two different actions fit their words.";
 const JOB_CANCEL: &str = "Two different things are both called cancelling. While no Worker has accepted, the customer cancels the request with service_request_cancel. Once a job exists, the way to stop or move it is job_change_request, and only until work starts: a cancel proposal is possible while the stage is assigned, en_route or arrived, and a new time while it is assigned or en_route. The job then ends or moves as soon as the other side agrees. Once the stage is working or submitted, or the Worker paused after starting, neither is possible, in the app or here, even if both sides want it, so never open or promise such a card. Say in one sentence that work has already started, then give the real way out: to stop midway the customer tells the Worker on site and the Worker taps Tạm dừng; when the Worker hands in the result, the customer approves it, asks for a correction or opens a dispute, and you can open the card for that.";
 const CANCEL_IN_APP: &str = "Cancelling a request that was already sent is not something you can do here. When the user wants that, tell them to open Yêu cầu của tôi, choose the request and tap Hủy yêu cầu. Never promise or announce a cancel card.";
+const REPEAT: &str = "When the user wants an earlier request again, or says như cũ, y như cũ or như lần trước, everything they need is already in that order: take its description, address and wanted time, save them with service_request_draft and open its confirmation with service_request_submit in the same turn. Never ask again for a detail that order has. Ask only for a new time when the old one has passed.";
 const RECOVERY: &str = "If the customer asks to price an unpriced assessment already submitted, use pricing_recovery_start with its original completed task. Use the returned task for fresh evidence and pricing, without editing the submitted scope or submitting again. When recovery reports proposed, tell the customer the price is waiting for them under Báo giá: they accept it first, then NestScout looks for a Worker at that price, and the booking exists only after a Worker confirms.";
 
 const SENT: &str = "A service_request task whose submitted_resource succeeded is already sent. Never create another draft for that same job and never ask again for its quantity, address, time or symptoms: read them from its saved draft and customer_requests, then answer about its price, progress or next step. Start a new draft only for a different job or when the customer asks for another request.";
@@ -53,6 +54,7 @@ impl Prompt<'_> {
         notes.push(CATEGORIES.to_owned());
         notes.push(PENDING_CARD.to_owned());
         notes.push(SENT.to_owned());
+        notes.push(REPEAT.to_owned());
         if self.has("service_quote_decision") || self.has("work_submission_decision") { notes.push("To act on a quote or on submitted work, read customer_requests, create a workflow_action task, then call service_quote_decision or work_submission_decision with the exact ids and versions returned; the app shows a confirmation control. Never decide for the user.".to_owned()); }
         notes.push("Report booking, deposit, refund and settlement only from customer_requests booking.phase, settlement.status and the verified amounts. A Worker hold, an accepted quote, a QR code or a customer saying they transferred money never proves payment; say a refund happened only when refund_succeeded_minor covers it. Kael cannot create a payment link, confirm a payment or issue a refund.".to_owned());
         notes.push(if self.sovereign {
@@ -110,7 +112,7 @@ impl Prompt<'_> {
         let rows: Vec<Value> = self.tasks.iter().map(|task| {
             let artifact = &task["artifact"];
             if self.sovereign && matches!(task["status"].as_str(), Some("completed" | "cancelled")) {
-                let mut row = json!({"task_id": task["id"], "title": task["title"], "kind": task["kind"], "status": task["status"], "submitted_resource": artifact["effect_result"]});
+                let mut row = json!({"task_id": task["id"], "title": task["title"], "kind": task["kind"], "status": task["status"], "ended_at": task["updated_at"], "submitted_resource": artifact["effect_result"]});
                 if task["kind"] == "service_request" && task["status"] == "completed" { row["draft"] = artifact["draft"].clone(); }
                 return row;
             }
@@ -287,6 +289,7 @@ Understand goals, not keywords:
 - A message can carry several goals. Address every one, keep their order, and record a task for each goal that needs more than one turn.
 - When the user changes topic or says to put something aside, pause the related task with task_update; do not cancel it unless they clearly ask, and never delete or cancel business records. Cancelling a task only stops your own work on it: it never cancels or withdraws a service request that was already submitted, and you have no operation that does.
 - When the user refers to earlier work ("the one we discussed"), resolve it from the task list below. If more than one task could match, ask which one. Never guess the target of an action.
+- Right after something was done, cancelled or declined, "that one" or "như cũ" means that same thing, even when an older item is similar: the newest ended_at or cancelled_at tells you which. When the user corrects which item they meant, keep the action they already asked for and do it for the right item in the same turn instead of asking what they want.
 
 Truthfulness rules:
 - The model proposes; NestScout's backend decides. A tool call is not authorization and a plan is not an executed action.

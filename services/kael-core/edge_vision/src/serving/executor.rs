@@ -41,13 +41,10 @@ pub const UNREADABLE: &str = "Không xác định";
 fn settled_order(mut row: Value, closed: bool) -> Value {
     if !closed { return row; }
     row["order_status"] = json!(if row["job"]["stage"] == "completed" { "finished" } else { "cancelled" });
-    for name in ["description", "quote"] {
-        let text = if name == "quote" { &mut row["quote"]["scope"] } else { &mut row[name] };
-        if text.is_string() { *text = json!(cut(text, 100)); }
-    }
+    if row["quote"]["scope"].is_string() { row["quote"]["scope"] = json!(cut(&row["quote"]["scope"], 100)); }
     if let Some(row) = row.as_object_mut() {
         row.retain(|name, value| match name.as_str() {
-            "location" | "dispatch" | "quote_status" => false,
+            "dispatch" | "quote_status" => false,
             "booking" => value["verified_collected_minor"].as_i64().is_some_and(|paid| paid > 0),
             _ => !value.is_null(),
         });
@@ -315,7 +312,7 @@ impl Desk {
             let (quote, job, summary) = (of(&quotes), of(&jobs), of(&dispatch));
             let mut row = json!({
                 "request_id": request["id"], "description": cut(&request["description"], 300), "location": cut(&request["location"], 200),
-                "created_at": shown_time(&request["created_at"]), "preferred_visit_at": shown_time(&request["preferred_visit_at"]), "quote_status": quote_status(quote.as_ref(), now),
+                "created_at": shown_time(&request["created_at"]), "cancelled_at": shown_time(&request["cancelled_at"]), "preferred_visit_at": shown_time(&request["preferred_visit_at"]), "quote_status": quote_status(quote.as_ref(), now),
                 "quote": quote.map(|quote| json!({"quote_id": quote["id"], "version": quote["version"], "scope": cut(&quote["scope"], 300), "amount_minor": quote["amount_minor"],
                     "currency": quote["currency"], "expires_at": shown_time(&quote["expires_at"]), "basis": quote["basis"]})),
                 "dispatch": summary.map(|row| json!({"state": row["state"], "open_invites": row["open_invites"], "earliest_expiry": shown_time(&row["earliest_expiry"]), "rounds": row["rounds"],

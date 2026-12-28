@@ -9,7 +9,7 @@ use super::host::{Signal, log};
 use super::reply::failure_message;
 use super::runtime::Outcome;
 use super::store::{Fault, Store};
-use super::text::text_or;
+use super::text::{clip, text_or};
 use super::tools::{Actor, confirmable};
 use super::workflow::{Effect, perform, pricing_allowed};
 use crate::agent::evaluate;
@@ -242,7 +242,10 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
     match verdict {
         "succeeded" => {
             let resource = text_or(&completion["result"]["resource_id"], "");
-            let done = answer.landed(tool, args).await.map_or_else(|| wording(tool, args, resource).done, str::to_owned);
+            let mut done = answer.landed(tool, args).await.map_or_else(|| wording(tool, args, resource).done, str::to_owned);
+            if let Some(work) = granted["details"]["Yêu cầu"].as_str().filter(|_| tool == "service_request_cancel") {
+                done = done.replacen("Đã hủy yêu cầu.", &format!("Đã hủy yêu cầu \"{}\".", clip(work.lines().next().unwrap_or_default(), 80)), 1);
+            }
             let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận (mã {}). Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.", resource.chars().take(8).collect::<String>()) }
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
             answer.say(&mut outcome, &text);

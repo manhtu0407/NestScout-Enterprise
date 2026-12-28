@@ -420,6 +420,7 @@ export function HorizonEntry() {
     setComposerError(null);
     return recoverKael();
   }, [aiConsentGranted, openPrivacy, recoverKael, refuseWithoutConsent, resumable]);
+  const stillReplying = localize('Kael đang trả lời. Đợi một chút nhé.', "Kael is still replying.");
   const sendMessage = useCallback((images: readonly ComposerImage[]) => {
     if (settling) return;
     if (!kaelAvailable) {
@@ -431,7 +432,7 @@ export function HorizonEntry() {
       return;
     }
     if (kaelRunning) {
-      setComposerError(localize('Kael đang trả lời. Đợi một chút nhé.', "Kael is still replying."));
+      setComposerError(stillReplying);
       return;
     }
     if (!aiConsentGranted) {
@@ -465,7 +466,7 @@ export function HorizonEntry() {
       return;
     }
     deliver();
-  }, [accessUserId, aiConsentGranted, clearHorizonDraft, conversationKey, deliver, draftSync, kaelAvailable, kaelMode, kaelOpening, kaelRunning, language, localize, refuseWithoutConsent, scope, sendImageToKael, settling]);
+  }, [accessUserId, aiConsentGranted, clearHorizonDraft, conversationKey, deliver, draftSync, kaelAvailable, kaelMode, kaelOpening, kaelRunning, language, localize, refuseWithoutConsent, scope, sendImageToKael, settling, stillReplying]);
 
   const { photoRequest, uploadPhoto, answerPhotos } = kael;
   const photoBox = useMemo<PhotoBox | null>(() => photoRequest === null ? null : {
@@ -540,7 +541,7 @@ export function HorizonEntry() {
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
         <SwipeView testID="chat-pages" style={[styles.fill, optionsOpen && styles.aboveBanner]} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
-          <KaelHomeScreen settling={settling} covered={covered} onOptionsOpen={setOptionsOpen} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+          <KaelHomeScreen settling={settling} covered={covered} onOptionsOpen={setOptionsOpen} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={(composerError === stillReplying && !kaelRunning ? null : composerError) ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
         </SwipeView>
       </KeyboardAvoidingView>
     </SafeAreaView>

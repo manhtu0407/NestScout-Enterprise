@@ -109,6 +109,33 @@ test('the arrival alert opens its specific customer request', async () => {
   }
 });
 
+test('a message sent while Kael is replying stays in the box and the wait notice leaves with the reply', async () => {
+  jest.mocked(useGlassAccessibility).mockReturnValue({ reduceMotion: true, reduceTransparency: false, increaseContrast: false });
+  let finish: () => void = () => undefined;
+  mockStream.mockImplementationOnce((_user, _request, onEvent) => {
+    onEvent({ ...started, v: 1, run_id: runId, seq: 1 } as KaelEvent);
+    return new Promise<KaelTurnOutcome>(resolve => {
+      finish = () => {
+        const last = { type: 'run_completed' as const, text: 'Xong rồi.', v: 1 as const, run_id: runId, seq: 2 };
+        onEvent(last);
+        resolve({ kind: 'terminal', event: last });
+      };
+    });
+  });
+  const view = await renderEntry();
+  try {
+    await say('Máy lạnh nhà mình chảy nước');
+    await say('À, phòng khách nhé');
+    expect(screen.getByText('Kael đang trả lời. Đợi một chút nhé.')).toBeTruthy();
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByText('Kael đang trả lời. Đợi một chút nhé.')).toBeNull());
+    expect(screen.getByDisplayValue('À, phòng khách nhé')).toBeTruthy();
+    expect(mockStream).toHaveBeenCalledTimes(1);
+  } finally {
+    await view.unmount();
+  }
+});
+
 test.each(['worker-offers', 'worker-notifications'])('a %s push waits for role verification before leaving client mode', async destination => {
   const view = await renderEntry();
   try {

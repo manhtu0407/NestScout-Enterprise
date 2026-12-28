@@ -437,8 +437,9 @@ test('the request read puts work waiting for the customer first, shortens closed
   assert.match(open.scope_proposal.how_to_approve, /tap Đồng ý phạm vi/);
   assert.deepEqual([open.last_settled_change.result, open.last_settled_change.proposed_by_you], ['agreed', false]);
   assert.deepEqual([done.order_status, paidBack.order_status, unpaid.order_status], ['finished', 'cancelled', 'cancelled']);
-  assert.ok(done.description.length <= 101 && done.quote.scope.length <= 101 && open.description.length > 200);
-  assert.equal('location' in done || 'dispatch' in done || 'payment' in done || 'warranty' in done, false);
+  assert.ok(done.quote.scope.length <= 101 && open.quote.scope.length > 200);
+  assert.deepEqual([unpaid.location, unpaid.description, unpaid.cancelled_at], ['12 Lý Tự Trọng', long, '07:00 02/11/2026'], 'a cancelled order keeps what is needed to ask for it again');
+  assert.equal('dispatch' in done || 'payment' in done || 'warranty' in done, false);
   assert.deepEqual([paidBack.booking.verified_collected_minor, paidBack.booking.refund_succeeded_minor], [180000, 0], 'a cancelled order still answers where the deposit is');
   assert.equal(unpaid.booking, undefined);
 });

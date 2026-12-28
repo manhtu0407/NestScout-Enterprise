@@ -429,6 +429,22 @@ const covered = await finishJob('service_aftercare_open', report, 'completed', n
 assert.match(covered.first.approval.details['Bảo hành'], /^Đến 07:00 01\/01\/2099\. Lỗi tay nghề được làm lại miễn phí/);
 const outdated = await finishJob('service_aftercare_open', report, 'completed', null, '2026-01-01T00:00:00Z');
 assert.equal(outdated.first.approval, undefined);
+const withdrawn = { id: crypto.randomUUID(), description: 'Vệ sinh 1 máy lạnh Daikin ở phòng khách.\nThời gian mong muốn: sáng Thứ Tư', location: 'Quận 7', created_at: '2026-12-01T00:00:00Z', cancelled_at: null };
+const dropping = await openChat({ draft: null, opening: null, features: null, effects: 'service_request_cancel', rest: path => {
+  if (path.startsWith('service_requests')) return Response.json([withdrawn]);
+  if (path === 'rpc/get_dispatch_summary') return Response.json([{ request_id: withdrawn.id, state: 'awaiting_acceptance', can_cancel: true }]);
+  if (path === 'rpc/cancel_service_request') { withdrawn.cancelled_at = '2026-12-28T08:17:00Z'; return Response.json(withdrawn.id); }
+  return Response.json([]);
+} });
+const dropCard = await dropping.send({ type: 'message', text: 'Huỷ vụ máy lạnh đi' }, [
+  ['task_create', { title: 'Hủy yêu cầu máy lạnh', kind: 'workflow_action', status: 'running', note: '' }],
+  () => ['service_request_cancel', { task_id: [...dropping.db.tasks.keys()].at(-1), request_id: withdrawn.id }], 'Bạn trượt thẻ nhé.']);
+const dropped = await dropping.send({ type: 'approve', approval_id: dropCard.approval.id, fingerprint: dropCard.approval.fingerprint }, []);
+assert.match(dropped.text, /^Đã hủy yêu cầu "Vệ sinh 1 máy lạnh Daikin ở phòng khách\."\. Các lời mời/);
+await dropping.send({ type: 'message', text: 'Ủa khoan, vẫn muốn vệ sinh cái máy đó' }, [['customer_requests', { limit: 5 }], 'Mình soạn lại nhé.']);
+assert.match(dropping.seen.at(-2).messages[0].content, /"ended_at":"[^"]+"/);
+assert.match(JSON.stringify(dropping.seen.at(-1)), /15:17 28\/12\/2026/);
+console.log('A cancelled request is named when it ends, and the next turn sees when it ended');
 console.log('Accepted work names the payment step and a warranty card shows the warranty that still runs');
 const december = () => new Date('2026-12-08T03:00:00Z');
 const modelCalls = async (text, task, steps) => {

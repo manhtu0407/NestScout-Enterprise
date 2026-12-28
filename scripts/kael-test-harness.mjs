@@ -234,7 +234,7 @@ export function memoryStore(db, owner) {
       let verified = outcome;
       const created = db.requests.get(result.resource_id);
       const kind = approval.tool === 'service_request_submit' ? 'service_request' : result.resource_kind;
-      if (outcome === 'succeeded' && kind === 'service_request' && (created?.owner !== owner || created?.key !== id)) verified = 'uncertain';
+      if (outcome === 'succeeded' && approval.tool === 'service_request_submit' && (created?.owner !== owner || created?.key !== id)) verified = 'uncertain';
       const target = verified === 'succeeded' ? 'completed' : verified === 'failed' ? 'waiting_for_input' : 'paused';
       const closed = task.status === 'cancelled' || task.status === 'failed';
       if (task.version !== approval.effect_task_version || !(closed || task.status === 'running') || (!closed && !canTransition(task.status, target))) {
