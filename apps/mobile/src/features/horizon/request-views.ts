@@ -1,5 +1,5 @@
 import type { CustomerActivity, CustomerBookingHold, CustomerBookingStatus, CustomerSettlementStatus, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
-import { canApproveScope } from '@/features/shared';
+import { canApproveScope, shortTitle } from '@/features/shared';
 import type { Language } from '@/lib/preferences';
 
 import { toBookingView, toSettlementView } from './booking-views';
@@ -70,7 +70,7 @@ export function relativeTimeLabel(iso: string, now: Date, language: Language = '
 
 export function requestTitle(description: string): string {
   const firstLine = description.split('\n').map(line => line.trim()).find(line => line.length > 0) ?? '';
-  return firstLine.length > maxTitleLength ? `${firstLine.slice(0, maxTitleLength - 1).trimEnd()}…` : firstLine;
+  return shortTitle(firstLine, maxTitleLength);
 }
 
 const serviceCategoryKeywords: readonly { pattern: RegExp; category: ServiceCategoryId }[] = [

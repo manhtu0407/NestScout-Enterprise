@@ -54,6 +54,8 @@ test('title is the first non-empty line and is truncated', () => {
   const long = requestTitle('a'.repeat(80));
   expect(long.endsWith('…')).toBe(true);
   expect(long.length).toBeLessThanOrEqual(48);
+  expect(requestTitle('Vệ sinh 2 máy lạnh Daikin 1 ngựa treo tường (máy phòng khách)')).toBe('Vệ sinh 2 máy lạnh Daikin 1 ngựa treo tường…');
+  expect(requestTitle('Vệ sinh 1 máy lạnh treo tường 1.5 HP, gồm cả dàn lạnh')).toBe('Vệ sinh 1 máy lạnh treo tường 1.5 HP, gồm cả…');
 });
 
 test('a request without quotes waits for a quote', () => {

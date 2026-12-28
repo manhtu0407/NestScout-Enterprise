@@ -650,6 +650,21 @@ test('a quote without a verified price says so instead of silently leaving the p
   expect(screen.queryByText('Chưa có giá chính thức')).toBeNull();
 });
 
+test('a Kael quote that is already settled keeps its price or says it lapsed, and never asks for data sharing', async () => {
+  const quote = { ...sampleQuotes[1]!, status: 'accepted' as const, basis: 'kael_evidence', productionPriceVerified: false };
+  const view = await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText(/450[.]000/)).toBeTruthy();
+  expect(screen.queryByText(/Chia sẻ dữ liệu với Kael/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[{ ...quote, status: 'rejected' }]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText('Giá không còn hiệu lực')).toBeTruthy();
+  expect(screen.queryByText(/Chia sẻ dữ liệu với Kael|450[.]000/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[{ ...quote, status: 'pending', expired: true }]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText('Giá không còn hiệu lực')).toBeTruthy();
+  expect(screen.queryByText(/Chia sẻ dữ liệu với Kael|450[.]000/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[{ ...quote, status: 'pending', expired: false }]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText(/Chia sẻ dữ liệu với Kael/)).toBeTruthy();
+});
+
 test('declining a quote asks first, can be backed out of, and is sent once', async () => {
   let finish!: () => void;
   const onDecide = jest.fn(() => new Promise<void>(resolve => { finish = resolve; }));

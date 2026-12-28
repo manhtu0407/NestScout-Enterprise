@@ -39,6 +39,7 @@ export { AmountHero, bareDigits, CheckMark, groupDigits, MoneyRow, PanelRule, Ru
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
 export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis, isItemizedBasis } from './fixture-basis';
+export { shortTitle } from './whole-title';
 export { useDraftRecovery } from './use-draft-recovery';
 export { WorkflowError, workflowErrorFrom, failureMessage, isDefinitiveFailure, type WorkflowFailure } from './workflow-error';
 export { fieldText } from './ui/field-text';

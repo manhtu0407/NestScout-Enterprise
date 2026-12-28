@@ -116,7 +116,9 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
   const localize = useLocalizedCopy();
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
-  const verified = hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified);
+  const fromKael = quote.basis === 'kael_evidence';
+  const lapsed = fromKael && (status === 'rejected' || (status === 'pending' && quote.expired));
+  const verified = !lapsed && (hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified) || (fromKael && status === 'accepted'));
   const amount = formatMoney(quote.amountMinor, quote.currency);
   const version = localize(`Phiên bản ${quote.version}`, `Version ${quote.version}`);
   return (
@@ -132,8 +134,8 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
       {verified
         ? <Text accessibilityLabel={localize(`Giá báo ${amount}`, "Quoted price: " + (amount))} style={styles.amount}>{amount}</Text>
         : <View style={styles.heading}>
-          <Text style={styles.noPrice}>{localize("Chưa có giá chính thức", "No verified price yet")}</Text>
-          {step === 'review' ? null : <Text style={styles.meta}>{recognised ? localize('Báo giá thử nghiệm.', "Test quote.") : quote.basis === 'kael_evidence' ? kaelPriceLocked(localize) : localize('Chưa xác minh nguồn giá của báo giá này.', "The source of this quote’s price has not been verified.")}</Text>}
+          <Text style={styles.noPrice}>{lapsed ? localize("Giá không còn hiệu lực", "This price is no longer valid") : localize("Chưa có giá chính thức", "No verified price yet")}</Text>
+          {step === 'review' || lapsed ? null : <Text style={styles.meta}>{recognised ? localize('Báo giá thử nghiệm.', "Test quote.") : fromKael ? kaelPriceLocked(localize) : localize('Chưa xác minh nguồn giá của báo giá này.', "The source of this quote’s price has not been verified.")}</Text>}
         </View>}
       <View>
         <LedgerRow label={localize("Báo giá gồm", "Includes")} value={quote.scope} />
