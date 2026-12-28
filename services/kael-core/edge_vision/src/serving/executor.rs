@@ -21,10 +21,33 @@ const CLOSED_TASK_NOTICE: &str = "Only the Kael task was closed. This never canc
 const OFFER_NOTICE: &str = "An open offer never shows the address or district; NestScout sends offers by the Worker's own service area, and the full address appears under Đã nhận việc right after acceptance. The Worker cannot contact the customer before accepting, so never suggest asking the customer first. The price in an offer is the one the customer already accepted and cannot be negotiated: the Worker accepts or declines it, and extra work found on site is proposed from the job for the customer to approve before it is done.";
 const FIXTURE_NOTICE: &str = "A quote or offer whose basis is local_fixture is controlled test data, never a real commercial price or dispatch.";
 const DISPATCH_NOTICE: &str = "dispatch.state is the backend view of the worker search for an accepted quote. Invited workers are not an assignment. When can_retry is true you may offer service_request_redispatch with the returned rounds; when can_cancel is true you may offer service_request_cancel; needs_service means the request has no service category yet and the app must set it first. Both actions need the customer's confirmation.";
+const SUBMITTED: &str = "The Worker says this work is done and is waiting for the customer. If the customer says something is still wrong, missing or leaking, that is a correction on this same job: prepare work_submission_decision with decision revision_requested and their exact complaint as the reason, and never open a new request or draft for it. If they are satisfied, prepare it with decision accepted.";
+const SCOPES: &str = "service_scope_changes?select=id,job_id,sequence,old_amount_minor,new_amount_minor,currency,new_scope,rationale,basis,decision";
+const DECIDED: &str = "&decision=in.(pending,approved)&order=sequence.desc";
+const PAY: &str = "An amount here is the price agreed with the customer. Payouts are not available in the app yet, so never promise what the Worker will receive, when, or that no fee applies.";
+const REDO: &str = "The customer looked at the finished work and asked for this correction. The Worker fixes exactly that, then hands in again under Công việc, tab Chờ duyệt, with Nộp lại. It is part of the same agreed job, so there is no new price and no new order.";
+const REDOING: &str = "The customer already asked the Worker to correct the finished work and the Worker has it. Wait for the Worker to hand in again; do not send the same correction twice.";
 const TIME_NOTICE: &str = "Every time below is already Vietnam local time; repeat it as written.";
 const VISIT_NOTICE: &str = "preferred_visit_at is the only current visit time. It already includes every change both sides agreed to, so it wins over any day or hour written inside a description or scope. Before a job exists it is the customer's wish, not a confirmed appointment. job_change is a proposal still waiting for an answer; last_settled_change is the most recent one already answered, and says who decided what. The stage returned here replaces any stage mentioned earlier in the chat.";
+const APPROVE_SCOPE: &str = "Only the customer approves extra work, and only in the app: open Yêu cầu của tôi, tab Đang làm, tap Xem báo giá và quyết định, read the items and the total, then tap Đồng ý phạm vi. You have no card for approving it, so when the customer agrees give this path at once, and never offer to approve it, never list approving as a choice you can carry out and never say the price is missing. When the customer refuses, open the rejection card with scope_change_decision.";
 const CHANGES: &str = "job_change_requests?select=id,job_id,kind,proposed_for,reason,requested_by,status,decided_at";
 pub const UNREADABLE: &str = "Không xác định";
+
+fn settled_order(mut row: Value, closed: bool) -> Value {
+    if !closed { return row; }
+    row["order_status"] = json!(if row["job"]["stage"] == "completed" { "finished" } else { "cancelled" });
+    for name in ["description", "quote"] {
+        let text = if name == "quote" { &mut row["quote"]["scope"] } else { &mut row[name] };
+        if text.is_string() { *text = json!(cut(text, 100)); }
+    }
+    if let Some(row) = row.as_object_mut() { row.retain(|name, value| !value.is_null() && !matches!(name.as_str(), "location" | "dispatch" | "booking" | "quote_status")); }
+    row
+}
+
+fn urgency(row: &Value) -> u8 {
+    if row["order_status"].is_string() { return 2; }
+    u8::from(["pending_submission", "scope_proposal", "job_change"].iter().all(|name| row[*name].is_null()))
+}
 
 fn stage_meaning(stage: &Value) -> &'static str {
     match stage.as_str() {
@@ -226,21 +249,21 @@ impl Desk {
     }
 
     async fn customer_requests(&self, limit: i64) -> Result<Execution, Trouble> {
-        let requests = self.rows(&format!("service_requests?select=id,description,location,created_at,preferred_visit_at&order=created_at.desc&limit={limit}")).await?;
+        let requests = self.rows(&format!("service_requests?select=id,description,location,created_at,preferred_visit_at,cancelled_at&order=created_at.desc&limit={limit}")).await?;
         if requests.is_empty() { return Ok(Execution::ok(json!({"requests": [], "notice": DATA_NOTICE}), None)); }
         let ids = joined(&requests, "id");
         let quotes = self.rows(&format!("service_quotes?select=id,request_id,version,scope,amount_minor,currency,expires_at,basis,accepted_at,rejected_at&request_id=in.({ids})&order=version.desc")).await?;
         let fields = if self.references { "id,request_id,stage,version,order_reference" } else { "id,request_id,stage,version" };
         let jobs = self.rows(&format!("service_jobs?select={fields}&request_id=in.({ids})")).await?;
         let job_ids = joined(&jobs, "id");
-        let submissions = self.for_jobs(&job_ids, "service_submissions?select=id,job_id,evidence,decision", "").await?;
+        let submissions = self.for_jobs(&job_ids, "service_submissions?select=id,job_id,evidence,decision", "&order=submitted_from_version.desc").await?;
         let dispatch = listed(self.call("get_dispatch_summary", json!({"p_request_ids": requests.iter().map(|row| words(&row["id"])).collect::<Vec<_>>()})).await?)?;
         let [bookings, settlements] = self.together(["customer_booking_status", "customer_settlement_status"]).await?;
         let changes = self.for_jobs(&job_ids, CHANGES, "&order=created_at.desc&limit=200").await?;
-        let scopes = self.for_jobs(&job_ids, "service_scope_changes?select=id,job_id,sequence,old_amount_minor,new_amount_minor,currency,new_scope,rationale", "&decision=eq.pending").await?;
+        let scopes = self.for_jobs(&job_ids, SCOPES, DECIDED).await?;
         let cases = self.called("my_service_cases").await?;
         let now = wall_ms();
-        let rows: Vec<Value> = requests.iter().map(|request| {
+        let mut rows: Vec<Value> = requests.iter().map(|request| {
             let of = |rows: &'_ [Value]| rows.iter().find(|row| row["request_id"] == request["id"]).cloned();
             let (quote, job, summary) = (of(&quotes), of(&jobs), of(&dispatch));
             let mut row = json!({
@@ -254,22 +277,26 @@ impl Desk {
                 "job": null, "pending_submission": null,
             });
             if let Some(booking) = of(&bookings) { row["booking"] = customer_booking(&booking); }
-            let Some(job) = job else { return row };
+            let Some(job) = job else { return settled_order(row, !request["cancelled_at"].is_null()) };
             let own = |rows: &'_ [Value]| rows.iter().filter(|row| row["job_id"] == job["id"]).cloned().collect::<Vec<_>>();
             let work = own(&submissions);
             row["job"] = json!({"job_id": job["id"], "stage": job["stage"], "stage_meaning": stage_meaning(&job["stage"]), "version": job["version"], "customer_approved_finished_work": work.iter().any(|row| row["decision"] == "accepted")});
             if self.references { row["job"]["order_reference"] = job["order_reference"].clone(); }
-            if let Some(work) = work.iter().find(|row| row["decision"] == "pending") { row["pending_submission"] = json!({"submission_id": work["id"], "evidence": cut(&work["evidence"], 300)}); }
+            if let Some(work) = work.iter().find(|row| row["decision"] == "pending") { row["pending_submission"] = json!({"submission_id": work["id"], "evidence": cut(&work["evidence"], 300), "next": SUBMITTED}); }
             if let Some(settlement) = own(&settlements).first() { row["settlement"] = customer_settlement(settlement); }
             let (open, settled) = job_changes(&changes, &job["id"], &self.actor.id);
             if !open.is_null() { row["job_change"] = open; }
             if !settled.is_null() { row["last_settled_change"] = settled; }
-            if let Some(scope) = own(&scopes).first() { row["scope_proposal"] = scope_proposal(scope); }
+            let scopes = own(&scopes);
+            if let Some(scope) = scopes.iter().find(|scope| scope["decision"] != "approved") { row["scope_proposal"] = scope_proposal(scope); }
+            if let Some(agreed) = agreed_change(&scopes) { row["agreed_now"] = agreed; }
+            if job["stage"] == "working" && work.first().is_some_and(|work| work["decision"] == "revision_requested") { row["correction_sent"] = json!(REDOING); }
             let cases = own(&cases);
             if !cases.is_empty() { row["cases"] = cases.iter().take(3).map(service_case).collect(); }
-            row
+            settled_order(row, !request["cancelled_at"].is_null() || matches!(job["stage"].as_str(), Some("completed" | "cancelled")))
         }).collect();
-        Ok(Execution::ok(json!({"notice": format!("{DATA_NOTICE} {FIXTURE_NOTICE} {DISPATCH_NOTICE} {VISIT_NOTICE} {TIME_NOTICE}"), "requests": rows}), None))
+        rows.sort_by_key(urgency);
+        Ok(Execution::ok(json!({"notice": DATA_NOTICE, "requests": rows, "reading_guide": format!("{TIME_NOTICE} {VISIT_NOTICE} {DISPATCH_NOTICE} {FIXTURE_NOTICE}")}), None))
     }
 
     async fn for_jobs(&self, ids: &str, head: &str, tail: &str) -> Result<Vec<Value>, Trouble> {
@@ -285,21 +312,18 @@ impl Desk {
     }
 
     async fn worker_jobs(&self) -> Result<Execution, Trouble> {
-        let [cards, offers, jobs, holds, settlements] = self.together(["worker_job_cards", "worker_offers",
-            if self.references { "worker_jobs_with_references" } else { "worker_jobs" }, "worker_booking_status", "worker_settlement_status"]).await?;
+        let [cards, offers, jobs, holds, settlements, corrections] = self.together(["worker_job_cards", "worker_offers",
+            if self.references { "worker_jobs_with_references" } else { "worker_jobs" }, "worker_booking_status", "worker_settlement_status", "worker_corrections"]).await?;
+        let scopes = self.for_jobs(&joined(&jobs, "job_id"), SCOPES, DECIDED).await?;
         let changes = self.for_jobs(&joined(&jobs, "job_id"), CHANGES, "&order=created_at.desc&limit=200").await?;
         let card = |kind: &str, id: &Value| cards.iter().find(|row| row["kind"] == kind && row["ref_id"] == *id).cloned().unwrap_or_default();
         Ok(Execution::ok(json!({
-            "notice": format!("{DATA_NOTICE} {FIXTURE_NOTICE} {OFFER_NOTICE} {VISIT_NOTICE} {TIME_NOTICE}"),
-            "items": cards.iter().take(20).map(|row| json!({"kind": row["kind"], "ref_id": row["ref_id"], "title": cut(&row["title"], 80), "description": cut(&row["description"], 300),
-                "location": cut(&row["location"], 200), "customer_label": cut(&row["customer_label"], 40), "updated_at": shown_time(&row["updated_at"])})).collect::<Vec<_>>(),
+            "notice": DATA_NOTICE,
             "offers": offers.iter().take(20).map(|row| {
                 let card = card("offer", &row["invitation_id"]);
                 json!({"invitation_id": row["invitation_id"], "quote_id": row["quote_id"], "quote_version": row["quote_version"], "scope": cut(&row["scope"], 300), "amount_minor": row["amount_minor"],
                     "currency": row["currency"], "expires_at": shown_time(&row["expires_at"]), "basis": row["basis"], "title": cut(&card["title"], 80), "preferred_visit_at": shown_time(&card["preferred_visit_at"])})
             }).collect::<Vec<_>>(),
-            "holds": holds.iter().take(20).map(worker_booking).collect::<Vec<_>>(),
-            "settlements": settlements.iter().take(20).map(worker_settlement).collect::<Vec<_>>(),
             "jobs": jobs.iter().take(20).map(|row| {
                 let card = card("job", &row["job_id"]);
                 let (open, settled) = job_changes(&changes, &row["job_id"], &self.actor.id);
@@ -307,8 +331,18 @@ impl Desk {
                     "job_id": row["job_id"], "stage": row["stage"], "stage_meaning": stage_meaning(&row["stage"]), "version": row["version"], "scope": cut(&row["scope"], 300), "title": cut(&card["title"], 80), "location": cut(&card["location"], 200),
                     "customer_label": cut(&card["customer_label"], 40), "preferred_visit_at": shown_time(&card["preferred_visit_at"])});
                 if self.references { job["order_reference"] = row["order_reference"].clone(); }
+                let scopes: Vec<Value> = scopes.iter().filter(|scope| scope["job_id"] == row["job_id"]).cloned().collect();
+                if let Some(agreed) = agreed_change(&scopes) { job["agreed_now"] = agreed; }
+                job["pay"] = json!(PAY);
+                if let Some(scope) = scopes.iter().find(|scope| scope["decision"] == "pending") { job["scope_proposal_waiting_for_customer"] = json!({"new_amount_minor": scope["new_amount_minor"], "currency": scope["currency"], "proposed_scope": cut(&scope["new_scope"], 300)}); }
+                if let Some(correction) = corrections.iter().find(|correction| row["stage"] == "working" && correction["job_id"] == row["job_id"]) { job["correction_requested"] = json!({"customer_wrote": cut(&correction["note"], 500), "next": REDO}); }
                 job
             }).collect::<Vec<_>>(),
+            "holds": holds.iter().take(20).map(worker_booking).collect::<Vec<_>>(),
+            "reading_guide": format!("{TIME_NOTICE} {OFFER_NOTICE} {VISIT_NOTICE} {FIXTURE_NOTICE}"),
+            "items": cards.iter().take(20).map(|row| json!({"kind": row["kind"], "ref_id": row["ref_id"], "title": cut(&row["title"], 80), "description": cut(&row["description"], 300),
+                "location": cut(&row["location"], 200), "customer_label": cut(&row["customer_label"], 40), "updated_at": shown_time(&row["updated_at"])})).collect::<Vec<_>>(),
+            "settlements": settlements.iter().take(20).map(worker_settlement).collect::<Vec<_>>(),
         }), None))
     }
 
@@ -548,9 +582,16 @@ fn job_changes(changes: &[Value], job: &Value, actor: &str) -> (Value, Value) {
     (open, settled)
 }
 
+fn agreed_change(scopes: &[Value]) -> Option<Value> {
+    let change = scopes.iter().find(|scope| scope["decision"] == "approved")?;
+    Some(json!({"amount_minor": change["new_amount_minor"], "currency": change["currency"], "scope": cut(&change["new_scope"], 300),
+        "notice": "The customer approved this change, so this scope and amount replace the original quote. Use them whenever the price or the work of this job comes up."}))
+}
+
 fn scope_proposal(proposal: &Value) -> Value {
     json!({"proposal_id": proposal["id"], "sequence": proposal["sequence"], "old_amount_minor": proposal["old_amount_minor"], "new_amount_minor": proposal["new_amount_minor"],
-        "currency": proposal["currency"], "proposed_scope": cut(&proposal["new_scope"], 300), "rationale": cut(&proposal["rationale"], 300), "notice": "Only the customer decides this proposal. Approving it is not a payment."})
+        "currency": proposal["currency"], "proposed_scope": cut(&proposal["new_scope"], 300), "rationale": cut(&proposal["rationale"], 300), "how_to_approve": if proposal["basis"] == "worker_itemized" { APPROVE_SCOPE } else { "This price is test data or not verified, so it can only be rejected." },
+        "notice": "The agreed price stays in force until the customer approves this proposal. Approving it is not a payment."})
 }
 
 fn service_case(row: &Value) -> Value {

@@ -243,7 +243,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "scope_change_decision",
-            description: "Ask the customer to confirm approving or rejecting one pending scope and price change proposed by the worker, returned as scope_proposal by customer_requests, inside an open workflow_action task. Pass the job version and proposal sequence returned. Approval is unavailable unless the backend returns an explicit verified production price; local_fixture, missing, malformed or unverified pricing can only be rejected. Only the customer decides; nothing changes until the customer confirms in the app. Approval is not a payment.",
+            description: "Ask the customer to confirm approving or rejecting one pending scope and price change proposed by the worker, returned as scope_proposal by customer_requests, inside an open workflow_action task. Pass the job version and proposal sequence returned. Approval from here is unavailable unless the backend returns an explicit verified production price; for any other price only a rejection can be opened here, and the proposal's how_to_approve says where the customer approves it in the app. Only the customer decides; nothing changes until the customer confirms in the app. Approval is not a payment.",
             schema: schema(vec![
                 ("task_id", uuid()), ("proposal_id", uuid()),
                 ("job_version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),

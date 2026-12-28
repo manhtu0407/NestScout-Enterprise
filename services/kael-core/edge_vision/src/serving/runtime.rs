@@ -28,6 +28,8 @@ const READING_TOKENS: u64 = 600;
 const REPLY_UNITS: usize = 32_000;
 const AUDIT_UNITS: usize = 6000;
 const ROOM: usize = INPUT_BOUND - 1500;
+const NO_CARD: &str = "Your last answer was not shown: it tells me to confirm on a card, but you opened no card in this turn and none is on screen. If I asked for that action or clearly want it, open the card now with the matching tool, creating its workflow_action task first when it needs one. If a fact is missing, ask only for that fact. Otherwise answer again without mentioning any card and name the exact place in the app instead. Do not mention this correction.";
+const NO_QUESTION: &str = "Your last answer was not shown: it points to choices on screen, but no question was shown in this turn. Either show it now with ask_user_choice, or ask in plain words. Do not mention this correction.";
 const LEVELS: [(usize, usize); 6] = [(usize::MAX, usize::MAX), (12_000, usize::MAX), (6000, 6000), (3000, 3000), (1200, 1500), (0, 700)];
 const REMINDER: &str = " The previous answer did not match the response format. Return only the JSON object, starting with { and ending with }.";
 const DENIED: &str = "Only this operation was refused. Keep helping with everything else the user asked, without this data or action.";
@@ -190,6 +192,7 @@ struct Talk {
     setbacks: u32,
     rescue_next: bool,
     corrected: bool,
+    prompted: bool,
 }
 
 impl Talk {
@@ -626,7 +629,7 @@ impl Session {
         self.note("kael_reply_language", json!({"source": source, "language": language}));
         if context::transcript(&history, desk.config.limits.history_chars, personal.as_ref(), sovereign).is_empty() { return Ok(self.fail("invalid_request")); }
         if providers.is_empty() { return Ok(self.fail("provider_unavailable")); }
-        let mut talk = Talk { scope, system, history, personal, later: Vec::new(), offered, providers, language, translating: translation(&message), web: Vec::new(), nudge: None, setbacks: 0, rescue_next: false, corrected: false };
+        let mut talk = Talk { scope, system, history, personal, later: Vec::new(), offered, providers, language, translating: translation(&message), web: Vec::new(), nudge: None, setbacks: 0, rescue_next: false, corrected: false, prompted: false };
         if talk.scope == "service" && self.sovereign.as_ref().is_some_and(|sovereign| sovereign.research.is_some()) {
             *self.focus.borrow_mut() = self.rule("market_case", here.clone()).unwrap_or_default();
             if route["route"] == "recovery" && self.quoting() { return self.recover_price(&route).await; }
@@ -649,12 +652,13 @@ impl Session {
         let desk = &self.desk;
         let provider = match self.sovereign.as_ref().and_then(|sovereign| sovereign.rescue.as_ref()).filter(|_| rescuing) { Some(rescue) => Some(rescue), None => talk.providers.first() };
         let definitions: Vec<Value> = if tools { talk.offered.iter().map(tools::definition).collect() } else { Vec::new() };
-        let last = talk.later.iter().rposition(|item| item["role"] == "tool");
+        let later = newest_reads(&talk.later);
+        let last = later.iter().rposition(|item| item["role"] == "tool");
         let mut first = 0;
         let mut request = ModelRequest { system: String::new(), transcript: Vec::new(), tools: definitions, max_output_tokens: desk.config.limits.output_tokens, signal, steady: false };
-        for (level, (history, result)) in LEVELS.into_iter().enumerate() {
+        let fill = |request: &mut ModelRequest, history: usize, result: usize, newest: usize| {
             let mut transcript = context::transcript(&talk.history, history.min(desk.config.limits.history_chars), talk.personal.as_ref(), self.sovereign.is_some());
-            transcript.extend(talk.later.iter().enumerate().map(|(index, item)| shortened(item, if Some(index) == last { result.saturating_mul(3) } else { result })));
+            transcript.extend(later.iter().enumerate().map(|(index, item)| shortened(item, if Some(index) == last { newest } else { result })));
             transcript.extend(more.iter().cloned());
             let prompt = json!({"system": talk.system, "transcript": transcript});
             let prompt = if rescuing { prompt } else {
@@ -664,9 +668,21 @@ impl Session {
             };
             request.system = text_or(&prompt["system"], "").to_owned();
             request.transcript = prompt["transcript"].as_array().cloned().unwrap_or_default();
-            let size = provider.map_or(0, |provider| provider.weigh(&request));
+            provider.map_or(0, |provider| provider.weigh(request))
+        };
+        for (level, (history, result)) in LEVELS.into_iter().enumerate() {
+            let newest = result.saturating_mul(3);
+            let mut size = fill(&mut request, history, result, newest);
             if level == 0 { first = size; }
             if self.sovereign.is_none() || size <= ROOM {
+                let cut = last.is_some_and(|last| later[last]["results"].as_array().into_iter().flatten().any(|result| units(text_or(&result["content"], "")) > newest));
+                if cut {
+                    for share in [2, 3, 5] {
+                        size = fill(&mut request, history, result, newest + (ROOM - size.min(ROOM)) / share);
+                        if size <= ROOM { break; }
+                        size = fill(&mut request, history, result, newest);
+                    }
+                }
                 if level > 0 { self.note("kael_context_compacted", json!({"from": first, "to": size, "level": level})); }
                 return request;
             }
@@ -779,7 +795,23 @@ impl Session {
             }
             if cut { return Ok(self.fail("incomplete_output")); }
             if turn.tool_calls.is_empty() {
+                let answered = shown.is_some();
                 if let Some(shown) = shown.filter(|_| blank) { self.say(&shown); }
+                if sovereign {
+                    let facts = json!({"card": self.card_open(), "question": answered || self.question.get()});
+                    if let Some(missing) = self.line("absent_control", json!({"text": self.written(), "facts": facts})) {
+                        let again = !std::mem::replace(&mut talk.prompted, true) && step + 1 < limit;
+                        self.note("kael_absent_control", json!({"kind": missing, "next": if again { "act" } else { "drop" }}));
+                        if again {
+                            talk.later.push(json!({"role": "assistant", "text": intermediate, "toolCalls": [], "providerState": null}));
+                            talk.later.push(json!({"role": "user", "text": if missing == "card" { NO_CARD } else { NO_QUESTION }}));
+                            self.write(&before);
+                            continue;
+                        }
+                        let kept = self.line("without_absent_control", json!({"text": self.written(), "facts": facts})).unwrap_or_default();
+                        self.write(&if kept.is_empty() { self.state_reply(&talk) } else { kept });
+                    }
+                }
                 let said = self.written();
                 if said.trim().is_empty() { return Ok(self.fail("incomplete_output")); }
                 let sources = web_source_block(&talk.web, talk.english(), &said);
@@ -949,6 +981,11 @@ impl Session {
         usable.then(|| text.trim().to_owned())
     }
 
+    fn card_open(&self) -> bool {
+        self.executed.borrow().iter().any(|(_, execution)| execution.outcome == "approval_required")
+            || self.desk.tasks.all().iter().any(|task| task["status"] == "waiting_for_approval" && task["card"] == "on_screen")
+    }
+
     fn state_reply(&self, talk: &Talk) -> String {
         let known = matches!(talk.scope.as_str(), "service" | "mixed");
         self.line("next_step", json!({"tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "mode": self.desk.actor.mode, "english": talk.english()})).filter(|_| known)
@@ -1002,6 +1039,20 @@ impl Session {
         let line = self.offer().and_then(|offer| self.line("offer_summary", json!({"evidence": estimate, "offer": offer})));
         Some(line.map_or_else(|| summary.clone(), |line| format!("{summary}\n\n{line}")))
     }
+}
+
+fn newest_reads(later: &[Value]) -> Vec<Value> {
+    let topic = |id: &Value| later.iter().flat_map(|item| item["toolCalls"].as_array().into_iter().flatten()).find(|call| call["id"] == *id)
+        .map(|call| if matches!(text_or(&call["name"], ""), "customer_requests" | "worker_jobs") { json!([call["name"]]) } else { json!([call["name"], call["input"]]) });
+    let mut items = later.to_vec();
+    let mut seen: Vec<Value> = Vec::new();
+    for item in items.iter_mut().rev() {
+        for result in item["results"].as_array_mut().into_iter().flatten().rev() {
+            let Some(topic) = topic(&result["callId"]).filter(|_| result["isError"] != true) else { continue };
+            if seen.contains(&topic) { result["content"] = json!(json!({"outcome": "succeeded", "replaced_by": "the newer result of the same read further down"}).to_string()); } else { seen.push(topic); }
+        }
+    }
+    items
 }
 
 fn shortened(item: &Value, limit: usize) -> Value {

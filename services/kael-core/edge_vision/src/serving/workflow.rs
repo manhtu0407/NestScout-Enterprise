@@ -66,7 +66,13 @@ fn described(request: Option<&Value>) -> &str {
 
 impl Desk {
     async fn agreed_work(&self, job: &Value) -> Result<Option<Value>, Trouble> {
-        if self.actor.is_customer() { return self.row(&row_read("service_requests", "description,preferred_visit_at", "id", &job["request_id"])).await; }
+        if self.actor.is_customer() {
+            let Some(mut request) = self.row(&row_read("service_requests", "description,preferred_visit_at", "id", &job["request_id"])).await? else { return Ok(None) };
+            let change = self.row(&format!("service_scope_changes?select=new_scope&job_id=eq.{}&decision=eq.approved&order=sequence.desc&limit=1", encode(&words(&job["id"])))).await?;
+            let work = words(&request["description"]);
+            request["description"] = change.map_or_else(|| json!(work.split("\nThời gian mong muốn: ").next().unwrap_or_default()), |change| change["new_scope"].clone());
+            return Ok(Some(request));
+        }
         Ok(self.called("worker_job_cards").await?.into_iter().find(|row| row["kind"] == "job" && row["ref_id"] == job["id"]))
     }
 
@@ -213,7 +219,7 @@ impl Desk {
         let job = self.row(&row_read("service_jobs", "id,request_id,stage,version", "id", &args["job_id"])).await?;
         let Some(job) = job.filter(|job| job["stage"] == "completed" && same(&job["version"], &args["job_version"])) else { return Ok(Err("job_changed")) };
         if self.called("my_service_cases").await?.iter().any(|row| row["job_id"] == job["id"] && row["kind"] == "aftercare" && row["status"] == "open") { return Ok(Err("aftercare_already_open")); }
-        let request = self.row(&row_read("service_requests", "description", "id", &job["request_id"])).await?.unwrap_or_default();
+        let request = self.agreed_work(&job).await?.unwrap_or_default();
         plan_of("Gửi yêu cầu bảo hành", json!({"Công việc": cut(&request["description"], 300), "Nội dung yêu cầu": reason, "Sau khi xác nhận": "Yêu cầu chỉ được ghi nhận để bộ phận hỗ trợ xem xét. Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi."}),
             json!({"task_id": task["id"], "job_id": job["id"], "job_version": job["version"], "reason": reason}))
     }

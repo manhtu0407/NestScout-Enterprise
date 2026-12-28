@@ -317,6 +317,7 @@ export function backend(db, options = {}) {
     if (url.pathname === '/rest/v1/rpc/customer_booking_status') return json(200, (fixtures.bookingStatus ?? []).filter(row => fixtures.requests.some(r => r.id === row.request_id && r.owner_id === user.id)));
     if (url.pathname === '/rest/v1/rpc/customer_settlement_status') return json(200, (fixtures.settlementStatus ?? []).filter(row => fixtures.requests.some(r => r.id === row.request_id && r.owner_id === user.id)));
     if (url.pathname === '/rest/v1/rpc/worker_booking_status') return json(200, worker ? fixtures.workerBookings ?? [] : []);
+    if (url.pathname === '/rest/v1/rpc/worker_corrections') return json(200, worker ? fixtures.workerCorrections ?? [] : []);
     if (url.pathname === '/rest/v1/rpc/worker_settlement_status') return json(200, worker ? fixtures.workerSettlements ?? [] : []);
     if (url.pathname === '/rest/v1/rpc/worker_job_cards') return json(200, worker ? fixtures.workerCards : []);
     if (url.pathname === '/rest/v1/rpc/worker_offers') return json(200, worker ? fixtures.workerOffers ?? [] : []);

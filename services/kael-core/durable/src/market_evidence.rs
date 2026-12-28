@@ -1331,6 +1331,34 @@ pub(crate) fn recovery_offer(evidence: &Value, task_id: &str) -> Option<Value> {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+fn missing_control(sentence: &str, facts: &Value) -> Option<&'static str> {
+    const CARD: [&str; 18] = ["trượt thẻ", "vuốt thẻ", "trượt để xác nhận", "vuốt để xác nhận", "trượt xác nhận", "vuốt xác nhận", "thẻ xác nhận", "thẻ vừa hiện", "thẻ đang hiện", "thẻ hiện ra",
+        "thẻ duyệt", "mở thẻ", "mở sẵn thẻ", "mở sẵn bước xác nhận", "đã mở bước xác nhận", "swipe to confirm", "slide to confirm", "confirmation card"];
+    const QUESTION: [&str; 7] = ["câu hỏi vừa hiện", "câu hỏi trên màn hình", "lựa chọn vừa hiện", "lựa chọn trong app", "lựa chọn trong ứng dụng", "đã hiện các lựa chọn", "lựa chọn trên màn hình"];
+    const OPEN: [&str; 14] = ["sẽ", "chưa", "không", "đừng", "nếu", "khi nào", "sau khi", "hết hạn", "đã đóng", "trước đó", "will ", "if ", "not ", "no "];
+    let lowered = sentence.nfc().collect::<String>().to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| lowered.contains(word));
+    if says(&OPEN) { return None; }
+    if facts["card"] != true && says(&CARD) { return Some("card"); }
+    (facts["question"] != true && says(&QUESTION)).then_some("question")
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn told(text: &str) -> impl Iterator<Item = &str> {
+    text.split_inclusive(['.', '!', '?', ';', '\n'])
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn absent_control(text: &str, facts: &Value) -> Option<&'static str> {
+    told(text).find_map(|sentence| missing_control(sentence, facts))
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn without_absent_control(text: &str, facts: &Value) -> String {
+    told(text).map(|sentence| if missing_control(sentence, facts).is_none() { sentence } else if sentence.ends_with('\n') { "\n" } else { "" }).collect::<String>().trim().to_owned()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static str> {
     const BOOKING: [&str; 12] = ["da dat lich", "lich da duoc dat", "da xac nhan lich", "lich da duoc xac nhan", "da chot lich", "lich hen da duoc chot",
         "dat lich thanh cong", "da tao don", "don da duoc tao", "booking is confirmed", "has been booked", "is booked"];
@@ -1883,6 +1911,15 @@ mod tests {
             assert_eq!(unsupported_claim(text, &none), Some("commitment"), "{text}");
         }
         assert_eq!(unsupported_claim("Sau khi thợ đồng ý, lịch đã được xác nhận mới hiện ở đây.", &none), None);
+        let bare = json!({"card": false, "question": false});
+        let promised = "Mình đang đề nghị mở yêu cầu bảo hành. Bạn trượt thẻ xác nhận trong ứng dụng nhé; kết quả sẽ có sau khi xem máy.";
+        assert_eq!(absent_control(promised, &bare), Some("card"));
+        assert_eq!(absent_control(promised, &json!({"card": true, "question": false})), None);
+        assert_eq!(without_absent_control(promised, &bare), "Mình đang đề nghị mở yêu cầu bảo hành. kết quả sẽ có sau khi xem máy.");
+        assert_eq!(absent_control("Mình đã hiện các lựa chọn trong app — bạn chọn giúp mình nhé.", &bare), Some("question"));
+        for text in ["Bạn có thể xác nhận địa chỉ giúp mình không?", "Thẻ xác nhận trước đó đã hết hạn.", "Bạn cho mình địa chỉ, mình sẽ mở thẻ xác nhận ngay.", "Bạn mở Yêu cầu của tôi rồi bấm Đồng ý phạm vi."] {
+            assert_eq!(absent_control(text, &bare), None, "{text}");
+        }
     }
 
     #[test]
