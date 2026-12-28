@@ -29,6 +29,14 @@ test('a pending confirmation is gray and scopes its unsent status to that reques
   expect(attention?.body).not.toContain('1:05');
 });
 
+test('a card for a sent request never says the request is unsent', () => {
+  const price: KaelApproval = { ...confirm, tool: 'service_quote_decision', summary: 'Chấp nhận báo giá' };
+  const accepting: KaelTask = { ...waiting, title: 'Chấp nhận báo giá', kind: 'workflow_action' };
+  expect(deriveKaelAttention(input({ approvals: [price], tasks: [accepting] }))?.body).toBe('Chưa có gì thay đổi. Trượt để xác nhận.');
+  expect(deriveKaelAttention(input({ tasks: [accepting] }))?.body).toBe('Chưa có gì thay đổi. Nhờ Kael chuẩn bị lại.');
+  expect(deriveKaelAttention(input({ approvals: [{ ...price, kind: 'reconcile', expires_at: null }] }))?.body).toBe('Chưa rõ đã xong chưa. Đừng làm lại lần nữa.');
+});
+
 test('an uncertain submission asks for the check of the same request and outranks everything else', () => {
   const attention = deriveKaelAttention(input({ approvals: [confirm, reconcile], receipt: 'call-1' }));
   expect(attention).toMatchObject({ kind: 'verify', actionLabel: null });
