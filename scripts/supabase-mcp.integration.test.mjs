@@ -2437,7 +2437,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       const offerTurn = await say(workerA, 'worker', [
         { tools: [call('worker_jobs', {})] },
         request => { offer = lastToolResults(request)[0].offers.find(row => row.invitation_id === invitationA); return { tools: [call('task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' })] }; },
-        request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version, decision: 'accept' })] }),
+        request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version, decision: 'accept', other_time: '' })] }),
         request => { offerPlan = lastToolResults(request)[0]; return { text: ['Bạn xác nhận nhận việc nhé.'] }; },
       ]);
       assert.ok(offer.preferred_visit_at === null, 'no preferred visit time was recorded for this request');
@@ -2449,7 +2449,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       const raceTurn = await say(workerB, 'worker', [
         { tools: [call('worker_jobs', {})] },
         request => { offerB = lastToolResults(request)[0].offers.find(row => row.invitation_id === invitationB); return { tools: [call('task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' })] }; },
-        request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offerB.invitation_id, quote_id: offerB.quote_id, quote_version: offerB.quote_version, decision: 'accept' })] }),
+        request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offerB.invitation_id, quote_id: offerB.quote_id, quote_version: offerB.quote_version, decision: 'accept', other_time: '' })] }),
         request => { offerBPlan = lastToolResults(request)[0]; return { text: ['Bạn xác nhận nhận việc nhé.'] }; },
       ]);
       const raceApproval = approvalOf(raceTurn);

@@ -308,13 +308,35 @@ impl Session {
         Execution { outcome, content, task: id }
     }
 
+    async fn reopen_price(&self, commercial: &Ledger, task: &Value) -> Execution {
+        let mut route = self.rule("recovery_route", json!({"tasks": [task], "conversation": task["conversation_id"], "latest": PRICE_SENT})).unwrap_or_default();
+        if route["route"] != "recovery" {
+            let mut refused = Execution::denied(text_or(&route["reason"], "unavailable"), id_of(task));
+            refused.content["tell_the_customer"] = json!(self.line("recovery_refusal", json!({"evidence": route})));
+            return refused;
+        }
+        let started = if route["already_started"] == true { Execution::ok(json!({"status": "ready"}), id_of(task)) } else { self.recovery(commercial, task, "start").await };
+        if started.succeeded() {
+            route["task_id"] = json!(started.task);
+            route["already_started"] = json!(true);
+            self.repricing.replace(Some(route));
+        }
+        started
+    }
+
+    pub async fn price_again(&self, route: &Value) -> Result<Option<Outcome>, Fault> {
+        *self.message.borrow_mut() = PRICE_SENT.to_owned();
+        self.reading.replace(Value::Null);
+        self.recover_price(route).await
+    }
+
     pub async fn trade(&self, tool: &str, args: &Value) -> Result<Execution, Fault> {
         let desk = &self.desk;
         let Some(commercial) = self.sovereign.as_ref().and_then(|sovereign| sovereign.commercial.as_ref()) else { return Ok(Execution::denied("unknown_commercial_tool", None)) };
         if !self.holds("commercial_args", json!({"id": tool, "args": args})) { return Ok(Execution::denied("invalid_commercial_arguments", None)); }
-        let Some(task) = desk.tasks.get(&args["task_id"]).filter(|task| task["conversation_id"] == desk.conversation) else { return Ok(Execution::denied("current_service_task_required", None)) };
+        let Some(task) = desk.tasks.get(&args["task_id"]).filter(|task| tool == "pricing_recovery_start" || task["conversation_id"] == desk.conversation) else { return Ok(Execution::denied("current_service_task_required", None)) };
         match tool {
-            "pricing_recovery_start" => return Ok(self.recovery(commercial, &task, "start").await),
+            "pricing_recovery_start" => return Ok(self.reopen_price(commercial, &task).await),
             "pricing_recovery_issue" => return Ok(self.recovery(commercial, &task, "issue").await),
             "price_proposal_prepare" => {}
             _ => return Ok(Execution::denied("unknown_commercial_tool", None)),
@@ -419,10 +441,10 @@ impl Session {
         Some(format!("{summary}\n\n{}", self.line("offer_summary", json!({"evidence": evidence, "offer": offer?}))?))
     }
 
-    pub async fn recover_price(&self, route: &Value) -> Result<Outcome, Fault> {
+    pub async fn recover_price(&self, route: &Value) -> Result<Option<Outcome>, Fault> {
         let desk = &self.desk;
         let commercial = self.sovereign.as_ref().and_then(|sovereign| sovereign.commercial.as_ref());
-        let (Some(commercial), Some(source)) = (commercial, desk.tasks.get(&route["task_id"])) else { return Ok(self.conclude(route, "unavailable", None).await) };
+        let (Some(commercial), Some(source)) = (commercial, desk.tasks.get(&route["task_id"])) else { return Ok(Some(self.conclude(route, "unavailable", None).await)) };
         let mut recovery = source;
         if route["already_started"] != true {
             let started = self.recovery(commercial, &recovery, "start").await;
@@ -430,7 +452,8 @@ impl Session {
             self.note("kael_recovery_start", json!({"outcome": started.outcome, "status": text_or(&started.content["status"], "")}));
             match desk.tasks.get(&json!(started.task)).filter(|_| started.succeeded()) {
                 Some(task) => recovery = task,
-                None => return Ok(self.conclude(route, started.content["status"].as_str().unwrap_or("unavailable"), None).await),
+                None if matches!(started.content["status"].as_str(), Some("quoted" | "unavailable")) => return Ok(None),
+                None => return Ok(Some(self.conclude(route, started.content["status"].as_str().unwrap_or("unavailable"), None).await)),
             }
         }
         if self.holds("recovery_resumable", json!({"task": recovery})) {
@@ -446,7 +469,7 @@ impl Session {
                         offer
                     });
                     let text = self.rule("market_public", json!({"evidence": held["evidence"]})).and_then(|estimate| self.priced_line(&estimate, offer));
-                    return Ok(self.conclude(route, &status, text).await);
+                    return Ok(Some(self.conclude(route, &status, text).await));
                 }
             }
         }
@@ -458,17 +481,17 @@ impl Session {
         self.log_step("price_estimate_preview", &args, &researched).await?;
         let Some(found) = self.estimate() else {
             let reason = researched.content["reason"].as_str().unwrap_or("unavailable");
-            return Ok(self.conclude(route, reason, self.line("recovery_refusal", json!({"evidence": researched.content}))).await);
+            return Ok(Some(self.conclude(route, reason, self.line("recovery_refusal", json!({"evidence": researched.content}))).await));
         };
         if found["kind"] != "market_estimate" {
             let text = self.line("single_source", json!({"evidence": found})).map(|single| format!("{single}\n\n{}", self.line("recovery_notice", json!({"status": "insufficient"})).unwrap_or_default()));
-            return Ok(self.conclude(route, "insufficient", text).await);
+            return Ok(Some(self.conclude(route, "insufficient", text).await));
         }
-        let Some(offer) = self.rule("recovery_offer", json!({"evidence": found, "task_id": recovery["id"]})) else { return Ok(self.conclude(route, "insufficient", None).await) };
+        let Some(offer) = self.rule("recovery_offer", json!({"evidence": found, "task_id": recovery["id"]})) else { return Ok(Some(self.conclude(route, "insufficient", None).await)) };
         let prepared = self.trade("price_proposal_prepare", &offer).await?;
         self.log_step("price_proposal_prepare", &offer, &prepared).await?;
         let status = prepared.content["status"].as_str().unwrap_or(prepared.outcome).to_owned();
-        Ok(self.conclude(route, &status, self.priced_line(&found, self.offer())).await)
+        Ok(Some(self.conclude(route, &status, self.priced_line(&found, self.offer())).await))
     }
 
     pub async fn price_sent(&self, sent: &Value) -> Result<Outcome, Fault> {
@@ -483,7 +506,11 @@ impl Session {
         }
         let step = |kind: &str, outcome: Option<&str>| desk.emit(json!({"type": kind, "call_id": "price-sent", "tool": "price_estimate_preview", "label": "Đang tra giá cho yêu cầu vừa gửi", "outcome": outcome}));
         step("tool_started", None);
-        let priced = self.recover_price(&route).await;
+        let priced = match self.recover_price(&route).await {
+            Ok(Some(outcome)) => Ok(outcome),
+            Ok(None) => Ok(self.conclude(&route, "quoted", None).await),
+            Err(fault) => Err(fault),
+        };
         step("tool_completed", Some(if self.estimate().is_some() { "succeeded" } else { "unavailable" }));
         priced
     }

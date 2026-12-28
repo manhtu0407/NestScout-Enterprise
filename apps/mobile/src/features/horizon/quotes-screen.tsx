@@ -145,8 +145,8 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
       {failure ? <Text accessibilityLiveRegion="polite" style={[styles.changeNote, styles.failure]}>{failure}</Text> : null}
       {!canDecide && status === 'pending' ? <Text style={styles.changeNote}>{localize("Chưa cập nhật được. Mở lại mục này nhé.", "Not updated. Reopen this section.")}</Text> : null}
       {status === 'accepted' ? <Text style={styles.changeNote}>{localize("Chấp nhận báo giá chưa thu tiền. Xem trạng thái yêu cầu để biết bước tiếp theo.", "Accepting a quote does not charge you. Check the request to see the next matching step.")}</Text> : null}
-      {status === 'pending' && quote.expired && onAskKael ? (
-        <PressScale accessibilityRole="button" accessibilityLabel={localize("Hỏi Kael về báo giá đã hết hạn", "Ask Kael about the expired quote")} onPress={() => onAskKael(quote)} style={supportStyles.secondary}>
+      {(lapsed || (status === 'pending' && quote.expired)) && onAskKael ? (
+        <PressScale accessibilityRole="button" accessibilityLabel={status === 'rejected' ? localize("Hỏi Kael về giá khác cho báo giá đã từ chối", "Ask Kael for another price instead of the declined one") : localize("Hỏi Kael về báo giá đã hết hạn", "Ask Kael about the expired quote")} onPress={() => onAskKael(quote)} style={supportStyles.secondary}>
           <Text style={supportStyles.secondaryLabel}>{localize("Hỏi Kael về báo giá mới", "Ask Kael about a new quote")}</Text>
         </PressScale>
       ) : null}

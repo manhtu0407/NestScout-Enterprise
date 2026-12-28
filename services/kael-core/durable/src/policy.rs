@@ -197,11 +197,12 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "worker_offer_decision",
-            description: "Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Acceptance is unavailable unless the backend returns an explicit verified production price; local_fixture, missing, malformed or unverified pricing must be declined. Nothing changes until the worker confirms in the app. Acceptance can reserve a temporary Worker hold pending the Customer's deposit, NOT an assigned job; an offer whose basis is booking_hold is already held and must not be accepted again.",
+            description: "Ask the worker to confirm accepting or declining one open offer returned by worker_jobs, inside an open workflow_action task. Acceptance is unavailable unless the backend returns an explicit verified production price; local_fixture, missing, malformed or unverified pricing must be declined. Nothing changes until the worker confirms in the app. Acceptance can reserve a temporary Worker hold pending the Customer's deposit, NOT an assigned job; an offer whose basis is booking_hold is already held and must not be accepted again. other_time is the ISO 8601 time with its UTC offset the Worker asks for instead of the customer's time; keep it empty when they named none or decline. Once the job is theirs, the card that asks the customer for that time opens by itself.",
             schema: schema(vec![
                 ("task_id", uuid()), ("invitation_id", uuid()), ("quote_id", uuid()),
                 ("quote_version", json!({"type": "integer", "minimum": 1, "maximum": 1000})),
                 ("decision", json!({"type": "string", "enum": ["accept", "decline"]})),
+                ("other_time", json!({"type": "string", "maxLength": 40})),
             ]),
             side_effect: "consequential", class: Class::Confirm, requires: Some("worker"), modes: WORKER,
             effect: Some("worker_offer_decision"), needs_web: false, label: "Đang chuẩn bị bước nhận việc",
@@ -344,7 +345,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "pricing_recovery_start",
-            description: "At the customer's explicit request for pricing on a submitted unpriced assessment, start or resume pricing for its original completed task. Never create or submit a new service request. Use the returned recovery task ID in price_estimate_preview with freshly retrieved knowledge, then price_proposal_prepare when the new evidence supports a price. A pricing attempt does not book anything.",
+            description: "Start or resume pricing for the original completed task of a submitted request that has no valid price: it was never priced, its price expired, or the customer turned that price down. Use it when the customer asks for a price or still wants the job. Never create or submit a new service request. Use the returned recovery task ID in price_estimate_preview with freshly retrieved knowledge, then price_proposal_prepare when the new evidence supports a price. A pricing attempt does not book anything.",
             schema: schema(vec![("task_id", uuid())]),
             side_effect: "prepare", class: Class::Prepare, requires: Some("customer"), modes: CLIENT,
             effect: Some("service_quote_decision"), needs_web: false, label: "Đang mở lại bước tra giá",

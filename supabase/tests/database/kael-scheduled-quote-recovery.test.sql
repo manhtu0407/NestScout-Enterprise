@@ -34,6 +34,9 @@ declare
   recovery_task uuid;
   continued_run uuid := gen_random_uuid();
   fresh_market_run uuid := gen_random_uuid();
+  other_conversation uuid := gen_random_uuid();
+  other_run uuid := gen_random_uuid();
+  other_market_run uuid := gen_random_uuid();
   source_artifact jsonb;
   recovery_artifact jsonb;
   recovered_quote uuid;
@@ -270,7 +273,9 @@ begin
   update auth.users set raw_app_meta_data='{}'::jsonb where id=customer;
   assert public.kael_pricing_recovery(customer,active_run,unpriced_task,'start',1)->>'status'='access_denied', 'Ordinary accounts cannot use the Canary commercial adapter';
   update auth.users set raw_app_meta_data=jsonb_build_object('test_run',fixture_run,'test_role','customer') where id=customer;
-  assert public.kael_pricing_recovery(customer,active_run,task,'start',1)->>'status'='unavailable', 'Already priced requests cannot use this recovery';
+  update public.kael_tasks t set artifact=jsonb_set(t.artifact,'{draft,service_id}','"aircon"') where t.id=task;
+  result := public.kael_pricing_recovery(customer,active_run,task,'start',1);
+  assert result->>'status'='quoted', 'A request whose price still stands is not priced again: ' || result::text;
   begin
     perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
     assert public.cancel_service_request(unpriced_request)=unpriced_request, 'Fixture cancellation was accepted';
@@ -354,6 +359,44 @@ begin
     and exists(select 1 from public.kael_tasks where id=unpriced_task and artifact=source_artifact and version=1)
     and exists(select 1 from nestscout_private.kael_approvals where id=unpriced_approval and status='consumed' and outcome='succeeded'),
     'Only one quote is issued and the request and submission audit remain intact';
+  begin
+    insert into public.kael_conversations(id,owner_id,mode) values(other_conversation,customer,'client');
+    insert into public.kael_runs(id,conversation_id,owner_id,request_id,status) values(other_run,other_conversation,customer,gen_random_uuid(),'running');
+    insert into nestscout_private.kael_durable_runs(run_id,owner_id,conversation_id,mode,holder,lease_expires_at)
+    values(other_run,customer,other_conversation,'client','test-edge',clock_timestamp()+interval '2 minutes');
+    assert public.kael_pricing_recovery(customer,other_run,unpriced_task,'start',1)->>'status'='quoted', 'A waiting price is shown instead of being looked up again';
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
+    assert public.kael_context_tasks(other_conversation,'client')='[]'::jsonb, 'A request with a waiting price stays out of other conversations';
+    assert public.reject_service_quote(recovered_quote,1)=recovered_quote, 'The customer turns the price down';
+    assert public.kael_context_tasks(other_conversation,'client') #>> '{0,id}'=unpriced_task::text, 'A request without a valid price can be found from another conversation';
+    perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
+    assert public.kael_context_tasks(other_conversation,'client')='[]'::jsonb, 'Another account never sees the request';
+    perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+    insert into public.service_quotes(request_id,version,scope,amount_minor,currency,expires_at,basis,issue_key,price_provenance)
+      select q.request_id,2,q.scope,q.amount_minor,q.currency,clock_timestamp()+interval '1 second',q.basis,gen_random_uuid(),q.price_provenance
+      from public.service_quotes q where q.id=recovered_quote;
+    assert public.kael_pricing_recovery(customer,other_run,unpriced_task,'start',1)->>'status'='quoted', 'The newest price still stands until it expires';
+    perform pg_sleep(1.1);
+    result := public.kael_pricing_recovery(customer,other_run,unpriced_task,'start',1);
+    assert result->>'status'='ready' and result #>> '{task,conversation_id}'=other_conversation::text
+      and result #>> '{task,artifact,pricing_recovery,attempt_version}'='3', 'An expired price is looked up again where the customer asks: ' || result::text;
+    recovery_task := (result #>> '{task,id}')::uuid;
+    insert into public.kael_runs(id,conversation_id,owner_id,request_id,status,finished_at)
+    values(other_market_run,other_conversation,customer,gen_random_uuid(),'completed',clock_timestamp());
+    insert into nestscout_private.kael_pilot_search_attempts(run_id,pilot_id,actor_id,outcome,provider_request_id,market_evidence)
+    select other_market_run,pilot,customer,'ok','other-fixture',p.market_evidence || jsonb_build_object('perplexity_id','other-fixture')
+      from nestscout_private.kael_pilot_search_attempts p where p.run_id=market_run;
+    update public.kael_tasks t set artifact=t.artifact || jsonb_build_object(
+      'price_offer',priced_artifact->'price_offer' || jsonb_build_object('research_run_id',other_market_run),
+      'diagnostic_readiness',priced_artifact->'diagnostic_readiness' || jsonb_build_object('research_run_id',other_market_run,'provider_request_id','other-fixture'))
+      where t.id=recovery_task;
+    result := public.kael_pricing_recovery(customer,other_run,recovery_task,'issue',1);
+    assert result->>'status'='proposed' and result->>'version'='3', 'The new price replaces the old ones on the same request: ' || result::text;
+    raise sqlstate 'PRA05';
+  exception when sqlstate 'PRA05' then
+    null;
+  end;
+  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
   perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',customer)::text,true);
   assert not exists(select 1 from public.service_dispatch_rounds d where d.request_id=unpriced_request), 'An issued price does not start the search';
   assert public.kael_evidence_quote_ready(recovered_quote,1), 'The exact quote is ready for Customer approval';

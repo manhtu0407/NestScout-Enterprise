@@ -1266,6 +1266,7 @@ pub(crate) fn recovery_notice(status: &str) -> &'static str {
         "insufficient" => "Kael chưa có đủ nguồn giá công độc lập cho việc này nên chưa có báo giá. Yêu cầu của bạn vẫn được giữ, chưa có thợ hay lịch hẹn. Bạn nhắn \"tra lại giá\" để Kael tìm thêm nguồn khác, hoặc \"hủy yêu cầu\" nếu không muốn chờ.",
         "bounded_research_completed" => "Hôm nay Kael đã tra hết các nguồn giá công phù hợp mà vẫn chưa đủ để báo giá. Yêu cầu của bạn vẫn được giữ, chưa có thợ hay lịch hẹn. Ngày mai bạn nhắn \"tra lại giá\", Kael tra lại từ đầu; nếu không muốn chờ, nhắn \"hủy yêu cầu\".",
         "access_denied" | "unsupported_scope" | "limit" => "Kael chưa thể tra lại giá cho yêu cầu này trong phiên hiện tại. Yêu cầu đã gửi vẫn được giữ nguyên, chưa có báo giá hay lịch hẹn.",
+        "quoted" => "Yêu cầu này đã có giá trong mục Báo giá. Bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ.",
         "recovery_write_unconfirmed" => "Kael chưa xác nhận được trạng thái của lượt tra giá. Hãy kiểm tra lại trên cùng yêu cầu trước khi thử lại; chưa có báo giá hay lịch hẹn.",
         _ => "Kael chưa hoàn tất lượt tra giá cho yêu cầu này. Yêu cầu đã gửi vẫn được giữ nguyên, chưa có báo giá hay lịch hẹn. Bạn nhắn \"báo giá\" để Kael tra lại.",
     }
@@ -1289,7 +1290,7 @@ fn recovery_source(task: &Value) -> bool {
     task["kind"] == "service_request" && task["status"] == "completed"
         && artifact["effect_result"]["status"] == "succeeded" && artifact["effect_result"]["resource_kind"] == "service_request"
         && artifact["effect_result"]["resource_id"].as_str().is_some_and(|id| !id.is_empty())
-        && artifact["price_offer"]["kind"].is_null() && !artifact["pricing_recovery"].is_object()
+        && !artifact["pricing_recovery"].is_object()
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -1314,6 +1315,17 @@ fn price_refused(request: &str) -> bool {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+fn spelled(text: &str) -> String {
+    normalize(text).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn quoted_titles(latest: &str) -> Vec<String> {
+    static TITLE: OnceLock<Regex> = OnceLock::new();
+    TITLE.get_or_init(|| Regex::new(r#"["“]([^"“”]{8,120})["”]"#).expect("quoted request title")).captures_iter(latest).map(|found| spelled(&found[1])).filter(|title| !title.is_empty()).collect()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) -> Value {
     let skip = |reason: &str| json!({"route":"none","reason":reason});
     let request = normalize(latest).replace("danh gia", " ");
@@ -1322,7 +1334,15 @@ pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) ->
         .iter().any(|phrase| has_phrase(&request, phrase));
     if !explicit || price_refused(&request) || !price_requested(latest) { return skip("price_intent_absent"); }
     let mine = || tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation);
-    let sources: Vec<&Value> = mine().filter(|task| recovery_source(task)).collect();
+    let titles = quoted_titles(latest);
+    let titled = |task: &Value| {
+        let description = spelled(task["artifact"]["draft"]["description"].as_str().unwrap_or_default());
+        titles.iter().any(|title| description.starts_with(title))
+    };
+    let earlier = ["het han", "bao gia lai", "bao lai gia", "tra lai gia", "tim lai gia", "gia cu", "yeu cau cu", "yeu cau da gui"].iter().any(|phrase| has_phrase(&request, phrase));
+    let mut sources: Vec<&Value> = tasks.as_array().into_iter().flatten()
+        .filter(|task| recovery_source(task) && (task["conversation_id"] == conversation || earlier || titled(task))).collect();
+    if sources.iter().any(|task| titled(task)) { sources.retain(|task| titled(task)); }
     let active: Vec<&Value> = mine().filter(|task| task["artifact"]["pricing_recovery"].is_object()
         && matches!(task["status"].as_str(), Some("running" | "waiting_for_input"))).collect();
     if sources.is_empty() && active.is_empty() { return skip("no_eligible_submitted_request"); }
@@ -1336,7 +1356,7 @@ pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) ->
     let several = sources.len().max(active.len()) > 1;
     let mut pool: Vec<&Value> = if sources.is_empty() { active } else { sources };
     if several || !named.is_empty() { pool.retain(wanted); }
-    pool.sort_by_key(|task| std::cmp::Reverse(task["updated_at"].as_str().unwrap_or_default()));
+    pool.sort_by_key(|task| std::cmp::Reverse((task["conversation_id"] == conversation, task["updated_at"].as_str().unwrap_or_default())));
     let ready = |task: &&Value| !crate::photo_evidence::hazardous(&task["artifact"]) && stated_danger(&task["artifact"]).is_none() && recovery_scope(&task["artifact"]).is_ok();
     let Some(task) = pool.iter().copied().find(ready).or(pool.first().copied()) else { return skip("no_matching_submitted_request"); };
     if crate::photo_evidence::hazardous(&task["artifact"]) { return skip("photo_hazard_requires_inspection"); }
@@ -1612,7 +1632,7 @@ fn vnd(amount: u64) -> String {
 pub(crate) fn recovery_outcome(action: &str, status: &str) -> Value {
     let (outcome, reason, retryable) = match (action, status) {
         ("start" | "evidence", "ready") | ("issue", "proposed") => ("succeeded", None, false),
-        (_, "unavailable" | "access_denied" | "limit" | "unsupported_scope") =>
+        (_, "unavailable" | "quoted" | "access_denied" | "limit" | "unsupported_scope") =>
             ("denied", Some(status), false),
         (_, "dependency_unavailable" | "rate_limited") =>
             ("unavailable", Some(status), true),
@@ -1866,7 +1886,7 @@ mod tests {
         assert_eq!(route(json!([]), "Báo giá giúp mình")["reason"], "no_eligible_submitted_request");
         let mut priced = tap.clone();
         priced["artifact"]["price_offer"] = json!({"kind":"kael_price_proposal"});
-        assert_eq!(route(json!([priced]), "Báo giá giúp mình")["reason"], "no_eligible_submitted_request");
+        assert_eq!(route(json!([priced]), "Báo giá giúp mình")["task_id"], "task-1", "The backend decides whether an earlier price still stands");
         let mut elsewhere = tap.clone();
         elsewhere["conversation_id"] = json!("c2");
         assert_eq!(route(json!([elsewhere]), "Báo giá giúp mình")["reason"], "no_eligible_submitted_request");
@@ -1912,6 +1932,25 @@ mod tests {
         source["artifact"]["price_offer"] = json!({"kind":"kael_price_proposal","research_run_id":"run-1"});
         source["artifact"]["diagnostic_readiness"] = json!({"research_run_id":"run-1","market_evidence_persisted":true,"comparable_market_evidence":true});
         assert!(!recovery_resumable(&source));
+    }
+
+    #[test]
+    fn a_request_sent_in_an_earlier_chat_is_priced_again_only_when_the_customer_points_at_it() {
+        let sent = |id: &str, description: &str, at: &str| {
+            let mut task = submitted(id, "aircon", description);
+            task["conversation_id"] = json!("c2");
+            task["updated_at"] = json!(at);
+            task
+        };
+        let earlier = json!([sent("two", "Vệ sinh 2 máy lạnh treo tường 1 ngựa.\nThời gian mong muốn: Sáng mai", "2026-12-27T10:00:00Z"),
+            sent("one", "Vệ sinh 1 máy lạnh Daikin treo tường 1 ngựa ở phòng khách.", "2026-12-27T11:00:00Z")]);
+        let route = |latest: &str| recovery_route(&earlier, "c1", latest);
+        assert_eq!(route("Vệ sinh máy lạnh giá bao nhiêu?")["reason"], "no_eligible_submitted_request");
+        assert_eq!(route("Tra lại giá máy lạnh giúp mình")["task_id"], "one");
+        let asked = "Báo giá phiên bản 1 cho \"Vệ sinh 2 máy lạnh treo tường 1 ngựa.\" đã hết hạn. Kael giải thích giúp mình cần làm gì để có báo giá mới?";
+        assert_eq!((route(asked)["task_id"].as_str(), route(asked)["units"].as_u64()), (Some("two"), Some(2)));
+        let named = "Kael ơi, giúp mình với yêu cầu \"Vệ sinh 2 máy lạnh treo…\". Trạng thái hiện tại: Bạn đã từ chối báo giá. Muốn có giá khác, hãy nhờ Kael báo giá lại. Không cần nữa thì hủy yêu cầu. Mình nên làm gì tiếp theo?";
+        assert_eq!(route(named)["task_id"], "two");
     }
 
     #[test]

@@ -82,7 +82,7 @@ test('only the latest quote version decides the state', () => {
 });
 
 test('an expired latest quote is not actionable', () => {
-  expect(deriveRequestProgress([quote({ expires_at: hoursAgo(1) })], undefined, now)).toMatchObject({ quoteCount: 0, status: 'Báo giá đã hết hạn' });
+  expect(deriveRequestProgress([quote({ expires_at: hoursAgo(1) })], undefined, now)).toMatchObject({ quoteCount: 0, status: 'Báo giá đã hết hạn', nextAction: expect.stringContaining('nhờ Kael báo giá lại') });
 });
 
 test('an accepted quote without a job or dispatch summary is matching a worker with no dispatch actions', () => {

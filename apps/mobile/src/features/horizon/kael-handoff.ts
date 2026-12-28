@@ -1,5 +1,7 @@
 import type { Language } from '@/lib/preferences';
 
+import type { QuoteStatus } from './content';
+
 export type KaelHandoff = { prompt: string; fresh: boolean } | { service: string };
 
 let pending: KaelHandoff | null = null;
@@ -30,7 +32,8 @@ export function requestPrompt(request: { title: string; status: string; nextActi
   return `Kael ơi, giúp mình với yêu cầu "${request.title}". Trạng thái hiện tại: ${request.status}. ${request.nextAction} Mình nên làm gì tiếp theo?`;
 }
 
-export function quotePrompt(quote: { requestTitle: string; version: number; expired: boolean }): string {
+export function quotePrompt(quote: { requestTitle: string; version: number; expired: boolean; status?: QuoteStatus }): string {
+  if (quote.status === 'rejected') return `Mình đã từ chối báo giá phiên bản ${quote.version} cho "${quote.requestTitle}". Kael báo giá lại giúp mình nhé.`;
   return quote.expired
     ? `Báo giá phiên bản ${quote.version} cho "${quote.requestTitle}" đã hết hạn. Kael giải thích giúp mình cần làm gì để có báo giá mới?`
     : `Kael giải thích giúp mình báo giá phiên bản ${quote.version} cho "${quote.requestTitle}" trước khi mình quyết định.`;

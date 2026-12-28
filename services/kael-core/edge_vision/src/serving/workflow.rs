@@ -239,7 +239,7 @@ impl Desk {
             return Ok(Err("offer_not_open"));
         };
         let ready = self.evidence_ready(&offer["basis"], &offer["quote_id"], &offer["quote_version"]).await?;
-        let bound = json!({"task_id": task["id"], "invitation_id": offer["invitation_id"], "quote_id": offer["quote_id"], "quote_version": offer["quote_version"], "decision": args["decision"],
+        let mut bound = json!({"task_id": task["id"], "invitation_id": offer["invitation_id"], "quote_id": offer["quote_id"], "quote_version": offer["quote_version"], "decision": args["decision"],
             "pricing_basis": offer["basis"], "production_price_verified": offer["production_price_verified"] == true, "kael_evidence_ready": ready});
         if !pricing_allowed("worker_offer_decision", &bound) { return Ok(Err("production_pricing_unavailable")); }
         let card = self.called("worker_job_cards").await?.into_iter().find(|row| row["kind"] == "offer" && row["ref_id"] == args["invitation_id"]).unwrap_or_default();
@@ -247,6 +247,14 @@ impl Desk {
             else { text_or(&card["description"], "").split_once(WANTED).map(|(_, said)| clip(said, 120).to_owned()) };
         let mut details = json!({"Phạm vi": cut(&offer["scope"], 300), "Giá đã thỏa thuận": money(&offer["amount_minor"])});
         if let Some(wanted) = wanted { details["Khách muốn làm"] = json!(wanted); }
+        let other = text_or(&args["other_time"], "").trim();
+        if accept && !other.is_empty() {
+            let Some(at) = parse_user_instant_ms(other).filter(|at| *at > wall_ms()) else { return Ok(Err("proposed_time_invalid")) };
+            if card["preferred_visit_at"].as_str().and_then(parse_iso_ms) != Some(at) {
+                bound["other_time"] = json!(iso_from_ms(at));
+                details["Bạn xin đến lúc"] = json!(format!("{}, khách phải đồng ý", vietnam_time(&iso_from_ms(at))));
+            }
+        }
         merge(&mut details, &json!({"Lời mời hết hạn": when(&offer["expires_at"]), "Cơ sở báo giá": basis_label(&offer["basis"], true)}));
         if accept { details["Sau khi xác nhận"] = json!(if ready { "Hệ thống kiểm tra lời mời và xác nhận việc được giao cho bạn. Chưa phát sinh thanh toán." } else { "Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh." }); }
         plan_of(if accept { "Nhận việc" } else { "Từ chối lời mời" }, details, bound)
@@ -275,7 +283,24 @@ impl Desk {
         plan_of("Rút khỏi việc", details, json!({"task_id": task["id"], "job_id": job["job_id"], "version": job["version"], "reason": args["reason"]}))
     }
 
+    async fn ask_other_time(&self, done: &Value) -> Option<String> {
+        let job = self.row(&row_read("service_jobs", "id,version", "invitation_id", &done["invitation_id"])).await.ok()??;
+        let at = vietnam_time(text_or(&done["other_time"], ""));
+        let opened = self.config.allows("job_change_request") && self.open_other_time(&job, &done["other_time"]).await.is_ok_and(|opened| opened);
+        Some(if opened { format!("Mình mở luôn thẻ xin khách dời sang {at}. Bạn trượt để gửi nhé; khách chưa đồng ý thì giờ hẹn vẫn như cũ.") }
+            else { format!("Để xin khách dời sang {at}, bạn nhắn \"dời giờ\" hoặc mở mục Đã nhận việc rồi bấm đổi lịch. Khách chưa đồng ý thì giờ hẹn vẫn như cũ.") })
+    }
+
+    async fn open_other_time(&self, job: &Value, at: &Value) -> Result<bool, Trouble> {
+        let Ok(task) = self.save(None, json!("Xin khách dời giờ hẹn"), json!("workflow_action"), "running", "", json!({}), "created").await? else { return Ok(false) };
+        let args = json!({"task_id": task["id"], "job_id": job["id"], "job_version": job["version"], "kind": "reschedule", "proposed_for": at, "reason": "Thợ chỉ đến được vào giờ này."});
+        let opened = self.workflow("job_change_request", &args).await.is_ok_and(|execution| execution.outcome == "approval_required");
+        if !opened { let _ = self.revise(&task, "cancelled", "", json!({}), "status_cancelled").await?; }
+        Ok(opened)
+    }
+
     pub async fn follow(&self, done: &Value) -> Option<String> {
+        if done["other_time"].is_string() { return self.ask_other_time(done).await; }
         if !done["submission_id"].is_string() { return Some(self.follow_worker(done).await.to_owned()); }
         let submission = self.row(&row_read("service_submissions", "job_id", "id", &done["submission_id"])).await.ok()??;
         self.next_payment(&submission["job_id"]).await

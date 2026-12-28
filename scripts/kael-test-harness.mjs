@@ -141,7 +141,7 @@ export function memoryStore(db, owner) {
     async loadContext(conversationId, mode, limit) {
       const history = db.messages.filter(m => m.conversation_id === conversationId && m.owner === owner).slice(-limit).map(m => ({ role: m.role, content: m.content, status: m.status }));
       const tasks = [...db.tasks.values()].filter(task => task.owner === owner && db.conversations.get(task.conversation_id)?.mode === mode
-        && (!isTerminal(task.status) || task.conversation_id === conversationId)).map(taskJson);
+        && (!isTerminal(task.status) || task.conversation_id === conversationId || task.without_valid_price)).map(taskJson);
       return { history, tasks };
     },
     async saveTask(input) {

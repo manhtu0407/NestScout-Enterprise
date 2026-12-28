@@ -1584,7 +1584,7 @@ const validInputs = {
   service_request_redispatch: { task_id: users.customer.id, request_id: users.other.id, rounds: 1 },
   service_request_cancel: { task_id: users.customer.id, request_id: users.other.id },
   work_submission_decision: { task_id: users.customer.id, submission_id: users.other.id, job_version: 4, decision: 'revision_requested', reason: 'Máy vẫn chảy nước' },
-  worker_offer_decision: { task_id: users.customer.id, invitation_id: users.other.id, quote_id: users.other.id, quote_version: 1, decision: 'accept' },
+  worker_offer_decision: { task_id: users.customer.id, invitation_id: users.other.id, quote_id: users.other.id, quote_version: 1, decision: 'accept', other_time: '' },
   worker_job_advance: { task_id: users.customer.id, job_id: users.other.id, version: 1, next: 'en_route', reached: 'en_route' },
   worker_job_release: { task_id: users.customer.id, job_id: users.other.id, version: 2, reason: 'unavailable' },
   job_change_request: { task_id: users.customer.id, job_id: users.other.id, job_version: 3, kind: 'reschedule', proposed_for: '2030-01-02T09:00:00+07:00', reason: 'Bận việc đột xuất' },

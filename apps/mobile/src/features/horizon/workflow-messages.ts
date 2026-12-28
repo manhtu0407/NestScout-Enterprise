@@ -4,7 +4,7 @@ const definitive: Record<Exclude<WorkflowFailure, 'unknown'>, string> = {
   forbidden: 'Bạn không có quyền làm việc này.',
   phone_required: 'Cần xác minh số điện thoại trước.',
   stale: 'Thông tin vừa thay đổi. Kiểm tra lại nhé.',
-  expired: 'Báo giá đã hết hạn. Chờ báo giá mới.',
+  expired: 'Báo giá đã hết hạn. Nhờ Kael báo giá lại nhé.',
   unavailable: 'Việc này không còn khả dụng. Làm mới nhé.',
   capacity: 'Đã nhận đủ số việc hoặc trùng lịch.',
   early: 'Chưa đến lúc làm bước này.',

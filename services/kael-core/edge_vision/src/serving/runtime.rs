@@ -170,6 +170,7 @@ pub struct Session {
     pub researched: Cell<bool>,
     pub priced: RefCell<Option<String>>,
     pub proposal: RefCell<Value>,
+    pub repricing: RefCell<Option<Value>>,
     pub items: RefCell<Vec<Value>>,
     pub claims: RefCell<Option<Vec<Value>>>,
     pub question: Cell<bool>,
@@ -257,7 +258,7 @@ fn open(turn: Turn) -> (Session, Vec<Provider>, Option<PhotoAnswer>) {
         desk, sovereign, guided, client: signal, clock, signal: within, guarded, image, scoped_image, opened: mono(), overflow: Cell::default(),
         tally: RefCell::new(Outcome { error: None, ..Outcome::failed("internal") }), message: RefCell::default(), reading: RefCell::default(), lead: RefCell::default(), kept: RefCell::default(),
         hidden: RefCell::default(), rescued: Cell::default(), recalls: RefCell::default(), executed: RefCell::default(), used: Cell::default(), focus: RefCell::default(),
-        estimate: RefCell::default(), refusal: RefCell::default(), researched: Cell::default(), priced: RefCell::default(), proposal: RefCell::default(), items: RefCell::default(), claims: RefCell::default(),
+        estimate: RefCell::default(), refusal: RefCell::default(), researched: Cell::default(), priced: RefCell::default(), proposal: RefCell::default(), repricing: RefCell::default(), items: RefCell::default(), claims: RefCell::default(),
         question: Cell::default(), photos: RefCell::default(), asked: RefCell::default(),
     };
     (session, providers, answer)
@@ -661,7 +662,9 @@ impl Session {
         let mut talk = Talk { scope, system, history, personal, later: Vec::new(), offered, providers, language, translating: translation(&message), web: Vec::new(), nudge: None, setbacks: 0, rescue_next: false, corrected: false, prompted: false };
         if talk.scope == "service" && self.sovereign.as_ref().is_some_and(|sovereign| sovereign.research.is_some()) {
             *self.focus.borrow_mut() = self.rule("market_case", here.clone()).unwrap_or_default();
-            if route["route"] == "recovery" && self.quoting() { return self.recover_price(&route).await; }
+            if route["route"] == "recovery" && self.quoting() {
+                if let Some(outcome) = self.recover_price(&route).await? { return Ok(outcome); }
+            }
             if let Some(retry) = self.rule("market_retry", here) {
                 match self.refine_price(&retry).await? {
                     Err(outcome) => return Ok(outcome),
@@ -857,6 +860,11 @@ impl Session {
                 start += size;
             }
             talk.later.push(json!({"role": "tool", "results": results}));
+            let repricing = self.repricing.take();
+            if let Some(route) = repricing {
+                self.write("");
+                if let Some(outcome) = self.price_again(&route).await? { return Ok(outcome); }
+            }
         }
         if let Some(summary) = self.priced_summary().filter(|_| !self.signal.aborted()) {
             self.note("kael_step_limit_summary", json!({"offer": u8::from(self.offer().is_some())}));

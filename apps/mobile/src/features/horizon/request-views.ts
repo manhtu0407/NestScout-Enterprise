@@ -147,8 +147,8 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
   }
   const latest = latestQuote(quotes);
   if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Hãy nhờ Kael đề xuất giá. Bạn chấp nhận giá rồi hệ thống mới tìm thợ.' };
-  if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: 'Chờ báo giá mới.' };
-  if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: 'Chờ báo giá mới.' };
+  if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: 'Muốn có giá khác, hãy nhờ Kael báo giá lại. Không cần nữa thì hủy yêu cầu.' };
+  if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: 'Hãy nhờ Kael báo giá lại rồi xem và quyết định.' };
   if (latest.basis === 'kael_evidence' && latest.productionPriceVerified !== true) {
     return { step: 0, stage: 'waiting', quoteCount: 1, dispatch, unverifiedProposal: true,
       status: 'Đề xuất giá đang tạm khoá', nextAction: 'Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư để chấp nhận giá này.' };

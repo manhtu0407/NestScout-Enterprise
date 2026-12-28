@@ -487,8 +487,17 @@ test('an expired quote keeps its classified message at the quote screen', async 
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 1'));
   await fireEvent.press(screen.getByLabelText('Xác nhận từ chối báo giá phiên bản 1'));
-  expect(await screen.findByText('Báo giá đã hết hạn. Chờ báo giá mới.')).toBeTruthy();
+  expect(await screen.findByText('Báo giá đã hết hạn. Nhờ Kael báo giá lại nhé.')).toBeTruthy();
   expect(decideQuote).toHaveBeenCalledWith({ id: 'q1', version: 1 }, 'rejected');
+});
+
+test('a declined Kael price leads back to Kael for another one', async () => {
+  const onAskKael = jest.fn();
+  const declined = { ...acceptedQuote, basis: 'kael_evidence', accepted_at: null, rejected_at: '2026-08-20T09:00:00Z' };
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [declined] } }));
+  await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} onAskKael={onAskKael} />);
+  await fireEvent.press(screen.getByLabelText('Hỏi Kael về giá khác cho báo giá đã từ chối'));
+  expect(onAskKael).toHaveBeenCalledWith('Mình đã từ chối báo giá phiên bản 1 cho "Sửa vòi nước". Kael báo giá lại giúp mình nhé.');
 });
 
 test('a fixture quote remains reviewable but cannot call the acceptance RPC', async () => {

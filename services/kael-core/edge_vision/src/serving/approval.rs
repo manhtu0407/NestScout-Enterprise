@@ -69,7 +69,7 @@ fn wording(tool: &str, args: &Value, resource: &str) -> Wording {
     match tool {
         "service_quote_decision" if decision == "accepted" => say("Đang chấp nhận báo giá", "service_quote", priced,
             "Đã chấp nhận báo giá. NestScout bắt đầu tìm thợ theo đúng mức giá này. Chưa có thợ nhận việc, chưa có lịch hẹn và chưa có thanh toán nào được xác nhận; khi một thợ xác nhận, bạn sẽ thấy trong mục Yêu cầu của tôi."),
-        "service_quote_decision" => say("Đang từ chối báo giá", "service_quote", REFUSED, "Đã từ chối báo giá này. Yêu cầu của bạn vẫn được giữ."),
+        "service_quote_decision" => say("Đang từ chối báo giá", "service_quote", REFUSED, "Đã từ chối báo giá này. Yêu cầu của bạn vẫn được giữ và chưa tìm thợ. Muốn có giá khác, bạn nhắn \"báo giá lại\"; không cần nữa thì nhắn \"hủy yêu cầu\"."),
         "work_submission_decision" if decision == "accepted" => say("Đang nghiệm thu công việc", "service_submission", REFUSED, "Đã nghiệm thu công việc. Việc thanh toán chưa được xác nhận trong ứng dụng."),
         "work_submission_decision" => say("Đang gửi yêu cầu sửa lại", "service_submission", REFUSED, "Đã gửi yêu cầu thợ sửa lại kèm lý do của bạn. Công việc chưa được nghiệm thu."),
         "worker_offer_decision" if decision == "accept" => say("Đang xác nhận đồng ý nhận việc", "service_invitation", priced, "Đã ghi nhận bạn đồng ý nhận việc. Nếu đơn cần đặt cọc, đây mới là bước giữ chỗ; công việc CHƯA được giao. Hãy xem trạng thái Chờ khách cọc hoặc Đã nhận trong mục Công việc trước khi di chuyển."),
@@ -257,7 +257,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
             answer.say(&mut outcome, &text);
             if submit && !reconciling { answer.schedule(text_or(&args["preferred_time"], ""), resource).await; }
             if submit { answer.issue_price(&mut outcome, &completion["task"], resource).await; }
-            if tool == "worker_job_advance" || (tool == "work_submission_decision" && args["decision"] == "accepted") { *answer.advanced.borrow_mut() = Some(args.clone()); }
+            if tool == "worker_job_advance" || (tool == "worker_offer_decision" && args["other_time"].is_string()) || (tool == "work_submission_decision" && args["decision"] == "accepted") { *answer.advanced.borrow_mut() = Some(args.clone()); }
         }
         "failed" => {
             answer.say(&mut outcome, if closed && submit { "Hệ thống chưa nhận yêu cầu này nên chưa có yêu cầu nào được gửi. Việc Kael theo dõi yêu cầu này đã được đóng trước đó." } else { copy.refused });

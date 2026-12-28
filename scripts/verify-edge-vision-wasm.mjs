@@ -429,19 +429,26 @@ const refusals = async (...input) => { const chat = await handBack(...input); as
 assert.match(await refusals('assigned', 2), /job_changed/);
 assert.match(await refusals('arrived', 3), /worker_already_arrived/);
 assert.match(await refusals('assigned', 3, { pending: [{ id: crypto.randomUUID() }] }), /open_change_proposal_must_be_settled_first/);
-const offerCard = async card => {
+const offerCard = async (card, other = '') => {
   const [invitation, quote] = [crypto.randomUUID(), crypto.randomUUID()];
-  const chat = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'worker_offer_decision', rest: path => {
+  const chat = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'worker_offer_decision,job_change_request', rest: path => {
+    if (path === 'rpc/accept_or_hold_service_invitation' || path === 'rpc/accept_or_hold_outcome') return Response.json({ kind: 'job', id: activeJob });
+    if (path.startsWith('service_jobs')) return Response.json([{ id: activeJob, request_id: invitation, stage: 'assigned', version: 1 }]);
     if (path === 'rpc/worker_offers') return Response.json([{ invitation_id: invitation, quote_id: quote, quote_version: 1, scope: 'Vệ sinh 1 máy lạnh', amount_minor: 165000, currency: 'VND', basis: 'kael_evidence', expires_at: '2099-01-01T00:00:00Z' }]);
     if (path === 'rpc/worker_job_cards') return Response.json([{ kind: 'offer', ref_id: invitation, description: 'Vệ sinh 1 máy lạnh', preferred_visit_at: null, ...card }]);
     return Response.json(path === 'rpc/kael_evidence_quote_ready' ? true : []);
   } });
   const { approval } = await chat.send({ type: 'message', text: 'Nhận việc này' }, [['task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' }],
-    () => ['worker_offer_decision', { task_id: [...chat.db.tasks.keys()].at(-1), invitation_id: invitation, quote_id: quote, quote_version: 1, decision: 'accept' }], 'Bạn xem thẻ nhé.']);
-  return approval.details['Khách muốn làm'];
+    () => ['worker_offer_decision', { task_id: [...chat.db.tasks.keys()].at(-1), invitation_id: invitation, quote_id: quote, quote_version: 1, decision: 'accept', other_time: other }], 'Bạn xem thẻ nhé.']);
+  return { wanted: approval.details['Khách muốn làm'], asked: approval.details['Bạn xin đến lúc'], accepted: await chat.send({ type: 'approve', approval_id: approval.id, fingerprint: approval.fingerprint }, []) };
 };
-assert.deepEqual([await offerCard({ preferred_visit_at: '2026-12-30T02:00:00Z' }), await offerCard({ description: 'Vệ sinh 1 máy lạnh\nThời gian mong muốn: Sáng Thứ Tư 30/12/2026' }), await offerCard({})],
-  ['09:00 30/12/2026', 'Sáng Thứ Tư 30/12/2026', undefined]);
+const plainOffer = await offerCard({ preferred_visit_at: '2098-12-30T02:00:00Z' });
+assert.deepEqual([plainOffer.wanted, plainOffer.asked, plainOffer.accepted.approval], ['09:00 30/12/2098', undefined, undefined]);
+assert.deepEqual([(await offerCard({ description: 'Vệ sinh 1 máy lạnh\nThời gian mong muốn: Sáng Thứ Tư 30/12/2026' })).wanted, (await offerCard({})).wanted], ['Sáng Thứ Tư 30/12/2026', undefined]);
+const laterOffer = await offerCard({ preferred_visit_at: '2098-12-30T02:00:00Z' }, '2098-12-30T18:00:00+07:00');
+assert.deepEqual([laterOffer.wanted, laterOffer.asked], ['09:00 30/12/2098', '18:00 30/12/2098, khách phải đồng ý']);
+assert.deepEqual([laterOffer.accepted.approval.summary, laterOffer.accepted.approval.details['Lịch đề nghị']], ['Đề nghị đổi lịch', '18:00 30/12/2098']);
+assert.match(laterOffer.accepted.text, /mở luôn thẻ xin khách dời sang 18:00 30\/12\/2098/);
 console.log('A worker can hand a job back, sees the conduct points first, and is refused once at the door');
 const finishJob = async (tool, args, stage, checkout, warranty = '2099-01-01T00:00:00Z') => {
   const submission = { id: crypto.randomUUID(), job_id: activeJob, evidence: 'Đã thay vòi', decision: 'pending' };
@@ -559,13 +566,14 @@ const recoveryRpc = (db, context) => body => {
   const view = task => structuredClone({ id: task.id, conversation_id: task.conversation_id, title: task.title, kind: task.kind, status: task.status, version: task.version,
     summary: task.summary, artifact: task.artifact, updated_at: task.updated_at });
   const task = db.tasks.get(body.p_task_id);
-  if (!task || task.conversation_id !== context.conversation || context.quotes.length) return Response.json({ status: 'unavailable' });
+  if (!task || (task.conversation_id !== context.conversation && body.p_action !== 'start')) return Response.json({ status: 'unavailable' });
+  if (context.quotes.some(quote => !quote.lapsed)) return Response.json({ status: 'quoted' });
   if (body.p_action === 'start') {
     const live = context.attempts.map(id => db.tasks.get(id)).find(item => ['running', 'waiting_for_input'].includes(item.status));
     if (live) return Response.json({ status: 'ready', task: view(live) });
     if (task.version !== body.p_expected_version) return Response.json({ status: 'stale_draft' });
     const id = crypto.randomUUID();
-    db.tasks.set(id, { id, owner: users.customer.id, conversation_id: task.conversation_id, title: 'Chuẩn bị báo giá cho yêu cầu đã gửi', kind: 'service_request', status: 'running',
+    db.tasks.set(id, { id, owner: users.customer.id, conversation_id: context.conversation, title: 'Chuẩn bị báo giá cho yêu cầu đã gửi', kind: 'service_request', status: 'running',
       version: 1, summary: 'Cần chứng cứ giá mới', updated_at: new Date().toISOString(),
       artifact: { effect_required: true, draft: { ...task.artifact.draft, missing: [] }, pricing_recovery: { request_id: sourceRequest, attempt_version: context.attempts.length + 1 } } });
     context.attempts.push(id);
@@ -677,11 +685,33 @@ assert.equal(recovered.context.attempts.length, 1);
 assert.equal(recovered.db.tasks.get(recovered.context.attempts[0]).artifact.pricing_recovery.request_id, sourceRequest);
 assert.match(recoveredRun.turn.text, /Ước tính tiền công/);
 assert.deepEqual(recoveredRun.logs.filter(event => event.event === 'kael_recovery_route').map(event => event.route), ['recovery']);
-const repeated = await recovered.again(recoveryAsk);
-assert.equal(repeated.calls, 0);
-assert.equal(recovered.queries.length, 2);
-assert.equal(recovered.context.quotes.length, 1);
-assert.equal(recovered.context.attempts.length, 1);
+recovered.steps.push('Giá 200.000đ đang chờ bạn trong mục Báo giá.');
+const bargained = await recovered.again('ok r, chốt giá 150k r kiếm thợ dùm t đi');
+assert.ok(bargained.calls > 0);
+assert.match(bargained.turn.text, /đang chờ bạn trong mục Báo giá/);
+assert.doesNotMatch(bargained.turn.text, /chưa hoàn tất lượt tra giá/);
+assert.deepEqual([recovered.queries.length, recovered.context.quotes.length, recovered.context.attempts.length], [2, 1, 1]);
+const lapsedElsewhere = (db, opening) => {
+  const context = submitted(db, opening);
+  const earlier = crypto.randomUUID();
+  db.conversations.set(earlier, { ...db.conversations.get(opening.conversation_id), id: earlier });
+  Object.assign(db.tasks.get(context.sourceId), { conversation_id: earlier, without_valid_price: true });
+  db.tasks.get(context.sourceId).artifact.price_offer = { kind: 'kael_price_proposal' };
+  return { ...context, quotes: [{ id: crypto.randomUUID(), request_id: sourceRequest, lapsed: true }] };
+};
+const askAgain = text => researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], [], text, recoveryRpc, lapsedElsewhere);
+const lapsedButton = await askAgain('Báo giá phiên bản 1 cho "Sửa 1 vòi bếp đang rò rỉ nước" đã hết hạn. Kael giải thích giúp mình cần làm gì để có báo giá mới?');
+const lapsedButtonRun = await lapsedButton.run();
+assert.deepEqual([lapsedButtonRun.calls, lapsedButton.queries.length, lapsedButton.context.quotes.length], [0, 2, 2], lapsedButtonRun.turn.text);
+const declinedButton = await askAgain('Mình đã từ chối báo giá phiên bản 2 cho "Sửa 1 vòi bếp đang rò rỉ nước". Kael báo giá lại giúp mình nhé.');
+const declinedButtonRun = await declinedButton.run();
+assert.deepEqual([declinedButtonRun.calls, declinedButton.queries.length, declinedButton.context.quotes.length], [0, 2, 2], declinedButtonRun.turn.text);
+const reopened = await askAgain('ok mình vẫn muốn làm, chốt luôn');
+reopened.steps.push(['pricing_recovery_start', { task_id: reopened.context.sourceId }]);
+const reopenedRun = await reopened.run();
+assert.deepEqual([reopened.queries.length, reopened.context.quotes.length, reopened.context.attempts.length], [2, 2, 1]);
+assert.match(reopenedRun.turn.text, /Ước tính tiền công/);
+assert.equal(reopened.db.tasks.get(reopened.context.sourceId).status, 'completed');
 const blocked = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], [], recoveryAsk, recoveryRpc,
   (db, opening) => ({ ...submitted(db, opening), open: false }));
 const blockedRun = await blocked.run();
