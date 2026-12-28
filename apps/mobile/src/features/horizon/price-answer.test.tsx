@@ -45,9 +45,10 @@ test('separate price bands keep their warning and a safety sentence, and draw no
 });
 
 test('a single published price names its page and date, and the next paragraph stays as written', async () => {
-  await reply(written('**Giá công bố từ một nguồn:**', {
-    host: 'mot.vn', date: '2026-05-01', price: '150000–1200000', unit: 'cái', scope, exclusions: 'Không gồm vật tư.', url: 'https://mot.vn/gia', summary: 'Kael chưa có đủ nguồn giá công phù hợp.',
-  }));
+  const single = written('**Giá công bố từ một nguồn:**', {
+    host: 'mot.vn', date: '2026-05-01', price: '150000–1200000', unit: 'cái', scope, exclusions: 'Không gồm vật tư.', url: 'https://mot.vn/gia',
+  });
+  await reply(`${single}\n\nKael chưa có đủ nguồn giá công phù hợp.`);
   for (const shown of ['150.000–1.200.000', 'VND/cái', 'mot.vn, 01/05/2026', 'Kael chưa có đủ nguồn giá công phù hợp.']) expect(screen.getByText(shown)).toBeTruthy();
   expect(screen.getByLabelText('Nguồn: mot.vn')).toBeTruthy();
 });

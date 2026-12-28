@@ -438,14 +438,44 @@ test('the request read puts work waiting for the customer first, shortens closed
   assert.deepEqual([open.last_settled_change.result, open.last_settled_change.proposed_by_you], ['agreed', false]);
   assert.deepEqual([done.order_status, paidBack.order_status, unpaid.order_status], ['finished', 'cancelled', 'cancelled']);
   assert.ok(done.description.length <= 101 && done.quote.scope.length <= 101 && open.description.length > 200);
-  assert.equal('location' in done || 'dispatch' in done, false);
+  assert.equal('location' in done || 'dispatch' in done || 'payment' in done || 'warranty' in done, false);
   assert.deepEqual([paidBack.booking.verified_collected_minor, paidBack.booking.refund_succeeded_minor], [180000, 0], 'a cancelled order still answers where the deposit is');
   assert.equal(unpaid.booking, undefined);
+});
+
+test('a finished order says the next payment step and whether its warranty still runs', async () => {
+  const [unsigned, disputed] = [randomUUID(), randomUUID()];
+  const [unsignedJob, disputedJob] = [randomUUID(), randomUUID()];
+  const row = id => ({ id, owner_id: users.customer.id, description: 'Thay vòi lavabo', location: 'Quận 7', created_at: '2026-11-01T00:00:00Z' });
+  let seen;
+  const h = scripted(effects, [
+    { tools: [call('customer_requests', { limit: 5 })] },
+    request => {
+      seen = lastToolResults(request)[0];
+      return { text: ['Mình đã đọc đơn của bạn.'] };
+    },
+  ], {
+    requests: [row(unsigned), row(disputed)],
+    jobs: [{ id: unsignedJob, request_id: unsigned, stage: 'completed', version: 6 }, { id: disputedJob, request_id: disputed, stage: 'completed', version: 6 }],
+    jobTerms: [{ job_id: unsignedJob, warranty_until: '2099-01-01T00:00:00Z' }, { job_id: disputedJob, warranty_until: '2026-01-01T00:00:00Z' }],
+    checkouts: { [unsignedJob]: { state: 'signature_required' } },
+    serviceCases: [{ id: randomUUID(), job_id: disputedJob, kind: 'aftercare', status: 'open' }],
+  });
+  assert.equal(terminal(await h.message(users.customer, 'Trả tiền mặt được không, có bảo hành không?')).type, 'run_completed');
+  const [open, paused] = [unsigned, disputed].map(id => seen.requests.find(item => item.request_id === id));
+  assert.equal(open.payment.state, 'needs_signature');
+  assert.match(open.payment.next, /tab Đã xong, chọn đơn này, bấm Ký xác nhận hoàn tất dịch vụ/);
+  assert.deepEqual([open.warranty.until, open.warranty.still_valid], ['07:00 01/01/2099', true]);
+  assert.match(open.warranty.meaning, /redone free of charge/);
+  assert.equal(paused.payment.state, 'paused');
+  assert.equal(paused.warranty.still_valid, false);
+  assert.match(paused.warranty.meaning, /has ended/);
 });
 
 test('the job read tells the Worker what to correct and the price the customer approved', async () => {
   const job = randomUUID();
   const other = randomUUID();
+  const finished = randomUUID();
   const base = { scope: 'Hai máy lạnh', amount_minor: 400000, currency: 'VND', version: 5 };
   const scope = { job_id: job, id: randomUUID(), sequence: 1, currency: 'VND', rationale: 'Thêm máy', old_amount_minor: 400000, new_amount_minor: 600000, new_scope: 'Ba máy', basis: 'worker_itemized', decision: 'approved' };
   let seen;
@@ -457,17 +487,20 @@ test('the job read tells the Worker what to correct and the price the customer a
     },
   ], {
     workerCards: [{ kind: 'job', ref_id: job, title: 'Vệ sinh máy lạnh', description: '', location: '12 Lý Tự Trọng', customer_label: 'Khách', updated_at: '2026-11-01T00:00:00Z' }],
-    workerJobs: [{ ...base, job_id: job, stage: 'working' }, { ...base, job_id: other, stage: 'assigned' }],
+    workerJobs: [{ ...base, job_id: job, stage: 'working' }, { ...base, job_id: other, stage: 'assigned' }, { ...base, job_id: finished, stage: 'completed' }],
+    checkouts: { [finished]: { state: 'awaiting_payment', method: 'direct', confirmed: false } },
     workerCorrections: [{ job_id: job, submitted_from_version: 4, note: 'Máy phòng ngủ còn chảy nước' }],
     scopeChanges: [scope],
   });
   h.db.capabilities.set(users.worker.id, ['customer', 'worker']);
   assert.equal(terminal(await h.message(users.worker, 'Việc của mình sao rồi?', { mode: 'worker' })).type, 'run_completed');
-  const [corrected, plain] = seen.jobs;
+  const [corrected, plain, done] = seen.jobs;
   assert.equal(corrected.correction_requested.customer_wrote, 'Máy phòng ngủ còn chảy nước');
   assert.match(corrected.correction_requested.next, /no new price and no new order/);
   assert.deepEqual([corrected.agreed_now.amount_minor, corrected.agreed_now.scope], [600000, 'Ba máy']);
-  assert.deepEqual([plain.correction_requested, plain.agreed_now], [undefined, undefined]);
+  assert.deepEqual([plain.correction_requested, plain.agreed_now, plain.payment], [undefined, undefined, undefined]);
+  assert.equal(done.payment.state, 'confirm_received');
+  assert.match(done.payment.next, /tab Lịch sử, chọn đơn này, nhập số tiền rồi bấm Xác nhận đã nhận tiền/);
 });
 
 test('a dispatch summary that cannot be read fails the request read instead of reporting a guess', async () => {

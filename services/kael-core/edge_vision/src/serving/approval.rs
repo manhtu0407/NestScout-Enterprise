@@ -95,7 +95,7 @@ fn wording(tool: &str, args: &Value, resource: &str) -> Wording {
         "scope_change_decision" => say("Đang ghi nhận quyết định về phạm vi và giá", "service_scope_change", if decision == "approved" { priced } else { REFUSED },
             if decision == "approved" { "Đã đồng ý thay đổi phạm vi và giá. Việc này chưa phải là thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh." } else { "Đã từ chối đề nghị. Phạm vi và giá hiện tại được giữ nguyên." }),
         "service_dispute_open" => say("Đang gửi khiếu nại", "service_case", "Hệ thống chưa nhận khiếu nại vì công việc đã thay đổi hoặc không còn chờ nghiệm thu. Chưa có khiếu nại nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận khiếu nại (mã {}). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.", code)),
-        "service_aftercare_open" => say("Đang gửi yêu cầu bảo hành", "service_case", "Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận yêu cầu bảo hành (mã {}). Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi.", code)),
+        "service_aftercare_open" => say("Đang gửi yêu cầu bảo hành", "service_case", "Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận yêu cầu bảo hành (mã {}). Bộ phận hỗ trợ sẽ xem xét; bạn theo dõi kết quả trong mục Yêu cầu của tôi. Đây chưa phải cam kết hoàn tiền; công việc đã hoàn tất không bị thay đổi.", code)),
         _ => Wording {
             label: "Đang gửi yêu cầu dịch vụ", kind: "service_request", refused: "Hệ thống chưa nhận yêu cầu này. Bản nháp vẫn được giữ; chưa có yêu cầu nào được gửi.",
             uncertain: "Chưa xác định được yêu cầu đã được ghi nhận hay chưa, nên Kael chưa báo là đã gửi. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng lần gửi bạn đã xác nhận với cùng mã gửi. Nếu yêu cầu đã được ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, lần gửi đó được hoàn tất. Không có yêu cầu thứ hai và không cần xác nhận lại.",
@@ -247,7 +247,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
             answer.say(&mut outcome, &text);
             if submit { answer.issue_price(&mut outcome, &completion["task"], resource).await; }
-            if tool == "worker_job_advance" { *answer.advanced.borrow_mut() = Some(args.clone()); }
+            if tool == "worker_job_advance" || (tool == "work_submission_decision" && args["decision"] == "accepted") { *answer.advanced.borrow_mut() = Some(args.clone()); }
         }
         "failed" => {
             answer.say(&mut outcome, if closed && submit { "Hệ thống chưa nhận yêu cầu này nên chưa có yêu cầu nào được gửi. Việc Kael theo dõi yêu cầu này đã được đóng trước đó." } else { copy.refused });

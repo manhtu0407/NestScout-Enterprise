@@ -150,7 +150,8 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           <View style={styles.stateCopy}>
             {needsYou ? <Text style={styles.stateLabel}>{localize('Việc của bạn', "Your next step")}</Text> : null}
             <Text style={styles.stateTitle}>{status}</Text>
-            {finished || needsYou ? null : <Text style={styles.stateText}>{nextAction}</Text>}
+            {finished ? activity?.financeEnabled && !expanded ? <Text style={styles.stateText}>{localize('Mở đơn để xem thanh toán và bảo hành.', 'Open to see payment and warranty.')}</Text> : null
+              : needsYou ? null : <Text style={styles.stateText}>{nextAction}</Text>}
           </View>
           {request.quoteCount && request.unverifiedProposal ? <Chip label={localize('Đề xuất giá', 'Price proposal')} /> : null}
         </View>

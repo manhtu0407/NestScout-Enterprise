@@ -31,7 +31,7 @@ export function NoticeCard({ title, body, timer = null, action = null, close = n
           <Text style={styles.actionText}>{action.label}</Text>
         </PressScale>}
       </View>
-      {timer !== null && <Text accessibilityLabel={`Còn ${timer}`} style={styles.timer}>{timer}</Text>}
+      {timer !== null && <Text style={styles.timer}>{`Còn ${timer}`}</Text>}
       {close && <PressScale accessibilityRole="button" accessibilityLabel={close.label} onPress={close.onPress} wrapperStyle={styles.closeWrap} style={styles.close}>
         <Icon name="close" size={metrics.closeIcon} color={colors.inkMuted}/>
       </PressScale>}

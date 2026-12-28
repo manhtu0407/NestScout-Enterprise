@@ -402,6 +402,34 @@ const halted = await stepJob('working', job => job.version > 1);
 assert.deepEqual([halted.job.stage, halted.travel.last.type, halted.travel.approval], ['en_route', 'run_completed', undefined]);
 assert.match(halted.travel.text, /Tới nơi, bạn nhắn "đã tới"/);
 console.log('A worker who is several steps ahead gets the next card right after each confirmation');
+const finishJob = async (tool, args, stage, checkout, warranty = '2099-01-01T00:00:00Z') => {
+  const submission = { id: crypto.randomUUID(), job_id: activeJob, evidence: 'Đã thay vòi', decision: 'pending' };
+  const job = { id: activeJob, request_id: crypto.randomUUID(), stage, version: 4 };
+  const chat = await openChat({ draft: null, opening: null, features: null, effects: tool, rest: path => {
+    if (path.startsWith('service_submissions')) return Response.json([submission]);
+    if (path.startsWith('service_jobs')) return Response.json([job]);
+    if (path === 'rpc/decide_service_submission') { submission.decision = 'accepted'; return Response.json(activeJob); }
+    if (path === 'rpc/finance_checkout_read') return checkout ? Response.json(checkout) : new Response('unavailable', { status: 503 });
+    if (path === 'rpc/service_job_terms') return Response.json([{ job_id: activeJob, warranty_until: warranty }]);
+    return Response.json([]);
+  } });
+  const first = await chat.send({ type: 'message', text: 'Xử lý đơn vòi lavabo giúp mình' }, [
+    ['task_create', { title: 'Đơn vòi lavabo', kind: 'workflow_action', status: 'running', note: '' }],
+    () => [tool, { task_id: [...chat.db.tasks.keys()].at(-1), ...args(submission) }], 'Bạn xem thẻ nhé.']);
+  return { ...chat, first, confirm: () => chat.send({ type: 'approve', approval_id: first.approval.id, fingerprint: first.approval.fingerprint }, []) };
+};
+const accept = submission => ({ submission_id: submission.id, job_version: 4, decision: 'accepted', reason: '' });
+const accepted = await (await finishJob('work_submission_decision', accept, 'submitted', { state: 'signature_required' })).confirm();
+assert.equal(accepted.last.type, 'run_completed');
+assert.match(accepted.text, /^Đã nghiệm thu công việc\. Việc thanh toán chưa được xác nhận trong ứng dụng\.\n\nĐể trả tiền cho thợ, bạn mở mục Yêu cầu của tôi, tab Đã xong/);
+const unpaid = await (await finishJob('work_submission_decision', accept, 'submitted', null)).confirm();
+assert.deepEqual([unpaid.last.type, unpaid.text], ['run_completed', 'Đã nghiệm thu công việc. Việc thanh toán chưa được xác nhận trong ứng dụng.']);
+const report = () => ({ job_id: activeJob, job_version: 4, reason: 'Vòi rỉ nước lại' });
+const covered = await finishJob('service_aftercare_open', report, 'completed', null);
+assert.match(covered.first.approval.details['Bảo hành'], /^Đến 07:00 01\/01\/2099\. Lỗi tay nghề được làm lại miễn phí/);
+const outdated = await finishJob('service_aftercare_open', report, 'completed', null, '2026-01-01T00:00:00Z');
+assert.equal(outdated.first.approval, undefined);
+console.log('Accepted work names the payment step and a warranty card shows the warranty that still runs');
 const december = () => new Date('2026-12-08T03:00:00Z');
 const modelCalls = async (text, task, steps) => {
   const chat = await openChat({ draft: null, task, opening: ['Xin chào', 'Chào bạn'], features: null, now: december });

@@ -219,8 +219,13 @@ impl Desk {
         let job = self.row(&row_read("service_jobs", "id,request_id,stage,version", "id", &args["job_id"])).await?;
         let Some(job) = job.filter(|job| job["stage"] == "completed" && same(&job["version"], &args["job_version"])) else { return Ok(Err("job_changed")) };
         if self.called("my_service_cases").await?.iter().any(|row| row["job_id"] == job["id"] && row["kind"] == "aftercare" && row["status"] == "open") { return Ok(Err("aftercare_already_open")); }
+        let until = self.warranty_until(&job["id"]).await?;
+        if until.as_ref().and_then(Value::as_str).and_then(parse_iso_ms).is_some_and(|until| until <= wall_ms()) { return Ok(Err("warranty_ended")); }
         let request = self.agreed_work(&job).await?.unwrap_or_default();
-        plan_of("Gửi yêu cầu bảo hành", json!({"Công việc": cut(&request["description"], 300), "Nội dung yêu cầu": reason, "Sau khi xác nhận": "Yêu cầu chỉ được ghi nhận để bộ phận hỗ trợ xem xét. Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi."}),
+        let mut details = json!({"Công việc": cut(&request["description"], 300), "Nội dung yêu cầu": reason});
+        if let Some(until) = until { details["Bảo hành"] = json!(format!("Đến {}. Lỗi tay nghề được làm lại miễn phí, vật tư theo hãng.", when(&until))); }
+        details["Sau khi xác nhận"] = json!("Bộ phận hỗ trợ xem xét yêu cầu trước, thanh toán của đơn tạm dừng trong lúc đó. Đây chưa phải cam kết hoàn tiền; công việc đã hoàn tất không bị thay đổi.");
+        plan_of("Gửi yêu cầu bảo hành", details,
             json!({"task_id": task["id"], "job_id": job["id"], "job_version": job["version"], "reason": reason}))
     }
 
@@ -247,7 +252,13 @@ impl Desk {
             json!({"task_id": task["id"], "job_id": job["job_id"], "version": job["version"], "next": args["next"], "reached": args["reached"]}))
     }
 
-    pub async fn follow_worker(&self, done: &Value) -> &'static str {
+    pub async fn follow(&self, done: &Value) -> Option<String> {
+        if !done["submission_id"].is_string() { return Some(self.follow_worker(done).await.to_owned()); }
+        let submission = self.row(&row_read("service_submissions", "job_id", "id", &done["submission_id"])).await.ok()??;
+        self.next_payment(&submission["job_id"]).await
+    }
+
+    async fn follow_worker(&self, done: &Value) -> &'static str {
         if step_rank(&done["reached"]) > step_rank(&done["next"]) && let Ok(Some(next)) = self.open_next_step(done).await {
             return if next == "working" { "Bạn báo đã bắt tay vào làm, nên mình mở luôn thẻ \"Bắt đầu làm việc\". Bạn trượt để xác nhận nhé." }
                 else { "Bạn báo đã tới nơi rồi, nên mình mở luôn thẻ \"Báo đã đến nơi\". Bạn trượt để xác nhận nhé." };

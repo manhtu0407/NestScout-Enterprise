@@ -58,6 +58,16 @@ test('the current-status row of a request with no quotes yet shows the progress 
   expect(screen.getByTestId('request-state-waiting').props.source).toBe(requestStateImages.waiting);
 });
 
+test('a finished order that is folded points to its payment and warranty', async () => {
+  const done: ServiceRequest = { ...awaiting, stage: 'done', step: 6, status: 'Đã hoàn tất', pendingSubmission: undefined };
+  const activity = { userId: 'user-1', financeEnabled: true, data: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] }, onRefresh: jest.fn() };
+  await render(<RequestsScreen onBack={jest.fn()} requests={[done]} activity={activity} />);
+  await fireEvent.press(screen.getByLabelText('Đã xong, 1'));
+  expect(screen.getByText('Mở đơn để xem thanh toán và bảo hành.')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText(`${done.title}, ${done.meta}, ${done.status}`));
+  expect(screen.queryByText('Mở đơn để xem thanh toán và bảo hành.')).toBeNull();
+});
+
 test.each<[keyof typeof requestStateImages, Partial<ServiceRequest>]>([
   ['inspect', {}],
   ['quote', { step: 1, status: 'Có báo giá mới', quoteCount: 1, pendingSubmission: undefined }],

@@ -3036,7 +3036,7 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal(careAsk.approval.tool, 'service_aftercare_open');
       const care = await approve(customer, 'client', careAsk.approval, careAsk.conversation);
       assert.equal(care.end.type, 'run_completed');
-      assert.match(text(care), /Đây chưa phải cam kết bảo hành/);
+      assert.match(text(care), /Đây chưa phải cam kết hoàn tiền/);
       assert.equal(one(`select count(*) from public.service_cases where job_id='${closed.job}' and kind='aftercare' and operation_key='${careAsk.approval.id}';`), '1', 'the case is keyed by the approval');
       assert.equal((await approve(customer, 'client', careAsk.approval, careAsk.conversation, 'reconcile')).end.type, 'run_completed');
       assert.equal(one(`select count(*) from public.service_cases where job_id='${closed.job}' and kind='aftercare';`), '1', 'reconciling never opens a second case');

@@ -281,7 +281,8 @@ pub async fn price(turn: Turn, sent: &Value) -> Option<Outcome> {
 
 pub async fn advance(turn: Turn, done: &Value) -> String {
     let (session, ..) = open(turn);
-    let text = format!("\n\n{}", session.desk.follow_worker(done).await);
+    let Some(next) = session.desk.follow(done).await else { return String::new() };
+    let text = format!("\n\n{next}");
     session.desk.emit(json!({"type": "message_delta", "text": text}));
     text
 }
