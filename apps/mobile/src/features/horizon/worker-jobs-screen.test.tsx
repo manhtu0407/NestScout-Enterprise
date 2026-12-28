@@ -237,6 +237,13 @@ test('sample finished work says it is sample and that no real payment exists yet
   expect(screen.getAllByText('Tiền đã về chưa? Xem ở Rút tiền.')).toHaveLength(1);
 });
 
+test('a finished job keeps its visit record and its payment as two separate blocks', async () => {
+  const complaints = jest.spyOn(console, 'error').mockImplementation(() => {});
+  await render(<WorkerJobsScreen initialStage="done" jobs={sampleWorkerJobs} perform={jest.fn()} onBack={jest.fn()} financeEnabled jobChanges={{ userId: 'worker-1', api: { read: jest.fn(), request: jest.fn(), decide: jest.fn() } }} />);
+  expect(complaints.mock.calls.filter(([message]) => String(message).includes('two children with the same key'))).toEqual([]);
+  complaints.mockRestore();
+});
+
 test('the payout hint on finished work opens the payout page', async () => {
   const onOpenPayout = jest.fn();
   await render(<WorkerJobsScreen initialStage="done" jobs={sampleWorkerJobs} perform={jest.fn()} onBack={jest.fn()} onOpenPayout={onOpenPayout} />);

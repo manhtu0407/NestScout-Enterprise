@@ -451,12 +451,12 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
           </View>
         ) : null}
         {jobChanges && ((stage === 'assigned' && step === 2) || stage === 'active' || stage === 'review' || stage === 'done') ? (
-          <ArrivalPanel key={jobChanges.userId + job.id} jobId={job.id} userId={jobChanges.userId} worker waiting={stage === 'assigned'} />
+          <ArrivalPanel key={`arrival-${jobChanges.userId}-${job.id}`} jobId={job.id} userId={jobChanges.userId} worker waiting={stage === 'assigned'} />
         ) : null}
         {onTheWay && jobChanges ? <JobChangePanel jobId={job.id} userId={jobChanges.userId} counterpart="customer" api={jobChanges.api} started={job.started} /> : null}
         {job.proposedMinor === undefined ? null : <Text accessibilityLiveRegion="polite" style={styles.footnoteInline}>{`Đã gửi báo giá ${formatMoney(job.proposedMinor, 'VND')}. Đang chờ khách đồng ý.`}</Text>}
         {job.materials ? <MaterialReceipts key={job.materials.changeId} title={job.title} changeId={job.materials.changeId} materials={job.materials.lines} closed={checkoutOpened} busy={busy} onRun={onRun} onInvalid={onInvalid} /> : null}
-        {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={jobChanges.userId + job.id} userId={jobChanges.userId} jobId={job.id} audience="worker" onOpened={setCheckoutOpened} /> : null}
+        {financeEnabled && stage === 'done' && jobChanges ? <FinalCheckout key={`checkout-${jobChanges.userId}-${job.id}`} userId={jobChanges.userId} jobId={job.id} audience="worker" onOpened={setCheckoutOpened} /> : null}
         {note ? (
           <View accessible accessibilityLabel={stage === 'review' ? `Khách yêu cầu chỉnh sửa: ${note.text}` : note.text} style={styles.strip}>
             <Image accessibilityIgnoresInvertColors source={jobArt[note.art]} style={styles.factArt} />
