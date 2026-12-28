@@ -241,6 +241,7 @@ export function HorizonEntry() {
   const openPrivacy = useCallback(() => router.push({ pathname: '/section', params: { id: 'security' } }), [router]);
   const [navTab, setNavTab] = useState<KaelNavTab>('chat');
   const [covered, setCovered] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   useFocusEffect(useCallback(() => {
     setNavTab('chat');
     setCovered(false);
@@ -540,8 +541,8 @@ export function HorizonEntry() {
           />
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
-        <SwipeView testID="chat-pages" style={styles.fill} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
-          <KaelHomeScreen settling={settling} covered={covered} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+        <SwipeView testID="chat-pages" style={[styles.fill, optionsOpen && styles.aboveBanner]} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
+          <KaelHomeScreen settling={settling} covered={covered} onOptionsOpen={setOptionsOpen} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
         </SwipeView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -581,6 +582,7 @@ export function HorizonRoute() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   fill: { flex: 1 },
+  aboveBanner: { zIndex: horizonLayout.conversationMenu.layer },
   locked: { flex: 1, backgroundColor: colors.bg, padding: horizonLayout.horizonEntry.placeholderPadding, justifyContent: 'center' },
   lockedTitle: { fontSize: horizonLayout.horizonEntry.placeholderTitleFontSize, color: colors.label, fontWeight: horizonLayout.horizonEntry.placeholderTitleFontWeight },
   lockedBody: { color: colors.muted, marginTop: horizonLayout.horizonEntry.placeholderBodyMarginTop, fontSize: horizonLayout.horizonEntry.placeholderBodyFontSize, lineHeight: horizonLayout.horizonEntry.placeholderBodyLineHeight },

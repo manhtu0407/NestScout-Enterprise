@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { KaelEvent, KaelTurnOutcome, KaelTurnRequest } from '@/features/shared';
 import { loadKaelConversation, streamKaelTurn, useGlassAccessibility } from '@/features/shared';
+import { horizonLayout } from '@/theme/layout';
 
 import { HorizonEntry, HorizonRoute } from './horizon-entry';
 import { useKaelAutonomy } from './kael-autonomy';
@@ -129,6 +131,19 @@ test('a pending confirmation shows the gray attention banner with the approval c
   expect(screen.getByLabelText(/^Chờ bạn xác nhận\. Yêu cầu chưa gửi\. Trượt để xác nhận/)).toBeTruthy();
   expect(screen.getByLabelText('Cần xác nhận: Gửi yêu cầu dịch vụ')).toBeTruthy();
   expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull();
+});
+
+test('the conversation menu opens above a waiting confirmation banner and drops back when it closes', async () => {
+  script([started, task('waiting_for_approval'), approval, completed('Bạn xác nhận nhé.')]);
+  await renderEntry();
+  await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
+  const pages = () => StyleSheet.flatten(screen.getByTestId('chat-pages').props.style).zIndex ?? 0;
+  expect(pages()).toBeLessThan(horizonLayout.kaelAttention.layer);
+  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
+  expect(screen.getByLabelText('Menu cuộc trò chuyện')).toBeTruthy();
+  expect(pages()).toBeGreaterThan(horizonLayout.kaelAttention.layer);
+  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
+  expect(pages()).toBeLessThan(horizonLayout.kaelAttention.layer);
 });
 
 test('without AI sharing consent no card is shown and the message is not sent, pointing to Settings › Privacy', async () => {
