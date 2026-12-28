@@ -369,6 +369,7 @@ test('booking and settlement are reported from backend phases and verified amoun
       { ...base, request_id: ended, phase: 'hold_expired', collected_minor: 180000, refund_requested_minor: 180000 },
       { ...base, request_id: foreign, phase: 'confirmed' },
     ],
+    workerNames: [{ job_id: job, request_id: paid, profile_id: randomUUID(), display_name: ' Anh Tư điện nước ' }],
     settlementStatus: [
       { job_id: job, request_id: paid, status: 'awaiting_balance', agreed_minor: 600000, deposit_credit_minor: 180000, balance_due_minor: 420000, balance_collected_minor: 0, currency: 'VND', refund_requested_minor: 0, refund_succeeded_minor: 0, payable: false },
       { job_id: randomUUID(), request_id: foreign, status: 'closed', agreed_minor: 1, deposit_credit_minor: 0, balance_due_minor: 1, balance_collected_minor: 1, currency: 'VND', refund_requested_minor: 0, refund_succeeded_minor: 0, payable: false },
@@ -391,6 +392,7 @@ test('booking and settlement are reported from backend phases and verified amoun
   assert.equal(row(awaiting).settlement, undefined);
   assert.equal(row(paid).booking.phase, 'confirmed');
   assert.equal('hold_expires_at' in row(paid).booking, false, 'a confirmed booking no longer carries a hold deadline');
+  assert.equal(row(paid).job.worker_name, 'Anh Tư điện nước');
   assert.equal(row(paid).settlement.status, 'awaiting_balance');
   assert.equal(row(paid).settlement.balance_due_minor, 420000);
   assert.match(row(paid).settlement.notice, /not verified as paid/);

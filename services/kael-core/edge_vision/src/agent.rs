@@ -4,7 +4,7 @@ use crate::community_screen::{rules_only_verdict, verdict_request};
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard, unanswered};
 use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{acknowledgement_only, answers_open_draft, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
+use crate::market_evidence::{acknowledgement_only, answers_open_draft, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_single_source, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
 use crate::memory;
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
@@ -96,7 +96,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
                 let units = faucet_refinement(latest)?;
                 let (case, query) = research_case(latest, false)?;
                 return Some(json!({"args":{"case_id":case,"units":units,"scope_confirmed":true},
-                    "case_id":case,"query":query,"already_refined":false,"read_only":true}));
+                    "case_id":case,"query":query,"read_only":true}));
             }
             let [task] = drafts.as_slice() else { return None; };
             let ready = &task["artifact"]["diagnostic_readiness"];
@@ -111,7 +111,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let safe_case = json!({"source_id":case,"source_kind":"synthetic_case","citation_ref":ready["knowledge_ref"]});
             let intent = research_intent(&args, latest, std::iter::once(&safe_case), Some(task), conversation).ok()?;
             if understanding::refusal(&json!({"task":task,"tasks":input["tasks"],"reading":input["reading"],"latest":latest}), conversation, intent.scope).is_some() { return None; }
-            Some(json!({"args":args,"case_id":case,"query":scope.title,"already_refined":ready["refined_research"] == true}))
+            Some(json!({"args":args,"case_id":case,"query":scope.title}))
         }
         "market_intent" | "market_evidence" => {
             let conversation = input["conversation"].as_str()?;
@@ -129,7 +129,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let draft_refinement = ready["scope_ready"] == true && ready["case_id"] == intent.case
                 && ready["draft_fingerprint"] == fingerprint(&task["artifact"]["draft"])
                 && ready["market_evidence_persisted"] == true && ready["comparable_market_evidence"] != true;
-            if input["operation"] == "market_intent" && draft_refinement && ready["refined_research"] == true {
+            if input["operation"] == "market_intent" && draft_refinement && ready["refined_research"] == true && input["renewed"] != true {
                 return Some(json!({"kind":"insufficient","reason":"bounded_research_completed","binding":false}));
             }
             let refined = draft_refinement || (task.is_null()
@@ -178,6 +178,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "market_has_disjoint_prices" => Some(json!(input["evidence"]["kind"] == "market_estimate"
             && input["evidence"]["observed_bands"].as_array().is_some_and(|bands| bands.len() > 1))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
+        "single_source" => Some(json!(render_single_source(&input["evidence"])?)),
         "offer_summary" => Some(json!(render_offer(&input["evidence"], &input["offer"])?)),
         "answers_open_draft" => Some(json!(answers_open_draft(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?))),
         "acknowledgement_only" => Some(json!(acknowledgement_only(input["latest"].as_str()?))),

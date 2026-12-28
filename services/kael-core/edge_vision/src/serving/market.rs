@@ -16,7 +16,6 @@ const CLAIM_TOKENS: u64 = 1100;
 const UNSEARCHED: &str = "Kael chưa thực hiện lượt tìm giá mới cho yêu cầu này. Phạm vi đã lưu vẫn được giữ. Chưa có căn cứ để đề xuất một mức giá.";
 const PRICE_SENT: &str = "Báo giá cho yêu cầu vừa gửi";
 const UNPRICED_SENT: &str = "Kael chưa tự tính được giá cho việc này nên chưa có báo giá. Bạn nhắn \"báo giá\" kèm loại việc và số lượng để Kael tra lại, hoặc nhắn \"hủy yêu cầu\" nếu không muốn chờ.";
-const REFINED: &str = "Lượt tra cứu bổ sung cho phạm vi này đã hoàn tất. Kael vẫn chưa có đủ nguồn giá công phù hợp để báo giá.";
 const UNCONFIRMED: &str = "Kael chưa thể xác nhận kết quả của lượt tra giá. Bản nháp vẫn được giữ.";
 const CONFIRMED_SCOPE: &str = "confirmed_market_scope";
 const STALE_RECOVERY: [&str; 5] = ["fresh_evidence_required", "proposal_unavailable", "stale_evidence", "evidence_unavailable", "insufficient_comparables"];
@@ -179,6 +178,11 @@ impl Session {
         let mut task = desk.tasks.get(&args["task_id"]);
         let mut fields = json!({"args": args, "latest": self.message(), "items": items, "task": task, "conversation": desk.conversation, "tasks": desk.tasks.all(), "reading": self.reading()});
         let mut initial = self.rule("market_intent", fields.clone());
+        if initial.as_ref().is_some_and(|plan| plan["reason"] == "bounded_research_completed") && let Some(case) = args["case_id"].as_str()
+            && research.previous(case, &args["units"], self.signal).await.is_some_and(|rows| rows.is_empty()) {
+            fields["renewed"] = json!(true);
+            initial = self.rule("market_intent", fields.clone());
+        }
         if task.is_some() && initial.as_ref().is_some_and(|plan| plan["reason"] == "current_matching_service_draft_required") {
             let mut standalone = fields.clone();
             if let Some(args) = standalone["args"].as_object_mut() { args.remove("task_id"); }
@@ -457,8 +461,7 @@ impl Session {
             return Ok(self.conclude(route, reason, self.line("recovery_refusal", json!({"evidence": researched.content}))).await);
         };
         if found["kind"] != "market_estimate" {
-            let single = self.line("market_summary", json!({"evidence": found})).filter(|_| list(&found["selected"]).len() == 1);
-            let text = single.map(|single| format!("{single}\n\n{}", self.line("recovery_notice", json!({"status": "insufficient"})).unwrap_or_default()));
+            let text = self.line("single_source", json!({"evidence": found})).map(|single| format!("{single}\n\n{}", self.line("recovery_notice", json!({"status": "insufficient"})).unwrap_or_default()));
             return Ok(self.conclude(route, "insufficient", text).await);
         }
         let Some(offer) = self.rule("recovery_offer", json!({"evidence": found, "task_id": recovery["id"]})) else { return Ok(self.conclude(route, "insufficient", None).await) };
@@ -486,10 +489,6 @@ impl Session {
     }
 
     pub async fn refine_price(&self, retry: &Value) -> Result<Result<(String, bool), Outcome>, Fault> {
-        if retry["already_refined"] == true {
-            self.say(REFINED);
-            return Ok(Err(self.done().await));
-        }
         let scope = self.look_up(&json!({"query": retry["query"]}), retry["case_id"].as_str()).await?;
         self.executed.borrow_mut().push((CONFIRMED_SCOPE.to_owned(), scope));
         let result = self.estimate_market(&retry["args"]).await?;
@@ -501,7 +500,7 @@ impl Session {
             Some(_) if retry["read_only"] == true && estimated => Ok(Ok((result.content.to_string(), true))),
             Some(summary) if result.content["kind"] == "market_estimate" && result.task.is_some() && trading => Ok(Ok((summary, false))),
             summary => {
-                self.say(&summary.filter(|_| result.succeeded() && estimated).unwrap_or_else(|| if self.researched.get() { UNCONFIRMED } else { UNSEARCHED }.to_owned()));
+                self.say(&summary.filter(|_| result.succeeded() && (estimated || result.content["reason"].is_string())).unwrap_or_else(|| if self.researched.get() { UNCONFIRMED } else { UNSEARCHED }.to_owned()));
                 Ok(Err(self.done().await))
             }
         }

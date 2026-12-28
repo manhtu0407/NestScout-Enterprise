@@ -1263,7 +1263,8 @@ pub(crate) fn skips_question(latest: &str) -> bool {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_notice(status: &str) -> &'static str {
     match status {
-        "insufficient" => "Kael đã tra giá cho yêu cầu này nhưng chưa có đủ nguồn giá công độc lập phù hợp, nên chưa có báo giá. Yêu cầu đã gửi vẫn được giữ nguyên và đang chờ báo giá; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ. Bạn có thể nhắn thêm số lượng, loại thiết bị hoặc tình trạng để Kael tra lại. Chưa có lịch hẹn hay thanh toán nào.",
+        "insufficient" => "Kael chưa có đủ nguồn giá công độc lập cho việc này nên chưa có báo giá. Yêu cầu của bạn vẫn được giữ, chưa có thợ hay lịch hẹn. Bạn nhắn \"tra lại giá\" để Kael tìm thêm nguồn khác, hoặc \"hủy yêu cầu\" nếu không muốn chờ.",
+        "bounded_research_completed" => "Hôm nay Kael đã tra hết các nguồn giá công phù hợp mà vẫn chưa đủ để báo giá. Yêu cầu của bạn vẫn được giữ, chưa có thợ hay lịch hẹn. Ngày mai bạn nhắn \"tra lại giá\", Kael tra lại từ đầu; nếu không muốn chờ, nhắn \"hủy yêu cầu\".",
         "access_denied" | "unsupported_scope" | "limit" => "Kael chưa thể tra lại giá cho yêu cầu này trong phiên hiện tại. Yêu cầu đã gửi vẫn được giữ nguyên, chưa có báo giá hay lịch hẹn.",
         "recovery_write_unconfirmed" => "Kael chưa xác nhận được trạng thái của lượt tra giá. Hãy kiểm tra lại trên cùng yêu cầu trước khi thử lại; chưa có báo giá hay lịch hẹn.",
         _ => "Kael chưa hoàn tất lượt tra giá cho yêu cầu này. Yêu cầu đã gửi vẫn được giữ nguyên, chưa có báo giá hay lịch hẹn. Bạn nhắn \"báo giá\" để Kael tra lại.",
@@ -1571,11 +1572,15 @@ pub(crate) fn quote_arguments(task: &Value, offer: &Value, request: &str) -> Opt
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn render_market_summary(evidence: &Value) -> Option<String> {
     let summary = render_market_estimate(evidence)?;
+    Some(render_single_source(evidence).map_or_else(|| summary.clone(), |single| format!("{single}\n\n{summary}")))
+}
+
+pub(crate) fn render_single_source(evidence: &Value) -> Option<String> {
     if evidence["kind"] != "insufficient" || evidence["reason"] != "insufficient_independent_scope_comparables"
         || evidence["perplexity_id"].as_str().is_none_or(str::is_empty) || evidence["currency"] != "VND" {
-        return Some(summary);
+        return None;
     }
-    let [source] = evidence["selected"].as_array()?.as_slice() else { return Some(summary); };
+    let [source] = evidence["selected"].as_array()?.as_slice() else { return None; };
     let url = source["url"].as_str()?;
     let host = source_host(url)?;
     let date_field = if source["date_basis"] == "last_updated" { "last_updated" } else { "date" };
@@ -1583,10 +1588,10 @@ pub(crate) fn render_market_summary(evidence: &Value) -> Option<String> {
     let low = source["min_vnd"].as_u64()?;
     let high = source["max_vnd"].as_u64()?;
     let price = if low == high { low.to_string() } else { format!("{low}–{high}") };
-    let Some(unit) = unit_label(&evidence["unit"]) else { return Some(summary); };
+    let unit = unit_label(&evidence["unit"])?;
     let scope = scope_label(evidence)?;
     let exclusions = evidence["exclusions"].as_str()?;
-    Some(format!("**Giá công bố từ một nguồn:** {host} ({date}) niêm yết {price} VND/{unit} cho hạng mục {scope}. {exclusions} Giá áp dụng theo điều kiện trong bảng giá và có thể thay đổi sau khi thợ kiểm tra. [Xem bảng giá]({url})\n\n{summary}"))
+    Some(format!("**Giá công bố từ một nguồn:** {host} ({date}) niêm yết {price} VND/{unit} cho hạng mục {scope}. {exclusions} Giá áp dụng theo điều kiện trong bảng giá và có thể thay đổi sau khi thợ kiểm tra. [Xem bảng giá]({url})"))
 }
 
 fn scope_label(evidence: &Value) -> Option<String> {
@@ -1672,9 +1677,9 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
                 "Kael chưa tra giá vì số lượng bạn vừa nhắn khác với số trong yêu cầu đang soạn. Bạn nhắn tổng số cần làm, Kael sửa yêu cầu rồi tra giá ngay.",
             Some("current_matching_service_draft_required") =>
                 "Kael chưa tra giá vì yêu cầu đang soạn chưa ghi đúng việc này. Bạn nhắn việc cần làm và số lượng, Kael sửa yêu cầu rồi tra giá ngay.",
-            Some("bounded_research_completed") => "Kael đã dùng hết các hướng tra cứu khác nhau cho phạm vi này. Bạn có thể gửi yêu cầu để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
+            Some("bounded_research_completed") => "Hôm nay Kael đã tra hết các nguồn giá công phù hợp cho việc này mà vẫn chưa đủ để báo giá. Ngày mai bạn nhắn \"tra lại giá\", Kael tra lại từ đầu. Bạn cũng có thể gửi yêu cầu để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("retrieve_relevant_case_first") => "Kael cần làm rõ vấn đề để xác định đúng hạng mục trước khi tra giá.",
-            _ => "Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn nhắn thêm loại thiết bị và tình trạng để Kael tra lại.",
+            _ => "Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn nhắn \"tra lại giá\" để Kael tìm thêm nguồn khác.",
         }.to_owned());
     }
     let min = estimate["min_vnd"].as_u64()?;

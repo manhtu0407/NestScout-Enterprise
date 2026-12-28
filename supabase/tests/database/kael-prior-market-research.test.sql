@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(6);
+select plan(7);
 
 insert into auth.users(id,aud,role) values
   ('10000000-0000-4000-8000-000000006401','authenticated','authenticated'),
@@ -13,6 +13,7 @@ insert into public.kael_conversations(id,owner_id,mode) values
   ('10000000-0000-4000-8000-000000006412','10000000-0000-4000-8000-000000006401','client');
 insert into public.kael_runs(id,conversation_id,owner_id,request_id,status,finished_at) values
   ('10000000-0000-4000-8000-000000006421','10000000-0000-4000-8000-000000006411','10000000-0000-4000-8000-000000006401',gen_random_uuid(),'completed',now()),
+  ('10000000-0000-4000-8000-000000006424','10000000-0000-4000-8000-000000006411','10000000-0000-4000-8000-000000006401',gen_random_uuid(),'completed',now()-interval '1 day'),
   ('10000000-0000-4000-8000-000000006422','10000000-0000-4000-8000-000000006411','10000000-0000-4000-8000-000000006401',gen_random_uuid(),'running',null),
   ('10000000-0000-4000-8000-000000006423','10000000-0000-4000-8000-000000006412','10000000-0000-4000-8000-000000006401',gen_random_uuid(),'running',null);
 insert into nestscout_private.kael_durable_runs(run_id,conversation_id,owner_id,mode,holder,lease_expires_at) values
@@ -24,6 +25,9 @@ values ('10000000-0000-4000-8000-000000006430',false,now(),array['10000000-0000-
 insert into nestscout_private.kael_pilot_search_attempts(run_id,pilot_id,actor_id,outcome,provider_request_id,market_evidence)
 values ('10000000-0000-4000-8000-000000006421','10000000-0000-4000-8000-000000006430','10000000-0000-4000-8000-000000006401','ok','synthetic-provider-id',
   '{"case_id":"plumbing.tap-replace","units":1,"query":"public faucet labor table","kind":"insufficient","selected":[{"private_fixture":"exclude from planner"}],"rejected":[{"reason":"service_row_missing"}]}');
+insert into nestscout_private.kael_pilot_search_attempts(run_id,pilot_id,actor_id,outcome,provider_request_id,attempted_at,market_evidence)
+values ('10000000-0000-4000-8000-000000006424','10000000-0000-4000-8000-000000006430','10000000-0000-4000-8000-000000006401','ok','synthetic-earlier-id',now()-interval '1 day',
+  '{"case_id":"plumbing.tap-replace","units":3,"query":"yesterday faucet labor table","kind":"insufficient","selected":[],"rejected":[]}');
 
 select ok(not has_function_privilege('authenticated','public.kael_prior_market_research(uuid,uuid,text,integer)','execute'),'Customer cannot call the server read');
 set local role service_role;
@@ -33,6 +37,8 @@ select is(public.kael_prior_market_research('10000000-0000-4000-8000-00000000640
   '[{"query":"public faucet labor table","kind":"insufficient","selected_count":1,"reasons":["service_row_missing"]}]'::jsonb,'Same-conversation research returns only query and reason metadata');
 select is(public.kael_prior_market_research('10000000-0000-4000-8000-000000006401','10000000-0000-4000-8000-000000006422','plumbing.tap-replace',2),
   '[]'::jsonb,'A different quantity has no prior evidence');
+select is(public.kael_prior_market_research('10000000-0000-4000-8000-000000006401','10000000-0000-4000-8000-000000006422','plumbing.tap-replace',3),
+  '[]'::jsonb,'Research from an earlier day never blocks a new lookup');
 select is(public.kael_prior_market_research('10000000-0000-4000-8000-000000006401','10000000-0000-4000-8000-000000006423','plumbing.tap-replace',1),
   '[]'::jsonb,'Another conversation cannot read prior evidence');
 select is(public.kael_prior_market_research('10000000-0000-4000-8000-000000006402','10000000-0000-4000-8000-000000006422','plumbing.tap-replace',1),

@@ -28,7 +28,7 @@ const PAY: &str = "An amount here is the price agreed with the customer. Payouts
 const REDO: &str = "The customer looked at the finished work and asked for this correction. The Worker fixes exactly that, then hands in again under Công việc, tab Chờ duyệt, with Nộp lại. It is part of the same agreed job, so there is no new price and no new order.";
 const REDOING: &str = "The customer already asked the Worker to correct the finished work and the Worker has it. Wait for the Worker to hand in again; do not send the same correction twice.";
 const TIME_NOTICE: &str = "Every time below is already Vietnam local time; repeat it as written.";
-const VISIT_NOTICE: &str = "preferred_visit_at is the only current visit time. It already includes every change both sides agreed to, so it wins over any day or hour written inside a description or scope. Before a job exists it is the customer's wish, not a confirmed appointment. job_change is a proposal still waiting for an answer; last_settled_change is the most recent one already answered, and says who decided what. The stage returned here replaces any stage mentioned earlier in the chat.";
+const VISIT_NOTICE: &str = "preferred_visit_at is the only current visit time. It already includes every change both sides agreed to, so it wins over any day or hour written inside a description or scope. Before a job exists it is the customer's wish, not a confirmed appointment. job_change is a proposal still waiting for an answer; last_settled_change is the most recent one already answered, and says who decided what. worker_name is the name the Worker shows publicly: give it when the customer asks who is coming; when it is absent the Worker has not set one. The stage returned here replaces any stage mentioned earlier in the chat.";
 const APPROVE_SCOPE: &str = "Only the customer approves extra work, and only in the app: open Yêu cầu của tôi, tab Đang làm, tap Xem báo giá và quyết định, read the items and the total, then tap Đồng ý phạm vi. You have no card for approving it, so when the customer agrees give this path at once, and never offer to approve it, never list approving as a choice you can carry out and never say the price is missing. When the customer refuses, open the rejection card with scope_change_decision.";
 const CHANGES: &str = "job_change_requests?select=id,job_id,kind,proposed_for,reason,requested_by,status,decided_at";
 pub const UNREADABLE: &str = "Không xác định";
@@ -272,6 +272,9 @@ impl Desk {
         let changes = self.for_jobs(&job_ids, CHANGES, "&order=created_at.desc&limit=200").await?;
         let scopes = self.for_jobs(&job_ids, SCOPES, DECIDED).await?;
         let cases = self.called("my_service_cases").await?;
+        let hired = if jobs.is_empty() { Vec::new() } else {
+            match self.called("job_worker_cards").await { Ok(rows) => rows, Err(Trouble::Backend(_)) => Vec::new(), Err(stopped) => return Err(stopped) }
+        };
         let now = wall_ms();
         let mut rows: Vec<Value> = requests.iter().map(|request| {
             let of = |rows: &'_ [Value]| rows.iter().find(|row| row["request_id"] == request["id"]).cloned();
@@ -292,6 +295,7 @@ impl Desk {
             let work = own(&submissions);
             row["job"] = json!({"job_id": job["id"], "stage": job["stage"], "stage_meaning": stage_meaning(&job["stage"]), "version": job["version"], "customer_approved_finished_work": work.iter().any(|row| row["decision"] == "accepted")});
             if self.references { row["job"]["order_reference"] = job["order_reference"].clone(); }
+            if let Some(name) = own(&hired).first().map(|card| cut(&card["display_name"], 60).trim().to_owned()).filter(|name| !name.is_empty()) { row["job"]["worker_name"] = json!(name); }
             if let Some(work) = work.iter().find(|row| row["decision"] == "pending") { row["pending_submission"] = json!({"submission_id": work["id"], "evidence": cut(&work["evidence"], 300), "next": SUBMITTED}); }
             if let Some(settlement) = own(&settlements).first() { row["settlement"] = customer_settlement(settlement); }
             let (open, settled) = job_changes(&changes, &job["id"], &self.actor.id);
