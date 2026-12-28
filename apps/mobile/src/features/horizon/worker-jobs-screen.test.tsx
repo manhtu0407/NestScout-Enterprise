@@ -139,6 +139,8 @@ test('submitting the work needs a description and then waits for the customer', 
 test('a correction request shows the customer note and can be resubmitted', async () => {
   await render(<SampleWorkerJobsScreen initialStage="review" onBack={jest.fn()} />);
   expect(screen.getByText(/Khách nhờ chụp thêm ảnh dàn lạnh/)).toBeTruthy();
+  expect(screen.getByText('Quận 7, TP. Hồ Chí Minh')).toBeTruthy();
+  expect(screen.getByText('Anh Dũng')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText(`Nộp lại ${correctionJob}`));
   await fireEvent.changeText(screen.getByLabelText('Kết quả công việc'), 'Đã chụp thêm ảnh dàn lạnh');
   await fireEvent.press(screen.getByLabelText('Gửi: Mô tả công việc đã làm'));

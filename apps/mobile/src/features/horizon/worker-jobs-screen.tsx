@@ -402,6 +402,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
   const amount = formatMoney(job.amountMinor, 'VND');
   const deciding = stage === 'offer' || stage === 'holding';
   const onTheWay = stage === 'assigned' || stage === 'active';
+  const visiting = onTheWay || job.correctionNote !== undefined;
   const showPrice = stage !== 'offer' || hasCommercialQuoteTerms(job.priceBasis, job.productionPriceVerified);
   const photos = deciding || stage === 'assigned' ? job.photos ?? [] : [];
   const note = noteOf(job);
@@ -438,12 +439,12 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
             <Text style={styles.description}>{job.photoNote}</Text>
           </View>
         ) : null}
-        {onTheWay || stage === 'offer' || job.preferredVisitLabel ? (
+        {visiting || stage === 'offer' || job.preferredVisitLabel ? (
           <View style={styles.facts}>
             {job.preferredVisitLabel ? <Fact art="visit" text={stage === 'offer' || stage === 'holding' ? `${job.preferredVisitLabel} (chưa chốt)` : job.preferredVisitLabel} /> : null}
             {stage === 'offer' ? <Fact art="locked" text="Địa chỉ hiện sau khi nhận việc" /> : null}
-            {onTheWay ? <Fact art="address" text={job.address} /> : null}
-            {onTheWay ? <Fact art="customer" text={job.clientName} /> : null}
+            {visiting ? <Fact art="address" text={job.address} /> : null}
+            {visiting ? <Fact art="customer" text={job.clientName} /> : null}
           </View>
         ) : null}
         {deciding ? (
