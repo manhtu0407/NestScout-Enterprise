@@ -321,10 +321,29 @@ mod turn {
         artifact
     }
 
+    fn puzzled(latest: &str, reading: &Value) -> bool {
+        let said = normalize(latest);
+        reading["danger"].as_str().unwrap_or("none") == "none" && !skips_question(latest) && (reading["scope"] == "clarify"
+            || ["cau hoi nao", "cau hoi gi", "cau hoi dau", "thay cau hoi", "cau nao dau", "hoi gi", "hoi cai gi", "nghia la sao", "y la sao", "y la gi", "la sao", "khong hieu", "ko hieu", "k hieu", "hong hieu", "chua hieu"]
+                .iter().any(|words| has_phrase(&said, words)))
+    }
+
+    fn missed(task: &Value, open: &Value, reading: &Value) -> Value {
+        let (mut artifact, topic) = (task["artifact"].clone(), &open["topic"]);
+        let understanding = &mut artifact["understanding"];
+        if let Some(asked) = understanding["asked"].as_array_mut() { asked.pop(); }
+        understanding["repeated"] = topic.clone();
+        if let Some(ask) = understanding["ask"].as_array_mut().filter(|ask| topic != "danger" && !ask.contains(topic)) { ask.insert(0, topic.clone()); }
+        json!({"artifact": artifact, "resume": null, "reading": reading, "settled": null, "missed": topic})
+    }
+
     pub(crate) fn noted(task: &Value, reading: &Value, latest: &str, run_id: &str) -> Option<Value> {
         let mut understanding = current(&task["artifact"]);
         let filed = task["artifact"]["draft"]["service_id"].as_str().unwrap_or_default().to_owned();
         let open = waiting(&task["artifact"]).filter(|asked| asked["run_id"] != run_id).cloned();
+        if let Some(open) = open.as_ref().filter(|open| understanding["repeated"] != open["topic"] && chosen(&open["options"], latest).is_none() && puzzled(latest, reading)) {
+            return Some(missed(task, open, reading));
+        }
         if open.is_none() && !filed.is_empty() && reading["service"].as_str().is_some_and(|service| service != filed) { return None; }
         let topic = open.as_ref().and_then(|asked| asked["topic"].as_str());
         if let Some(open) = &open {
@@ -495,6 +514,10 @@ mod turn {
         let mut mine: Vec<&Value> = tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request").collect();
         mine.sort_by_key(|task| std::cmp::Reverse(task["updated_at"].as_str().unwrap_or_default()));
         let open = |status: &str| mine.iter().copied().find(|task| task["status"] == status && task["artifact"]["pricing_recovery"].is_null());
+        if open("waiting_for_approval").is_some_and(|task| task["card"] == "closed") {
+            return step("Thẻ xác nhận cũ không dùng được nữa và chưa có gì được gửi. Nhắn \"làm lại\" để mình xem tình hình mới nhất rồi mở thẻ mới cho bạn.".into(),
+                "The earlier confirmation card is no longer valid and nothing was sent. Say \"redo it\" and I will check the latest state and open a new card.".into());
+        }
         if open("waiting_for_approval").is_some() {
             return step("Thẻ xác nhận đang chờ bạn trượt để gửi. Muốn sửa chi tiết nào thì cứ nhắn, mình làm lại thẻ mới cho bạn.".into(),
                 "The confirmation card is waiting for you to slide it. Tell me anything you want changed and I will prepare a new card.".into());
@@ -632,9 +655,12 @@ mod tests {
     fn a_withheld_reply_still_names_the_step_the_saved_state_allows() {
         let one = |status: &str, artifact: Value| json!([{"id": "t1", "kind": "service_request", "status": status, "conversation_id": "c1", "updated_at": "2026-12-28T00:00:00Z", "artifact": artifact}]);
         let sent = json!({"status": "succeeded", "resource_kind": "service_request", "resource_id": "r1"});
+        let mut closed = one("waiting_for_approval", json!({"draft": {"missing": []}}));
+        closed[0]["card"] = json!("closed");
         for (tasks, expected) in [
             (json!([]), "việc cần làm, số lượng và khu vực"),
             (one("waiting_for_approval", json!({"draft": {"missing": []}})), "Thẻ xác nhận đang chờ"),
+            (closed, "làm lại"),
             (one("waiting_for_input", json!({"draft": {"missing": ["location", "preferred_time"]}})), "còn thiếu địa chỉ, ngày giờ"),
             (one("waiting_for_input", opened()["artifact"].clone()), "câu đang hỏi ở trên"),
             (one("running", json!({"draft": {"missing": []}})), "gửi yêu cầu"),
@@ -658,6 +684,25 @@ mod tests {
         let asked = asking(latest, &paint, json!([]), json!({"topic": "coverage", "question": "Bạn muốn sơn lại cùng màu hay đổi màu?", "job": "Sơn lại phòng ngủ 12m2", "options": ["Cùng màu", "Đổi màu"]})).unwrap();
         assert_eq!((&asked["prompt"], &asked["options"]), (&json!("Bạn muốn sơn lại cùng màu hay đổi màu?"), &json!(["Cùng màu", "Đổi màu"])));
         assert_eq!(asked["artifact"]["understanding"]["asked"][0]["topic"], "item");
+    }
+
+    #[test]
+    fn a_question_the_customer_did_not_see_is_asked_once_more_before_kael_moves_on() {
+        let unclear = |latest: &str| read(json!({"scope": "clarify", "service": null, "danger": "none", "price": "none"}), latest);
+        for latest in ["ủa câu hỏi nào đâu, t có thấy gì đâu", "là sao?", "hỏi gì z", "k hiểu", "hả"] {
+            let reading = if latest == "hả" { unclear(latest) } else { plain(latest) };
+            let missed = noted(&opened(), &reading, latest, "run-2").unwrap();
+            assert_eq!((&missed["missed"], &missed["settled"], &missed["resume"]), (&json!("danger"), &Value::Null, &Value::Null), "{latest}");
+            assert_eq!((&missed["artifact"]["understanding"]["danger"], next(&missed["artifact"], &reading)), (&json!("unclear"), Some("danger")), "{latest}");
+            assert!(missed["artifact"]["understanding"]["price_request"].is_string(), "{latest}");
+            let mut again = missed["artifact"].clone();
+            again["understanding"]["asked"].as_array_mut().unwrap().push(json!({"topic": "danger", "options": opened()["artifact"]["understanding"]["asked"][0]["options"], "run_id": "run-2", "state": "waiting"}));
+            let passed = noted(&task(again), &reading, latest, "run-3").unwrap();
+            assert_eq!((&passed["missed"], &passed["artifact"]["understanding"]["danger"]), (&Value::Null, &json!("unsure")), "{latest}");
+        }
+        for (latest, answer) in [("Không, vẫn bình thường", "cleared"), ("bỏ qua câu này", "unsure")] {
+            assert_eq!(noted(&opened(), &unclear(latest), latest, "run-2").unwrap()["artifact"]["understanding"]["danger"], answer, "{latest}");
+        }
     }
 
     #[test]

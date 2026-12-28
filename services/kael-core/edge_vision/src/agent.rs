@@ -26,7 +26,8 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         }
         "order_reference_event" => {
             let mut event = input["event"].clone();
-            order_reference::redact_payload(&mut event);
+            let reads = input["reads"].as_array().map_or(&[][..], Vec::as_slice);
+            order_reference::redact_payload(&mut event, &order_reference::verified(input["mode"].as_str().unwrap_or_default(), reads));
             Some(event)
         }
         "admit" => {
@@ -43,11 +44,13 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
                 return Some(json!({"scope":"vietnam","reply":reply,"tools":[],"reading":null}));
             }
             let scope = if read["danger"] == "active" && input["mode"] != "worker" { Scope::Hazard } else { Scope::parse(read["scope"].as_str()?)? };
+            let follows = scope == Scope::Clarify && (input["mode"] == "worker" || input["previous"].as_array().is_some_and(|earlier| !earlier.is_empty()));
+            let scope = if follows { Scope::Service } else { scope };
             let tools: Vec<_> = input["tools"].as_array()?.iter().filter_map(|tool| {
                 let id = tool["id"].as_str()?;
                 scope.admits(id, tool["read_only"].as_bool()?).then_some(id)
             }).collect();
-            Some(json!({"scope":scope.label(),"reply":scope.response(),"tools":tools,"reading":read}))
+            Some(json!({"scope":scope.label(),"reply":scope.response(),"tools":tools,"reading":read,"follows":follows}))
         }
         "admission_draft" => {
             let conversation = input["conversation"].as_str()?;

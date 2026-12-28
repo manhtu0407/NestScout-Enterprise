@@ -1339,8 +1339,10 @@ pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static st
     const PRICE: [&str; 5] = ["gia chinh thuc", "gia da duoc chot", "da chot gia", "gia cuoi cung la", "final price is"];
     const CONDITIONS: [&str; 11] = ["neu", "sau khi", "truoc khi", "khi nao", "cho den", "khi tho", "if", "once", "after", "until", "before"];
     const HEDGES: [&str; 6] = ["chua", "khong", "can phai", "se", "not", "cannot"];
+    const LOOKED_UP: [&str; 11] = ["lan tra nay", "da tra gia", "da tra cuu gia", "tra khong ra", "khong ra so", "chua tra duoc muc gia", "chua tra ra", "khong tim thay gia", "chua tim thay gia", "chua tim duoc gia", "khong tim duoc gia"];
     let state = facts["job_state_read"] == true;
     let submitted = facts["request_submitted"] == true;
+    if facts["price_lookup_refused"] == true && LOOKED_UP.iter().any(|words| has_phrase(&normalize(text), words)) { return Some("research"); }
     for sentence in normalize(&text.replace(" nhưng ", ", ")).split(['.', '!', '?', '\n', ';']) {
         let mut conditional = false;
         for clause in sentence.split([',', ':', '—', '–']) {
@@ -1863,6 +1865,11 @@ mod tests {
             assert_eq!(unsupported_claim(text, &none), Some(category), "{text}");
         }
         assert_eq!(unsupported_claim("Thợ đã nhận việc của bạn.", &read), None);
+        let refused = json!({"price_lookup_refused": true});
+        for text in ["Mình chưa tra được mức giá thị trường cho việc này.", "Lần tra này không ra số tham khảo nào.", "Mình đã tra giá nhưng không thấy."] {
+            assert_eq!((unsupported_claim(text, &refused), unsupported_claim(text, &none)), (Some("research"), None), "{text}");
+        }
+        assert_eq!(unsupported_claim("Việc này cần xem thực tế nên Kael chưa tra giá.", &refused), None);
         assert_eq!(unsupported_claim("Mình đã đặt lịch cho căn hộ của bạn.", &none), Some("commitment"));
         assert_eq!(unsupported_claim("Đơn đã được tạo cho bạn.", &none), Some("commitment"));
         assert_eq!(unsupported_claim("Đơn đã được tạo cho bạn.", &json!({"request_submitted":true})), None);

@@ -65,6 +65,11 @@ fn described(request: Option<&Value>) -> &str {
 }
 
 impl Desk {
+    async fn agreed_work(&self, job: &Value) -> Result<Option<Value>, Trouble> {
+        if self.actor.is_customer() { return self.row(&row_read("service_requests", "description,preferred_visit_at", "id", &job["request_id"])).await; }
+        Ok(self.called("worker_job_cards").await?.into_iter().find(|row| row["kind"] == "job" && row["ref_id"] == job["id"]))
+    }
+
     async fn evidence_ready(&self, basis: &Value, quote: &Value, version: &Value) -> Result<bool, Trouble> {
         if basis != "kael_evidence" { return Ok(false); }
         Ok(self.call("kael_evidence_quote_ready", json!({"p_quote_id": quote, "p_version": version})).await? == true)
@@ -129,12 +134,12 @@ impl Desk {
         } else if raw.is_empty() { String::new() } else { return Ok(Err("cancellation_takes_no_time")) };
         let job = self.row(&row_read("service_jobs", "id,request_id,stage,version", "id", &args["job_id"])).await?;
         let Some(job) = job.filter(|job| same(&job["version"], &args["job_version"]) && job["stage"] != "completed") else { return Ok(Err("job_changed")) };
-        if moving && !matches!(job["stage"].as_str(), Some("assigned" | "en_route" | "arrived")) { return Ok(Err("reschedule_not_allowed_at_stage")); }
+        if matches!(job["stage"].as_str(), Some("working" | "submitted")) { return Ok(Err("work_already_started")); }
         if self.row(&format!("job_change_requests?select=id&job_id=eq.{}&status=eq.pending", encode(&words(&args["job_id"])))).await?.is_some() { return Ok(Err("change_already_pending")); }
-        let request = self.row(&row_read("service_requests", "description,preferred_visit_at", "id", &job["request_id"])).await?;
-        let mut details = json!({"Công việc": described(request.as_ref()), "Đề nghị": if moving { "Đổi lịch" } else { "Hủy việc" }, "Lý do": if reason.is_empty() { "Không nêu" } else { &reason }, "Ai cần đồng ý": "Bên còn lại trong công việc này"});
+        let request = self.agreed_work(&job).await?;
+        let mut details = json!({"Công việc": described(request.as_ref()), "Đề nghị": if moving { "Đổi lịch" } else { "Hủy việc" }, "Lý do": if reason.is_empty() { "Không nêu" } else { &reason }, "Ai cần đồng ý": if self.actor.is_customer() { "Thợ nhận việc này" } else { "Khách của việc này" }});
         if moving {
-            details["Lịch hiện tại"] = json!(match &request { None => UNREADABLE.to_owned(), Some(row) if row["preferred_visit_at"].is_string() => when(&row["preferred_visit_at"]), Some(_) => "Chưa có".to_owned() });
+            details["Lịch hiện tại"] = json!(match &request { None => UNREADABLE.to_owned(), Some(row) if row["preferred_visit_at"].is_string() => when(&row["preferred_visit_at"]), Some(_) => "Chưa chốt giờ cụ thể".to_owned() });
             details["Lịch đề nghị"] = json!(vietnam_time(&at));
         }
         details["Sau khi xác nhận"] = json!(if moving { "Đề nghị chỉ được gửi đi. Lịch chỉ thay đổi khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định." } else { "Đề nghị chỉ được gửi đi. Việc chỉ bị hủy khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định." });
@@ -147,9 +152,10 @@ impl Desk {
         let Some(change) = change.filter(|change| change["status"] == "pending") else { return Ok(Err("change_not_pending")) };
         let decision = words(&args["decision"]);
         if (decision == "withdrawn") != (change["requested_by"] == self.actor.id) { return Ok(Err("wrong_party")); }
-        let job = self.row(&row_read("service_jobs", "id,request_id,version", "id", &change["job_id"])).await?;
+        let job = self.row(&row_read("service_jobs", "id,request_id,stage,version", "id", &change["job_id"])).await?;
         let Some(job) = job.filter(|job| same(&job["version"], &args["job_version"])) else { return Ok(Err("job_changed")) };
-        let request = self.row(&row_read("service_requests", "description", "id", &job["request_id"])).await?;
+        if decision == "agreed" && matches!(job["stage"].as_str(), Some("working" | "submitted")) { return Ok(Err("work_already_started")); }
+        let request = self.agreed_work(&job).await?;
         let moving = change["kind"] == "reschedule";
         let at = change["proposed_for"].as_str().and_then(parse_iso_ms).map(iso_from_ms).unwrap_or_default();
         let (summary, chosen) = match decision.as_str() {

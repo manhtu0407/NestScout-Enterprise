@@ -153,7 +153,7 @@ async fn planned(input: &Value) -> Value {
     let actor = actor(&input["actor"]);
     let store = Store { rest: rest(&input["rest"]), server: ServerRpc { url: config.supabase_url.clone(), key: config.service_key.clone(), lease: None }, actor: actor.id.clone() };
     let desk = Desk { actor, config, store, run: text(&input["run"]), conversation: text(&input["conversation"]), tasks: Tasks::new(&rows(&input["tasks"])), signal: Signal::CLIENT,
-        references: false, guided: false, screened: false, out: Rc::new(|_| {}) };
+        references: false, guided: false, screened: false, bookings: Default::default(), out: Rc::new(|_| {}) };
     match workflow::plan(&desk, input["tool"].as_str().unwrap_or_default(), &input["task"], &input["args"]).await {
         Ok(Ok(plan)) => json!({"summary": plan.summary, "details": plan.details, "args": plan.args}),
         Ok(Err(reason)) => json!({"refused": reason}),

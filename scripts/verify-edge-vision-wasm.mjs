@@ -92,6 +92,8 @@ assert.equal(orderReply(assigned, [{ order_reference: ownCode }], [ownCode, ' ',
 assert.equal(orderReply([], [{ order_reference: ownCode }], [ownCode]), '…');
 assert.equal(orderReply(assigned, [], [ownCode]), '…');
 assert.deepEqual(domain.agent.evaluate({ operation: 'order_reference_event', event: { question: { prompt: inventedCode } } }), { question: { prompt: '…' } });
+assert.deepEqual(domain.agent.evaluate({ operation: 'order_reference_event', mode: 'worker', reads: assigned, event: { question: { prompt: `${ownCode} ${inventedCode}` } } }),
+  { question: { prompt: `${ownCode} …` } }, 'a question names the booking Kael just read and still hides an invented code');
 assert.match(domain.instruction, /household work/);
 assert.equal(domain.allowsReply('allow'), true);
 assert.match(domain.outletHazardReply('Ổ cắm đang phát tia lửa và có mùi khét. Cần sửa ngay.'), /Đừng chạm vào ổ cắm, rút phích hoặc tự sửa/);

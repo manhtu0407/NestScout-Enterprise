@@ -17,7 +17,6 @@ use crate::util::parse_user_instant_ms;
 const LOOSE: [&str; 17] = ["KAEL_EDGE_VISION_CANARY_DEPLOYMENT", "KAEL_EDGE_VISION_CANARY_USER", "KAEL_EDGE_VISION_CANARY_SESSION", "KAEL_EDGE_VISION_CANARY_SIGNING_KEY", "KAEL_EDGE_VISION_PRICE_CHECKED_AT",
     "KAEL_MEDIA_CLEANUP_SIGNING_KEY", "KAEL_SYNC_TEST_RUN", "KAEL_SYNC_EXPIRES_AT", "KAEL_SYNC_EDGE_PILOT_ID", "KAEL_SYNC_VISION_REVIEW_PILOT_ID", "KAEL_SYNC_VISION_ACTOR",
     "KAEL_SYNC_TEXT_ONLY", "KAEL_SYNC_PAID_EXECUTION", "SUPABASE_URL", "DENO_DEPLOYMENT_ID", "SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_SECRET_KEYS"];
-const SYNC_EFFECTS: &str = "service_request_submit,service_quote_decision,worker_offer_decision";
 
 pub fn names() -> Vec<&'static str> {
     let mut names: Vec<&str> = LOOSE.iter().chain(config::settings()).copied().collect();
@@ -86,7 +85,7 @@ impl Sync<'_> {
         if let Some(pilot) = self.get("KAEL_SYNC_EDGE_PILOT_ID") { set("KAEL_CANARY_EDGE_AGENT_PILOT_ID", pilot); }
         if self.paid() {
             set("KAEL_WEB_SEARCH", "enabled");
-            set("KAEL_ENABLED_EFFECTS", SYNC_EFFECTS);
+            set("KAEL_ENABLED_EFFECTS", &config::EFFECTS.join(","));
         }
         let mut vision = official(None);
         vision.user = self.get("KAEL_SYNC_VISION_ACTOR").map(str::to_owned);

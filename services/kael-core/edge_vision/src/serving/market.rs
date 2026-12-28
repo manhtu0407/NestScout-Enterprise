@@ -202,7 +202,10 @@ impl Session {
             let refusal = first.unwrap_or(json!({"kind": "insufficient", "binding": false}));
             self.note("kael_market_intent", json!({"reason": refusal["reason"].as_str().unwrap_or("invalid")}));
             *self.refusal.borrow_mut() = Some(refusal.clone());
-            return Ok(Execution::ok(refusal, None));
+            let mut told = refusal;
+            told["price_lookup"] = json!("not_run");
+            told["guidance"] = json!("No price was looked up for this job, so never say that you searched or that a search found nothing. A Worker never sets or quotes the price. NestScout adds the reason and the next step below your reply: answer in at most two short sentences without repeating them, and still ask any question this result requires.");
+            return Ok(Execution::ok(told, None));
         };
         if let Some(current) = &task {
             match self.diagnose(current, &first, false, "diagnostic_scope_confirmed").await? { Ok(Some(saved)) => task = Some(saved), Ok(None) => {} Err(reason) => return Ok(insufficient(reason)) }

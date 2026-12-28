@@ -219,7 +219,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "job_change_request",
-            description: "Ask the signed-in customer or worker to confirm sending a reschedule or cancellation proposal for one job returned by customer_requests or worker_jobs, inside an open workflow_action task. Use the job version returned. A reschedule needs proposed_for as an ISO 8601 time with its UTC offset; a cancellation takes an empty proposed_for. Nothing changes until the user confirms in the app, and even then the proposal only takes effect after the other party agrees. No fee, penalty or refund is decided.",
+            description: "Ask the signed-in customer or worker to confirm sending a reschedule or cancellation proposal for one job returned by customer_requests or worker_jobs, inside an open workflow_action task. Use the job version returned. A reschedule needs proposed_for as an ISO 8601 time with its UTC offset; a cancellation takes an empty proposed_for. The other person reads reason exactly as written: one short sentence in the user's own language and voice, without the words Worker or Customer in English. Nothing changes until the user confirms in the app, and even then the proposal only takes effect after the other party agrees. No fee, penalty or refund is decided.",
             schema: schema(vec![
                 ("task_id", uuid()), ("job_id", uuid()),
                 ("job_version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),

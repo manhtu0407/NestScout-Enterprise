@@ -134,11 +134,11 @@ pub(crate) fn stored(raw: &str, verified: Option<&str>) -> String {
     verified.map_or_else(|| redact(raw, &[]), str::to_owned)
 }
 
-pub(crate) fn redact_payload(value: &mut Value) {
+pub(crate) fn redact_payload(value: &mut Value, allowed: &[&str]) {
     match value {
-        Value::String(text) => *text = redact(text, &[]),
-        Value::Array(items) => items.iter_mut().for_each(redact_payload),
-        Value::Object(fields) => fields.values_mut().for_each(redact_payload),
+        Value::String(text) => *text = redact(text, allowed),
+        Value::Array(items) => items.iter_mut().for_each(|item| redact_payload(item, allowed)),
+        Value::Object(fields) => fields.values_mut().for_each(|field| redact_payload(field, allowed)),
         _ => (),
     }
 }

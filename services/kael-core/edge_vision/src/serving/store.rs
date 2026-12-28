@@ -232,8 +232,20 @@ impl Store {
         let rows = parsed("kael_messages", self.rest.get(&path, signal).await?, signal).await?;
         let tasks = self.rest.rpc("kael_context_tasks", json!({"p_conversation_id": conversation, "p_mode": mode}), signal).await?;
         let rows = rows.as_array().ok_or(Fault::Broken("history_malformed"))?;
-        let tasks = tasks.as_array().cloned().ok_or(Fault::Broken("tasks_malformed"))?;
+        let mut tasks = tasks.as_array().cloned().ok_or(Fault::Broken("tasks_malformed"))?;
+        self.mark_cards(&mut tasks, conversation, mode, signal).await;
         Ok(Conversation { history: rows.iter().rev().map(Message::read).collect(), tasks })
+    }
+
+    async fn mark_cards(&self, tasks: &mut [Value], conversation: &str, mode: &str, signal: Signal) {
+        let waiting = |task: &&mut Value| task["status"] == "waiting_for_approval";
+        if !tasks.iter_mut().any(|task| waiting(&task)) { return; }
+        let Ok(shown) = self.rest.rpc("kael_open_conversation", json!({"p_conversation_id": conversation, "p_mode": mode}), signal).await else { return };
+        let Some(cards) = shown["approvals"].as_array() else { return };
+        for task in tasks.iter_mut().filter(waiting) {
+            let open = cards.iter().any(|card| card["task_id"] == task["id"] && card["kind"] == "confirm");
+            task["card"] = json!(if open { "on_screen" } else { "closed" });
+        }
     }
 
     pub async fn load_personal(&self, conversation: &str, mode: &str, history: &[Message], max_chars: usize, signal: Signal,

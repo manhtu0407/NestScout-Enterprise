@@ -28,7 +28,7 @@ pub struct Answer<'a> {
     pub commercial: Option<&'a Ledger>,
 }
 
-const REFUSED: &str = "Hệ thống chưa thực hiện thao tác này vì dữ liệu đã thay đổi hoặc không còn hợp lệ. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.";
+const REFUSED: &str = "Hệ thống chưa thực hiện thao tác này vì dữ liệu đã thay đổi hoặc không còn hợp lệ. Chưa có gì thay đổi; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.";
 const UNCERTAIN: &str = "Chưa xác định được thao tác đã được ghi nhận hay chưa, nên Kael chưa báo là đã xong. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng thao tác bạn đã xác nhận. Nếu hệ thống đã ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, chính thao tác đó được hoàn tất. Không có thao tác thứ hai và không cần xác nhận lại.";
 const UNPRICED: &str = "Chưa có giá chính thức được xác minh. Không có việc chấp nhận báo giá, nhận việc hay phê duyệt thay đổi giá nào được ghi nhận; bạn vẫn có thể xem hoặc từ chối.";
 const NOT_APPLIED: &str = "Hệ thống đã kiểm tra và xác nhận thao tác này chưa được thực hiện, nên chưa có gì thay đổi. Kael không thử lại thao tác đã xác nhận đó; nếu vẫn muốn, hãy nhờ Kael tạo một xác nhận mới.";
@@ -36,9 +36,9 @@ const CLOSED: [&str; 2] = ["cancelled", "failed"];
 
 fn invalid(status: &str) -> &'static str {
     match status {
-        "expired" => "Xác nhận đã hết hạn. Chưa có thao tác nào được thực hiện; hãy yêu cầu Kael chuẩn bị lại.",
-        "mismatch" => "Nội dung xác nhận không khớp với bản nháp hiện tại. Chưa có thao tác nào được thực hiện.",
-        "stale" => "Bản nháp đã thay đổi sau khi tạo xác nhận. Chưa có thao tác nào được thực hiện.",
+        "expired" => "Thẻ xác nhận này đã hết hạn nên chưa có gì được gửi hay thay đổi. Bạn nhắn \"làm lại\", mình xem tình hình mới nhất rồi mở thẻ mới cho bạn.",
+        "mismatch" => "Thẻ xác nhận này không khớp với nội dung hiện tại nên chưa có gì được gửi hay thay đổi. Bạn nhắn \"làm lại\", mình mở thẻ mới cho bạn.",
+        "stale" => "Thông tin đã thay đổi sau khi thẻ này được mở, nên thẻ cũ không dùng được nữa và chưa có gì được gửi hay thay đổi. Bạn nhắn \"làm lại\", mình xem tình hình mới nhất rồi mở thẻ mới cho bạn.",
         "rejected" => "Bước này đã được hủy trước đó. Chưa có thao tác nào được thực hiện.",
         "consumed" => "Bước này đã được xác nhận trước đó nên không thể hủy nữa.",
         "unconfirmed" => "Bước này chưa được bạn xác nhận nên không có gì để kiểm tra lại. Chưa có thao tác nào được thực hiện.",
@@ -77,12 +77,12 @@ fn wording(tool: &str, args: &Value, resource: &str) -> Wording {
             Some("working") => "Đã cập nhật: bạn đã bắt đầu làm việc.",
             _ => "Đã cập nhật tiến độ.",
         }),
-        "service_request_redispatch" => say("Đang mời thêm thợ", "dispatch_round", "Hệ thống chưa mời thêm thợ: yêu cầu đã thay đổi, chưa đến lúc thử lại hoặc chưa có thợ phù hợp. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.", "Đã mời thêm thợ cho yêu cầu này. Chưa có thợ nhận việc: yêu cầu chỉ được giao khi một thợ xác nhận."),
-        "service_request_cancel" => say("Đang hủy yêu cầu", "service_request", "Hệ thống chưa hủy yêu cầu này vì thợ đã lên đường hoặc yêu cầu đã thay đổi. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.", "Đã hủy yêu cầu. Các lời mời đang mở đã được đóng; thợ đã nhận việc, nếu có, được báo ngay."),
-        "job_change_request" => say("Đang gửi đề nghị thay đổi", "job_change_request", "Hệ thống chưa gửi đề nghị vì công việc đã thay đổi, đang có đề nghị khác hoặc không cho phép thay đổi lúc này. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.", "Đã gửi đề nghị tới bên kia. Đề nghị CHƯA có hiệu lực: lịch hoặc công việc chỉ thay đổi khi bên kia đồng ý. Chưa có phí, hoàn tiền hay khoản phạt nào được quyết định."),
+        "service_request_redispatch" => say("Đang mời thêm thợ", "dispatch_round", "Hệ thống chưa mời thêm thợ: yêu cầu đã thay đổi, chưa đến lúc thử lại hoặc chưa có thợ phù hợp. Chưa có gì thay đổi; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", "Đã mời thêm thợ cho yêu cầu này. Chưa có thợ nhận việc: yêu cầu chỉ được giao khi một thợ xác nhận."),
+        "service_request_cancel" => say("Đang hủy yêu cầu", "service_request", "Hệ thống chưa hủy yêu cầu này vì thợ đã lên đường hoặc yêu cầu đã thay đổi. Chưa có gì thay đổi; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", "Đã hủy yêu cầu. Các lời mời đang mở đã được đóng; thợ đã nhận việc, nếu có, được báo ngay."),
+        "job_change_request" => say("Đang gửi đề nghị thay đổi", "job_change_request", "Hệ thống chưa gửi đề nghị vì công việc đã thay đổi, đang có đề nghị khác hoặc không cho phép thay đổi lúc này. Chưa có gì thay đổi; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", "Đã gửi đề nghị tới bên kia. Đề nghị CHƯA có hiệu lực: lịch hoặc công việc chỉ thay đổi khi bên kia đồng ý. Chưa có phí, hoàn tiền hay khoản phạt nào được quyết định."),
         "job_change_decision" => {
             let label = match decision { "agreed" => "Đang ghi nhận việc đồng ý đề nghị", "declined" => "Đang ghi nhận việc từ chối đề nghị", _ => "Đang rút đề nghị" };
-            say(label, "job_change_request", "Hệ thống chưa ghi nhận phản hồi vì đề nghị đã đóng, công việc đã thay đổi hoặc không còn thực hiện được. Chưa có gì thay đổi; hãy xem lại trạng thái mới nhất.", match decision {
+            say(label, "job_change_request", "Hệ thống chưa ghi nhận phản hồi vì đề nghị đã đóng, công việc đã thay đổi hoặc không còn thực hiện được. Chưa có gì thay đổi; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", match decision {
                 "agreed" if args["kind"] == "cancel" => "Đã đồng ý hủy việc. Việc hoàn tiền, nếu có, chỉ được ghi nhận khi hệ thống xác nhận; chưa có khoản phạt nào được áp dụng.",
                 "agreed" => "Đã đồng ý đổi lịch. Hệ thống đã cập nhật lịch hẹn theo đề nghị.",
                 "declined" => "Đã từ chối đề nghị. Thỏa thuận hiện tại được giữ nguyên.",
@@ -91,8 +91,8 @@ fn wording(tool: &str, args: &Value, resource: &str) -> Wording {
         }
         "scope_change_decision" => say("Đang ghi nhận quyết định về phạm vi và giá", "service_scope_change", if decision == "approved" { priced } else { REFUSED },
             if decision == "approved" { "Đã đồng ý thay đổi phạm vi và giá. Việc này chưa phải là thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh." } else { "Đã từ chối đề nghị. Phạm vi và giá hiện tại được giữ nguyên." }),
-        "service_dispute_open" => say("Đang gửi khiếu nại", "service_case", "Hệ thống chưa nhận khiếu nại vì công việc đã thay đổi hoặc không còn chờ nghiệm thu. Chưa có khiếu nại nào được tạo; hãy xem lại trạng thái mới nhất.", &format!("Đã ghi nhận khiếu nại (mã {}). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.", code)),
-        "service_aftercare_open" => say("Đang gửi yêu cầu bảo hành", "service_case", "Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; hãy xem lại trạng thái mới nhất.", &format!("Đã ghi nhận yêu cầu bảo hành (mã {}). Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi.", code)),
+        "service_dispute_open" => say("Đang gửi khiếu nại", "service_case", "Hệ thống chưa nhận khiếu nại vì công việc đã thay đổi hoặc không còn chờ nghiệm thu. Chưa có khiếu nại nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận khiếu nại (mã {}). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.", code)),
+        "service_aftercare_open" => say("Đang gửi yêu cầu bảo hành", "service_case", "Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận yêu cầu bảo hành (mã {}). Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi.", code)),
         _ => Wording {
             label: "Đang gửi yêu cầu dịch vụ", kind: "service_request", refused: "Hệ thống chưa nhận yêu cầu này. Bản nháp vẫn được giữ; chưa có yêu cầu nào được gửi.",
             uncertain: "Chưa xác định được yêu cầu đã được ghi nhận hay chưa, nên Kael chưa báo là đã gửi. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng lần gửi bạn đã xác nhận với cùng mã gửi. Nếu yêu cầu đã được ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, lần gửi đó được hoàn tất. Không có yêu cầu thứ hai và không cần xác nhận lại.",
@@ -150,6 +150,16 @@ impl Answer<'_> {
         });
     }
 
+    async fn landed(&self, tool: &str, args: &Value) -> Option<&'static str> {
+        if tool != "worker_offer_decision" || args["decision"] != "accept" { return None; }
+        let outcome = self.store.rest.rpc("accept_or_hold_outcome", json!({"p_invitation_id": args["invitation_id"], "p_key": self.approval}), self.signal).await.ok()?;
+        match outcome["kind"].as_str()? {
+            "job" => Some("Việc này đã được giao cho bạn đúng mức giá khách đã chấp nhận. Địa chỉ, tên khách và các nút báo đang đến, báo chậm, đổi lịch nằm trong mục Đã nhận việc. Khi bắt đầu đi, bạn bấm Đang đến ở đó để khách biết."),
+            "hold" => Some("Đã giữ chỗ cho bạn nhưng khách còn phải đặt cọc, nên công việc CHƯA được giao. Bạn theo dõi trong mục Chờ khách cọc và chỉ di chuyển khi việc đã chuyển sang Đã nhận việc."),
+            _ => None,
+        }
+    }
+
     async fn settle(&self, effect: Effect) -> Effect {
         if !matches!(effect, Effect::Uncertain(_)) { return effect; }
         let Ok(conclusion) = self.store.approval("kael_conclude_effect", self.run, self.approval, json!({})).await else { return effect };
@@ -168,7 +178,8 @@ pub async fn resolve(answer: Answer<'_>) -> Result<Outcome, Fault> {
         let rejection = answer.store.approval("kael_reject_approval", answer.run, answer.approval, fields).await?;
         if rejection["status"] != "ok" { return Ok(answer.refuse(outcome, &rejection["status"])); }
         answer.publish(&rejection["task"]);
-        answer.say(&mut outcome, "Đã dừng bước gửi theo ý bạn. Bản nháp vẫn được giữ để bạn chỉnh sửa hoặc gửi sau.");
+        answer.say(&mut outcome, if rejection["task"]["kind"] == "service_request" { "Đã dừng bước gửi theo ý bạn. Bản nháp vẫn được giữ để bạn chỉnh sửa hoặc gửi sau." }
+            else { "Đã dừng theo ý bạn. Chưa có gì được gửi hay thay đổi; cần làm cách khác thì bạn cứ nhắn mình." });
         return Ok(outcome);
     }
 
@@ -224,7 +235,7 @@ pub async fn resolve(answer: Answer<'_>) -> Result<Outcome, Fault> {
     match verdict {
         "succeeded" => {
             let resource = text_or(&completion["result"]["resource_id"], "");
-            let done = wording(tool, args, resource).done;
+            let done = answer.landed(tool, args).await.map_or_else(|| wording(tool, args, resource).done, str::to_owned);
             let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận (mã {}). Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.", resource.chars().take(8).collect::<String>()) }
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
             answer.say(&mut outcome, &text);
