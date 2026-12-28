@@ -837,6 +837,12 @@ for (const [reason, step] of Object.entries({ 'a content filter': { stop: 'conte
   assert.doesNotMatch(second.sent[1], /Hoàng Sa|245\/12/, reason);
   assert.deepEqual(second.rescues, [], reason);
 }
+const cardPromise = 'Mình đang chuẩn bị cho bạn. Bạn trượt thẻ xác nhận trong ứng dụng nhé.';
+const promisedOnce = await blockedChat([cardPromise, answerText]);
+assert.deepEqual([promisedOnce.text, promisedOnce.logs.filter(event => event.event === 'kael_absent_control').map(event => [event.kind, event.next])], [answerText, [['card', 'act']]]);
+const promisedTwice = await blockedChat([cardPromise, cardPromise]);
+assert.equal(promisedTwice.text, 'Mình đang chuẩn bị cho bạn.');
+assert.deepEqual(promisedTwice.logs.filter(event => event.event === 'kael_absent_control').map(event => event.next), ['act', 'drop']);
 const english = 'Please check the water valve under the sink.';
 assert.equal((await blockedChat([english], {}, 'Soạn giúp mình một câu tiếng Anh nhờ thợ kiểm tra van nước dưới bồn')).text, english);
 const rescuedTurn = await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }], { rescue: () => answerText });

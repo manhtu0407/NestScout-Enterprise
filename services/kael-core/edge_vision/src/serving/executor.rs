@@ -40,7 +40,13 @@ fn settled_order(mut row: Value, closed: bool) -> Value {
         let text = if name == "quote" { &mut row["quote"]["scope"] } else { &mut row[name] };
         if text.is_string() { *text = json!(cut(text, 100)); }
     }
-    if let Some(row) = row.as_object_mut() { row.retain(|name, value| !value.is_null() && !matches!(name.as_str(), "location" | "dispatch" | "booking" | "quote_status")); }
+    if let Some(row) = row.as_object_mut() {
+        row.retain(|name, value| match name.as_str() {
+            "location" | "dispatch" | "quote_status" => false,
+            "booking" => value["verified_collected_minor"].as_i64().is_some_and(|paid| paid > 0),
+            _ => !value.is_null(),
+        });
+    }
     row
 }
 

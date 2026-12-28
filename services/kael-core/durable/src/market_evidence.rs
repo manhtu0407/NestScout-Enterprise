@@ -1334,7 +1334,7 @@ pub(crate) fn recovery_offer(evidence: &Value, task_id: &str) -> Option<Value> {
 fn missing_control(sentence: &str, facts: &Value) -> Option<&'static str> {
     const CARD: [&str; 18] = ["trượt thẻ", "vuốt thẻ", "trượt để xác nhận", "vuốt để xác nhận", "trượt xác nhận", "vuốt xác nhận", "thẻ xác nhận", "thẻ vừa hiện", "thẻ đang hiện", "thẻ hiện ra",
         "thẻ duyệt", "mở thẻ", "mở sẵn thẻ", "mở sẵn bước xác nhận", "đã mở bước xác nhận", "swipe to confirm", "slide to confirm", "confirmation card"];
-    const QUESTION: [&str; 7] = ["câu hỏi vừa hiện", "câu hỏi trên màn hình", "lựa chọn vừa hiện", "lựa chọn trong app", "lựa chọn trong ứng dụng", "đã hiện các lựa chọn", "lựa chọn trên màn hình"];
+    const QUESTION: [&str; 9] = ["phương án vừa hiện", "phương án trên màn hình", "câu hỏi vừa hiện", "câu hỏi trên màn hình", "lựa chọn vừa hiện", "lựa chọn trong app", "lựa chọn trong ứng dụng", "đã hiện các lựa chọn", "lựa chọn trên màn hình"];
     const OPEN: [&str; 14] = ["sẽ", "chưa", "không", "đừng", "nếu", "khi nào", "sau khi", "hết hạn", "đã đóng", "trước đó", "will ", "if ", "not ", "no "];
     let lowered = sentence.nfc().collect::<String>().to_lowercase();
     let says = |words: &[&str]| words.iter().any(|word| lowered.contains(word));
