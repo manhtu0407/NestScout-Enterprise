@@ -421,10 +421,11 @@ function modelReply(provider, init) {
   const { promise, resolve, reject } = Promise.withResolvers();
   const encoder = new TextEncoder();
   let output = null;
+  let abandoned = false;
   const send = text => { if (text) output.enqueue(encoder.encode(text)); };
   const open = turn => {
     if (output) return;
-    const stream = new ReadableStream({ start(controller) { output = controller; } });
+    const stream = new ReadableStream({ start(controller) { output = controller; }, cancel() { abandoned = true; } });
     send(frames.open(turn));
     resolve(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }));
   };
@@ -437,7 +438,7 @@ function modelReply(provider, init) {
     send(frames.end(turn));
     output.close();
   }).catch(async error => {
-    while (output && output.desiredSize < 1) await new Promise(resolve => setImmediate(resolve));
+    while (output && !abandoned && !init.signal?.aborted && output.desiredSize < 1) await new Promise(resolve => setImmediate(resolve));
     if (output) output.error(new TypeError('connection reset'));
     else if (failureStatus[error.kind]) resolve(new Response('{}', { status: failureStatus[error.kind] }));
     else reject(error);
@@ -480,6 +481,9 @@ const ownerRoutes = {
 };
 
 const modelHosts = ['api.deepseek.com', 'api.anthropic.com'];
+const modelKeys = [{ DEEPSEEK_API_KEY: 'fixture-key', KAEL_DEEPSEEK_MODEL: 'deepseek-scripted', KAEL_MODEL_ROUTE: 'deepseek' }, { ANTHROPIC_API_KEY: 'fixture-key', KAEL_ANTHROPIC_MODEL: 'claude-scripted', KAEL_MODEL_ROUTE: 'deepseek,anthropic' }];
+
+export const modelEnv = providers => Object.assign({}, ...modelKeys.slice(0, providers.length));
 
 export function modelServer(providers, fetcher) {
   const models = new Map(providers.map((provider, place) => [modelHosts[place], provider]));
@@ -529,9 +533,8 @@ export function harness({ env = {}, providers = () => [], fixtures = {}, db = cr
   const logs = [];
   const outbound = [];
   const models = providers();
-  const keys = [{ DEEPSEEK_API_KEY: 'fixture-key', KAEL_DEEPSEEK_MODEL: 'deepseek-scripted', KAEL_MODEL_ROUTE: 'deepseek' }, { ANTHROPIC_API_KEY: 'fixture-key', KAEL_ANTHROPIC_MODEL: 'claude-scripted', KAEL_MODEL_ROUTE: 'deepseek,anthropic' }];
   const handle = createKaelHandler({
-    env: { ...baseEnv, ...Object.assign({}, ...keys.slice(0, models.length)), ...env },
+    env: { ...baseEnv, ...modelEnv(models), ...env },
     fetcher: recorded(outbound, modelServer(models, storeServer(wrapFetcher(service.fetcher), db, { identities: fixtures.identities, wrapStore }))),
     now: () => new Date('2026-11-03T03:00:00Z'),
     log: event => logs.push(event), limits,
