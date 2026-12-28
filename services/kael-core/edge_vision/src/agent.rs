@@ -172,7 +172,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "next_step" => Some(json!(understanding::next_step(&input["tasks"], input["conversation"].as_str()?, input["mode"].as_str()?, input["english"] == true))),
         "understanding_ask" => Some(understanding::ask(input, input["conversation"].as_str()?, input["run_id"].as_str()?)
             .unwrap_or_else(|reason| json!({"error":reason}))),
-        "submission_price_summary" => Some(json!(crate::market_evidence::submission_price_summary(&input["artifact"]))),
+        "submission_price_summary" => Some(json!(crate::market_evidence::sending_price_summary(&input["artifact"]))),
         "market_public" => Some(market_public(&input["evidence"])),
         "verified_amounts" => Some(json!(verified_amounts(&input["evidence"], &input["offer"]))),
         "market_has_disjoint_prices" => Some(json!(input["evidence"]["kind"] == "market_estimate"

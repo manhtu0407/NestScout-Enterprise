@@ -234,7 +234,7 @@ impl Desk {
         Ok(self.revise(task, &words(&task["status"]), &words(&task["summary"]), artifact, event).await?.ok())
     }
 
-    pub async fn approve(&self, task: &Value, tool: &str, args: Value, summary: &str, details: Value, shown: Value) -> Result<Result<Execution, &'static str>, Fault> {
+    pub async fn approve(&self, task: &Value, tool: &str, args: Value, summary: &str, details: Value) -> Result<Result<Execution, &'static str>, Fault> {
         let reopened = if task["status"] == "waiting_for_approval" && task["card"] == "closed" {
             match self.revise(task, "waiting_for_input", &words(&task["summary"]), task["artifact"].clone(), "confirmation_reopened").await? { Ok(task) => Some(task), Err(_) => return Ok(Err("stale")) }
         } else { None };
@@ -242,7 +242,7 @@ impl Desk {
         let bound = fingerprint(&json!({"tool": tool, "actor": self.actor.id, "task_id": task["id"], "base_version": task["version"], "args": args}));
         let result = self.store.request_approval(json!({
             "p_run_id": self.run, "p_task_id": task["id"], "p_expected_version": task["version"], "p_tool": tool, "p_args": args, "p_fingerprint": bound,
-            "p_summary": summary, "p_details": details, "p_ttl_seconds": self.config.limits.approval_ttl_seconds,
+            "p_summary": summary, "p_details": &details, "p_ttl_seconds": self.config.limits.approval_ttl_seconds,
         })).await?;
         match result["status"].as_str() {
             Some("ok") => {}
@@ -252,7 +252,7 @@ impl Desk {
         }
         self.remember(&result["task"]);
         self.emit(json!({"type": "approval_required", "approval": {
-            "id": result["approval_id"], "task_id": task["id"], "tool": tool, "summary": summary, "details": shown, "fingerprint": bound, "kind": "confirm", "expires_at": result["expires_at"],
+            "id": result["approval_id"], "task_id": task["id"], "tool": tool, "summary": summary, "details": details, "fingerprint": bound, "kind": "confirm", "expires_at": result["expires_at"],
         }}));
         let done = if tool == "service_request_submit" { "submitted" } else { "performed" };
         Ok(Ok(Execution { outcome: "approval_required", task: id_of(task), content: json!({"status": "waiting_for_user_approval", done: false, "approval_id": result["approval_id"]}) }))
@@ -424,13 +424,15 @@ impl Desk {
         let mut bound = json!({"task_id": task["id"], "description": draft["description"], "location": draft["location"], "preferred_time": draft["preferred_time"], "service_id": text_or(&draft["service_id"], "")});
         merge(&mut bound, &photos["args"]);
         let filled = |name: &str| draft[name].as_str().filter(|text| !text.is_empty()).unwrap_or("Chưa cung cấp").to_owned();
-        let mut shown = json!({"Mô tả": draft["description"], "Danh mục dịch vụ": service_category_label(text_or(&draft["service_id"], "")), "Địa điểm": filled("location"), "Thời gian mong muốn": filled("preferred_time")});
-        merge(&mut shown, &photos["details"]);
-        let mut details = shown.clone();
+        let mut details = json!({"Mô tả": draft["description"], "Danh mục dịch vụ": service_category_label(text_or(&draft["service_id"], "")), "Địa điểm": filled("location"), "Thời gian mong muốn": filled("preferred_time")});
+        merge(&mut details, &photos["details"]);
         let price = self.guided.then(|| evaluate(&json!({"operation": "submission_price_summary", "artifact": task["artifact"]}))).flatten().filter(Value::is_string);
-        if let Some(price) = price { details["Báo giá"] = price; }
-        Ok(match self.approve(&task, tool, bound, "Gửi yêu cầu dịch vụ", details, shown).await? {
-            Ok(execution) => execution,
+        if let Some(price) = &price { details["Báo giá"] = price.clone(); }
+        Ok(match self.approve(&task, tool, bound, "Gửi yêu cầu dịch vụ", details).await? {
+            Ok(mut execution) => {
+                if let Some(price) = price { execution.content["price_on_card"] = price; }
+                execution
+            }
             Err("unresolved") => Execution { outcome: "failed", task: id, content: json!({"error": "previous_submission_unresolved", "notice": "A service request this account already confirmed, in this or another task or conversation, has an unknown result. Do not ask for a new confirmation and do not treat this as a refusal of the new request; tell the user to use \"Kiểm tra lại\" on the earlier submission first. That check reuses the original submission key: it reports the request if it was received, or completes that same submission if not, and never creates a second one. Afterwards this request can be confirmed normally."}) },
             Err(reason) => Execution::failed(if reason == "stale" { "task_changed_elsewhere" } else { "approval_unavailable" }, id),
         })
@@ -441,7 +443,7 @@ impl Desk {
         let id = id_of(&task);
         if task["kind"] != "workflow_action" || is_terminal(&words(&task["status"])) { return Ok(Execution::failed("task_not_open_workflow_action", id)); }
         let plan = match workflow::plan(self, tool, &task, args).await? { Ok(plan) => plan, Err(reason) => return Ok(Execution::failed(reason, id)) };
-        Ok(match self.approve(&task, tool, plan.args, &plan.summary, plan.details.clone(), plan.details).await? {
+        Ok(match self.approve(&task, tool, plan.args, &plan.summary, plan.details).await? {
             Ok(execution) => execution,
             Err("unresolved") => Execution { outcome: "failed", task: id, content: json!({"error": "previous_operation_unresolved", "notice": "An operation of this kind that this account already confirmed has an unknown result. Do not ask for a new confirmation; tell the user to use \"Kiểm tra lại\" on the earlier operation first. That check reuses the original confirmed operation and never performs it twice."}) },
             Err(reason) => Execution::failed(if reason == "stale" { "task_changed_elsewhere" } else { "target_not_current" }, id),

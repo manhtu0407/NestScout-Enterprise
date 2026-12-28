@@ -265,14 +265,18 @@ pub(crate) fn scope_for(case: &str) -> Option<&'static Scope> {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn research_case(latest: &str, cleared: bool) -> Option<(&'static str, &'static str)> {
+fn uncounted(text: &str) -> String {
     static COUNTED: OnceLock<Regex> = OnceLock::new();
-    let normalized = normalize(latest);
-    let action = COUNTED.get_or_init(|| Regex::new(r"\b(?:(?:[1-9]|10|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+)?(?:(?:cai|chiec)[ \t]+)?(voi|may)\b")
-        .expect("counted service subject")).replace_all(&normalized, "$1");
+    COUNTED.get_or_init(|| Regex::new(r"\b(?:(?:[1-9]|10|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+)?(?:(?:cai|chiec)[ \t]+)?(voi|may)\b")
+        .expect("counted service subject")).replace_all(&normalize(text), "$1").into_owned()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn research_case(latest: &str, cleared: bool) -> Option<(&'static str, &'static str)> {
+    let action = uncounted(latest);
     let mut eligible = SCOPES.iter().filter(|scope| {
         let named = if scope.phrasing == Phrasing::Contains { scope.matches(&action) } else { scope.requested(latest, cleared) };
-        named && stated_quantity(scope, latest).into_iter().any(|units| request_matches_quantity(scope, latest, units))
+        named && !scope.another_fixture(latest) && stated_quantity(scope, latest).into_iter().any(|units| request_matches_quantity(scope, latest, units))
     });
     let scope = eligible.next()?;
     eligible.next().is_none().then_some((scope.case, scope.title))
@@ -332,6 +336,11 @@ impl Scope {
         (electric && !cleared && !plain_electrical_swap(&stands)).then(|| if shares_request(self, text) { "one_job_per_price_required" } else { ELECTRICAL_DOUBT })
     }
 
+    fn another_fixture(&self, text: &str) -> bool {
+        let text = normalize(text);
+        self.unit == Unit::Faucet && SHOWER_OR_FIXED_FIXTURES.iter().any(|word| text.contains(word))
+    }
+
     fn requested(&self, text: &str, cleared: bool) -> bool {
         (self.service != "electric" || cleared || plain_electrical_swap(&still_said(text))) && self.asked(text)
     }
@@ -378,10 +387,14 @@ impl Scope {
 
     #[cfg(any(target_arch = "wasm32", test))]
     fn describes(&self, text: &str) -> bool {
-        let normalized = normalize(text);
-        self.requested(text, false) || (self.case == "plumbing.tap-drip" && normalized.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == "voi")
-            && !SHOWER_OR_FIXED_FIXTURES.iter().any(|word| normalized.contains(word))
-            && ["ro ri", "ro nuoc", "chay nuoc", "nho giot", "ri nuoc"].iter().any(|word| normalized.contains(word)))
+        let named = uncounted(text);
+        let replaced = FAUCET_REPLACEMENT_ACTIONS.iter().any(|word| named.contains(word));
+        !self.another_fixture(text) && match self.case {
+            "plumbing.tap-replace" => replaced,
+            "plumbing.tap-drip" => !replaced && (self.requested(text, false) || (named.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == "voi")
+                && ["ro ri", "ro nuoc", "chay nuoc", "nho giot", "ri nuoc"].iter().any(|word| named.contains(word)))),
+            _ => self.requested(text, false),
+        }
     }
 
     fn variant(&self, text: &str) -> Option<&'static str> {
@@ -1006,7 +1019,12 @@ pub(crate) fn request_matches_quantity(scope: &Scope, latest_text: &str, units: 
 }
 
 fn description_units(scope: &Scope, description: &str) -> Option<u64> {
-    let found: Vec<u64> = stated_quantity(scope, description).into_iter().collect();
+    static TOTAL: OnceLock<Regex> = OnceLock::new();
+    let mut found: Vec<u64> = stated_quantity(scope, description).into_iter().collect();
+    if found.is_empty() && scope.sizing != Sizing::Area {
+        found.extend(TOTAL.get_or_init(|| Regex::new(r"\bso luong(?: la)?[ \t]*:?[ \t]*([1-9][0-9]?)\b").expect("labelled quantity"))
+            .captures(&normalize(description)).and_then(|total| total[1].parse::<u64>().ok()));
+    }
     let [units] = found[..] else { return None; };
     scope.units.contains(&units).then_some(units)
 }
@@ -1182,6 +1200,7 @@ pub(crate) fn priced_intent<'a, 'b>(
     if !scope.subjects.is_empty() && !named && !scope.requested(requested, cleared_here) {
         return Err("current_matching_service_draft_required");
     }
+    if scope.another_fixture(requested) { return Err("professional_assessment_required"); }
     if shares_request(scope, requested) { return Err("one_job_per_price_required"); }
     let variant = scope.variant(requested);
     if variant.is_none() && let Some(reason) = scope.sizing.missing() { return Err(reason); }
@@ -1242,8 +1261,12 @@ pub(crate) fn recovery_notice(status: &str) -> &'static str {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+const NO_RATE: &str = "Kael chưa có bảng giá cho loại việc này, nên yêu cầu đang chờ: chưa có giá và NestScout chưa tìm thợ. Bạn có thể giữ yêu cầu, hoặc nhắn \"hủy yêu cầu\" nếu không muốn chờ.\n\nViệc Kael báo giá được ngay: vệ sinh máy lạnh, sửa vòi nước bị rò, thay vòi nước, thay keo viền chậu rửa bếp, thay ổ cắm hay công tắc, tổng vệ sinh nhà, giặt sofa, treo tivi, thay ổ khóa.";
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_refusal(evidence: &Value) -> Option<String> {
     let reason = evidence["reason"].as_str()?;
+    if reason == "unsupported_service_scope" { return Some(NO_RATE.to_owned()); }
     let settled = [ELECTRICAL_DOUBT, DANGER_ANSWER, COVERAGE_ANSWER, STATED_DANGER, "assess_immediate_safety", "photo_hazard_requires_inspection",
         "seat_count_required", "screen_size_required", "one_job_per_price_required"].contains(&reason);
     if settled { render_market_estimate(evidence) } else { None }
@@ -1259,8 +1282,8 @@ fn recovery_source(task: &Value) -> bool {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-fn recovery_scope(task: &Value) -> Result<(&'static Scope, u64), &'static str> {
-    let draft = &task["artifact"]["draft"];
+fn recovery_scope(artifact: &Value) -> Result<(&'static Scope, u64), &'static str> {
+    let draft = &artifact["draft"];
     let description = draft["description"].as_str().filter(|text| !text.trim().is_empty()).ok_or("request_description_missing")?;
     let mut scopes = SCOPES.iter().filter(|scope| draft["service_id"] == scope.service && scope.describes(description));
     let scope = scopes.next().ok_or("unsupported_service_scope")?;
@@ -1303,11 +1326,11 @@ pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) ->
     let mut pool: Vec<&Value> = if sources.is_empty() { active } else { sources };
     if several || !named.is_empty() { pool.retain(wanted); }
     pool.sort_by_key(|task| std::cmp::Reverse(task["updated_at"].as_str().unwrap_or_default()));
-    let ready = |task: &&Value| !crate::photo_evidence::hazardous(&task["artifact"]) && stated_danger(&task["artifact"]).is_none() && recovery_scope(task).is_ok();
+    let ready = |task: &&Value| !crate::photo_evidence::hazardous(&task["artifact"]) && stated_danger(&task["artifact"]).is_none() && recovery_scope(&task["artifact"]).is_ok();
     let Some(task) = pool.iter().copied().find(ready).or(pool.first().copied()) else { return skip("no_matching_submitted_request"); };
     if crate::photo_evidence::hazardous(&task["artifact"]) { return skip("photo_hazard_requires_inspection"); }
     if stated_danger(&task["artifact"]).is_some() { return skip(STATED_DANGER); }
-    let (scope, units) = match recovery_scope(task) {
+    let (scope, units) = match recovery_scope(&task["artifact"]) {
         Ok(found) => found,
         Err(reason) => return skip(reason),
     };
@@ -1442,6 +1465,22 @@ pub(crate) fn revise_draft_artifact(artifact: &Value, draft: &Value) -> Value {
 }
 
 pub(crate) fn submission_price_summary(artifact: &Value) -> String {
+    offered_price(artifact).unwrap_or_else(|| "Gửi yêu cầu chưa có báo giá. Khi có giá, bạn chấp nhận trước rồi NestScout mới tìm thợ. Chưa chốt giá hoặc đặt lịch.".into())
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn sending_price_summary(artifact: &Value) -> String {
+    let unsafe_job = crate::photo_evidence::hazardous(artifact) || stated_danger(artifact).is_some();
+    let next = match recovery_scope(artifact) {
+        _ if unsafe_job => "Thợ cần kiểm tra trực tiếp trước khi có giá cho việc này.",
+        Ok(_) => "Gửi xong Kael tra giá ngay, bạn chấp nhận giá trước rồi NestScout mới tìm thợ.",
+        Err("unsupported_service_scope") => "Kael chưa có bảng giá cho loại việc này nên gửi xong vẫn phải chờ, NestScout chưa tìm thợ khi chưa có giá.",
+        Err(_) => "Mô tả chưa ghi rõ một việc và số lượng nên Kael chưa tra giá được. Bạn nhắn thêm trước khi gửi để có giá ngay.",
+    };
+    offered_price(artifact).unwrap_or_else(|| format!("Gửi yêu cầu chưa có báo giá. {next} Chưa chốt giá hoặc đặt lịch."))
+}
+
+fn offered_price(artifact: &Value) -> Option<String> {
     let readiness = &artifact["diagnostic_readiness"];
     let offer = &artifact["price_offer"];
     let current = offer["kind"] == "kael_price_proposal" && offer["binding"] == false
@@ -1451,9 +1490,9 @@ pub(crate) fn submission_price_summary(artifact: &Value) -> String {
     if current && let Some(amount) = offer["amount_minor"].as_u64() {
         let counted = readiness["units"].as_u64().zip(readiness["case_id"].as_str().and_then(scope_for)).map(|(units, scope)| format!(" cho {units} {}", scope.unit.label())).unwrap_or_default();
         let covered = offer["scope"].as_str().map(|scope| format!(", việc: {scope}")).unwrap_or_default();
-        return format!("Đề xuất {} VND{counted}{covered}. Sau khi gửi, bạn chấp nhận giá này trong mục Báo giá rồi NestScout mới tìm thợ. Chưa chốt giá hoặc đặt lịch.", vnd(amount));
+        return Some(format!("Đề xuất {} VND{counted}{covered}. Sau khi gửi, bạn chấp nhận giá này trong mục Báo giá rồi NestScout mới tìm thợ. Chưa chốt giá hoặc đặt lịch.", vnd(amount)));
     }
-    "Gửi yêu cầu chưa có báo giá. Khi có giá, bạn chấp nhận trước rồi NestScout mới tìm thợ. Chưa chốt giá hoặc đặt lịch.".into()
+    None
 }
 
 pub(crate) fn prepare_offer_artifact(task: &Value, evidence: &Value, args: &Value, conversation: &str, run_id: &str) -> Result<Value, &'static str> {
@@ -1612,7 +1651,7 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
             Some(DANGER_ANSWER) => "Kael cần biết chỗ đó có an toàn không trước khi tra giá.",
             Some(COVERAGE_ANSWER) => "Kael cần biết diện tích bạn nêu là cả nhà hay một phần trước khi tra giá.",
             Some(STATED_DANGER) => "Bạn cho biết có dấu hiệu nguy hiểm hoặc chưa chắc là an toàn, nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp trước khi báo giá.",
-            Some("professional_assessment_required") => "Hạng mục này cần xem điều kiện thực tế nên Kael không ước tính được chi phí. Bạn cứ gửi yêu cầu kèm vài ảnh và mô tả ngắn: báo giá sẽ vào mục Báo giá, và chỉ khi bạn chấp nhận giá thì NestScout mới tìm thợ.",
+            Some("professional_assessment_required") => "Hạng mục này cần xem điều kiện thực tế nên Kael chưa báo giá được. Bạn có thể gửi yêu cầu kèm vài ảnh và mô tả ngắn để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required"
                 | "unsupported_capacity_or_equipment") =>
                 "Kael chưa tra giá cho yêu cầu này. Cần làm rõ phạm vi, điều kiện và số lượng để tìm mức giá phù hợp.",
@@ -1623,9 +1662,9 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
                 "Kael chưa tra giá vì số lượng bạn vừa nhắn khác với số trong yêu cầu đang soạn. Bạn nhắn tổng số cần làm, Kael sửa yêu cầu rồi tra giá ngay.",
             Some("current_matching_service_draft_required") =>
                 "Kael chưa tra giá vì yêu cầu đang soạn chưa ghi đúng việc này. Bạn nhắn việc cần làm và số lượng, Kael sửa yêu cầu rồi tra giá ngay.",
-            Some("bounded_research_completed") => "Kael đã dùng hết các hướng tra cứu khác nhau cho phạm vi này. Bạn gửi yêu cầu để nhận báo giá trong mục Báo giá, rồi chấp nhận trước khi NestScout tìm thợ.",
+            Some("bounded_research_completed") => "Kael đã dùng hết các hướng tra cứu khác nhau cho phạm vi này. Bạn có thể gửi yêu cầu để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("retrieve_relevant_case_first") => "Kael cần làm rõ vấn đề để xác định đúng hạng mục trước khi tra giá.",
-            _ => "Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn có thể gửi yêu cầu để nhận báo giá, hoặc nhắn thêm loại thiết bị và tình trạng để Kael tra lại.",
+            _ => "Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn nhắn thêm loại thiết bị và tình trạng để Kael tra lại.",
         }.to_owned());
     }
     let min = estimate["min_vnd"].as_u64()?;
@@ -1802,6 +1841,13 @@ mod tests {
         assert_eq!(route(json!([tap.clone(), drafting]), "Báo giá giúp mình")["reason"], "another_draft_in_progress");
         let shower = submitted("task-8", "water", "Sửa rò rỉ cho 1 vòi sen");
         assert_eq!(route(json!([shower]), "Báo giá giúp mình")["reason"], "unsupported_service_scope");
+        let new_shower = submitted("task-10", "water", "Thay vòi sen tắm 1 cái");
+        assert_eq!(route(json!([new_shower]), "Báo giá giúp mình")["reason"], "unsupported_service_scope");
+        assert_eq!(research_case("Thay 1 vòi sen tắm giá bao nhiêu?", false), None);
+        let new_tap = submitted("task-11", "water", "Thay 1 vòi lavabo đang rò rỉ nước, khách có sẵn vòi mới");
+        assert_eq!(route(json!([new_tap]), "Báo giá giúp mình")["case_id"], "plumbing.tap-replace");
+        let labelled = submitted("task-12", "water", "Sửa vòi bếp rò rỉ, số lượng: 2");
+        assert_eq!(route(json!([labelled]), "Báo giá giúp mình")["units"], 2);
         assert_eq!(route(json!([]), "Báo giá giúp mình")["reason"], "no_eligible_submitted_request");
         let mut priced = tap.clone();
         priced["artifact"]["price_offer"] = json!({"kind":"kael_price_proposal"});
