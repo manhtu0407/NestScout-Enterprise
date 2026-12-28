@@ -76,3 +76,9 @@ test('a quote without a source field is rejected and a fixture quote is accepted
   const requested = String(jest.mocked(global.fetch).mock.calls[1]?.[0]);
   expect(requested).toContain('basis');
 });
+
+test('a price issued by staff is trusted only after the server confirms it is still open', async () => {
+  const quote = { id: 'quote-a', request_id: 'request-a', version: 1, scope: 'Fixture', amount_minor: 100, currency: 'VND', expires_at: '2027-01-01', accepted_at: null, rejected_at: null, basis: 'staff_quote' };
+  jest.mocked(global.fetch).mockResolvedValueOnce({ ok: true, json: async () => [quote] } as Response).mockResolvedValueOnce({ ok: true, json: async () => false } as Response);
+  await expect(readQuotes('customer-a', new AbortController().signal)).resolves.toMatchObject([{ productionPriceVerified: false }]);
+});

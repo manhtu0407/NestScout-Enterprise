@@ -1,5 +1,5 @@
 import type { CustomerActivity, CustomerBookingHold, CustomerBookingStatus, CustomerSettlementStatus, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
-import { canApproveScope, shortTitle } from '@/features/shared';
+import { canApproveScope, isStaffBasis, shortTitle } from '@/features/shared';
 import type { Language } from '@/lib/preferences';
 
 import { toBookingView, toSettlementView } from './booking-views';
@@ -29,7 +29,7 @@ export type RequestProgress = {
 };
 
 const jobStatus: Record<string, { status: string; nextAction: string }> = {
-  assigned: { status: 'Đã có thợ nhận việc', nextAction: 'Thợ sẽ liên hệ và di chuyển tới chỗ bạn.' },
+  assigned: { status: 'Đã có thợ nhận việc', nextAction: 'Thợ sẽ di chuyển tới chỗ bạn theo giờ hẹn.' },
   en_route: { status: 'Thợ đang trên đường tới', nextAction: 'Chờ thợ đến nơi.' },
   arrived: { status: 'Thợ đã đến nơi', nextAction: 'Thợ sắp bắt đầu công việc.' },
   working: { status: 'Đang thực hiện', nextAction: 'Thợ đang làm việc.' },
@@ -146,9 +146,10 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
     return { step: 3, stage: 'waiting', quoteCount: 0, dispatch, ...dispatchProgress(summary) };
   }
   const latest = latestQuote(quotes);
-  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Hãy nhờ Kael đề xuất giá. Bạn chấp nhận giá rồi hệ thống mới tìm thợ.' };
-  if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: 'Muốn có giá khác, hãy nhờ Kael báo giá lại. Không cần nữa thì hủy yêu cầu.' };
-  if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: 'Hãy nhờ Kael báo giá lại rồi xem và quyết định.' };
+  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Hãy nhờ Kael đề xuất giá; việc Kael chưa có giá thì nhân viên NestScout báo giá. Bạn chấp nhận giá rồi hệ thống mới tìm thợ.' };
+  const fromStaff = isStaffBasis(latest.basis);
+  if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: fromStaff ? 'Yêu cầu đã chuyển lại cho nhân viên NestScout xem lại giá. Không cần nữa thì hủy yêu cầu.' : 'Muốn có giá khác, hãy nhờ Kael báo giá lại. Không cần nữa thì hủy yêu cầu.' };
+  if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: fromStaff ? 'Yêu cầu đã chuyển lại cho nhân viên NestScout báo giá mới. Không cần nữa thì hủy yêu cầu.' : 'Hãy nhờ Kael báo giá lại rồi xem và quyết định.' };
   if (latest.basis === 'kael_evidence' && latest.productionPriceVerified !== true) {
     return { step: 0, stage: 'waiting', quoteCount: 1, dispatch, unverifiedProposal: true,
       status: 'Đề xuất giá đang tạm khoá', nextAction: 'Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư để chấp nhận giá này.' };

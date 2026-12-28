@@ -1178,6 +1178,9 @@ isOneToOne: false
 "admin_finance_withdrawals":
 { Args: { "p_request"?: string }; Returns: Json
                            },
+"admin_issue_quote":
+{ Args: { "p_amount_minor": number,"p_key": string,"p_request": string,"p_scope": string,"p_valid_hours": number }; Returns: string
+                           },
 "admin_journey_events":
 { Args: { "p_offset": number,"p_request": string }; Returns: Json
                            },
@@ -1191,6 +1194,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "admin_quality_review":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_quote_queue":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "admin_support":

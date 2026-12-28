@@ -148,5 +148,90 @@ select is((select outcome from public.service_dispatch_rounds where request_id='
 select is((select count(*) from public.notifications where request_id='10000000-0000-4000-8000-000000006399' and kind='dispatch_exhausted' and recipient_id='10000000-0000-4000-8000-000000006301'),1::bigint,
   'The Customer is told that nobody is available yet');
 
+insert into auth.users (id, aud, role, email, email_confirmed_at, is_anonymous, raw_app_meta_data) values
+  ('10000000-0000-4000-8000-000000006401', 'authenticated', 'authenticated', 'quote-staff@example.invalid', now(), false, '{}');
+insert into nestscout_private.admin_read_grants (user_id) values ('10000000-0000-4000-8000-000000006401');
+insert into nestscout_private.admin_access_identity (user_id, email) values ('10000000-0000-4000-8000-000000006401', 'quote-staff@example.invalid');
+insert into auth.sessions (id, user_id, created_at, not_after) values
+  ('10000000-0000-4000-8000-000000006402', '10000000-0000-4000-8000-000000006401', now(), now() + interval '1 hour');
+create function pg_temp.act_as(p_user uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', (jsonb_build_object('sub', p_user, 'role', 'authenticated', 'is_anonymous', false)
+    || case when p_user = '10000000-0000-4000-8000-000000006401' then
+      jsonb_build_object('session_id', '10000000-0000-4000-8000-000000006402', 'amr', jsonb_build_array(jsonb_build_object('method', 'password')))
+      else '{}'::jsonb end)::text, true);
+  set local role authenticated;
+end;
+$$;
+grant execute on function pg_temp.act_as(uuid) to public;
+insert into public.consent_events(user_id,purpose,granted,policy_version) values ('10000000-0000-4000-8000-000000006301','ai_sharing',false,'2026-11-09');
+insert into public.service_requests (id, owner_id, submission_key, service_id, description, location, area_code)
+  values ('10000000-0000-4000-8000-000000006411', '10000000-0000-4000-8000-000000006301', gen_random_uuid(), 'other', 'Clean one washing machine', 'Quận 1', 'hcm-quan-1');
+update public.worker_public_profiles set service_ids = array['other'] where worker_id = '10000000-0000-4000-8000-000000006305';
+
+select pg_temp.act_as('10000000-0000-4000-8000-000000006301');
+select throws_ok($$select public.admin_quote_queue()$$, '42501', 'admin access required', 'A Customer cannot read the pricing queue');
+select throws_ok($$select public.admin_issue_quote('10000000-0000-4000-8000-000000006411', gen_random_uuid(), 350000, 'Clean one washing machine', 48)$$,
+  '42501', 'admin access required', 'A Customer cannot price a request');
+select pg_temp.act_as('10000000-0000-4000-8000-000000006401');
+select throws_ok($$select public.admin_issue_quote('10000000-0000-4000-8000-000000006411', gen_random_uuid(), 350000, 'Clean one washing machine', 48)$$,
+  '42501', 'admin access required', 'Reading the Admin does not allow pricing');
+reset role;
+insert into nestscout_private.admin_qualification_grants (user_id) values ('10000000-0000-4000-8000-000000006401');
+select pg_temp.act_as('10000000-0000-4000-8000-000000006401');
+select results_eq($$select (item->>'request_id')::uuid, item->>'area', item->>'last_outcome' from jsonb_array_elements(public.admin_quote_queue()->'items') item
+    where item->>'request_id' in ('10000000-0000-4000-8000-000000006411', '10000000-0000-4000-8000-000000006398')$$,
+  $$values ('10000000-0000-4000-8000-000000006411'::uuid, 'Quận 1', null::text)$$, 'The queue holds the request nobody priced and leaves out the one already agreed');
+select throws_ok($$select public.admin_issue_quote('10000000-0000-4000-8000-000000006411', gen_random_uuid(), 350500, 'Clean one washing machine', 48)$$,
+  '22023', 'invalid quote', 'A price is a whole number of thousands');
+select throws_ok($$select public.admin_issue_quote('10000000-0000-4000-8000-000000006411', gen_random_uuid(), 350000, 'Clean', 48)$$,
+  '22023', 'invalid quote', 'A price needs a written scope');
+select set_config('test.staff_quote', public.admin_issue_quote('10000000-0000-4000-8000-000000006411', '10000000-0000-4000-8000-000000006412', 350000, 'Clean one washing machine, labor only', 48)::text, true);
+select is(public.admin_issue_quote('10000000-0000-4000-8000-000000006411', '10000000-0000-4000-8000-000000006412', 350000, 'Clean one washing machine, labor only', 48)::text,
+  current_setting('test.staff_quote'), 'Sending the same price twice issues one quote');
+select throws_ok($$select public.admin_issue_quote('10000000-0000-4000-8000-000000006411', '10000000-0000-4000-8000-000000006412', 300000, 'Clean one washing machine, labor only', 48)$$,
+  '22023', 'issue key conflict', 'A replay cannot carry another price');
+select throws_ok($$select public.admin_issue_quote('10000000-0000-4000-8000-000000006411', gen_random_uuid(), 300000, 'Clean one washing machine, labor only', 48)$$,
+  '22023', 'quote already open', 'A price waiting for the Customer is not replaced');
+select is((select count(*) from jsonb_array_elements(public.admin_quote_queue()->'items') item where item->>'request_id' = '10000000-0000-4000-8000-000000006411'), 0::bigint,
+  'A priced request leaves the queue');
+reset role;
+select throws_ok(format($$update public.service_quotes set amount_minor = 90000 where id = %L$$, current_setting('test.staff_quote')),
+  '23514', 'issued quote terms cannot change', 'The staff price shown to the Customer cannot change');
+select throws_ok(format($$insert into public.service_invitations(request_id, quote_id, worker_id, expires_at)
+  values ('10000000-0000-4000-8000-000000006411', %L, '10000000-0000-4000-8000-000000006305', clock_timestamp() + interval '1 hour')$$, current_setting('test.staff_quote')),
+  '42501', 'invitation does not match an accepted quote', 'No Worker is invited before the Customer accepts the staff price');
+select is((select count(*) from public.notifications where request_id = '10000000-0000-4000-8000-000000006411' and kind = 'quote_received'
+  and recipient_id = '10000000-0000-4000-8000-000000006301'), 1::bigint, 'The Customer is told once about the staff price');
+select pg_temp.act_as('10000000-0000-4000-8000-000000006301');
+select is(public.kael_evidence_quote_ready(current_setting('test.staff_quote')::uuid, 1), true, 'A staff price needs no AI consent');
+select is(public.accept_service_quote(current_setting('test.staff_quote')::uuid, 1)::text, current_setting('test.staff_quote'), 'The Customer accepts the staff price');
+reset role;
+select set_config('test.staff_invite', (select id::text from public.service_invitations where request_id = '10000000-0000-4000-8000-000000006411' and state = 'open'), true);
+select is((select worker_id from public.service_invitations where id = current_setting('test.staff_invite')::uuid), '10000000-0000-4000-8000-000000006305'::uuid,
+  'Accepting the staff price starts the search among Workers of that service and area');
+select pg_temp.act_as('10000000-0000-4000-8000-000000006305');
+select results_eq($$select scope, amount_minor, basis from public.worker_offers()$$,
+  $$values ('Clean one washing machine, labor only'::text, 350000::bigint, 'staff_quote'::text)$$, 'The Worker sees the accepted staff terms');
+select ok(public.accept_or_hold_service_invitation(current_setting('test.staff_invite')::uuid, current_setting('test.staff_quote')::uuid, 1, current_setting('test.staff_quote')::uuid)->>'id' is not null,
+  'The Worker confirms the job');
+reset role;
+select is((select stage from public.service_jobs where request_id = '10000000-0000-4000-8000-000000006411' and worker_id = '10000000-0000-4000-8000-000000006305'), 'assigned',
+  'Price, Customer, then Worker: the job exists only after all three');
+
+insert into public.service_requests (id, owner_id, submission_key, service_id, description, location, area_code)
+  values ('10000000-0000-4000-8000-000000006413', '10000000-0000-4000-8000-000000006301', gen_random_uuid(), 'other', 'Clean one dryer', 'Quận 1', 'hcm-quan-1');
+select pg_temp.act_as('10000000-0000-4000-8000-000000006401');
+select set_config('test.refused_quote', public.admin_issue_quote('10000000-0000-4000-8000-000000006413', gen_random_uuid(), 400000, 'Clean one dryer, labor only', 24)::text, true);
+select pg_temp.act_as('10000000-0000-4000-8000-000000006301');
+select lives_ok($$select public.reject_service_quote(current_setting('test.refused_quote')::uuid, 1)$$, 'The Customer turns the staff price down');
+select pg_temp.act_as('10000000-0000-4000-8000-000000006401');
+select results_eq($$select item->>'last_outcome', (item->>'last_amount_minor')::bigint from jsonb_array_elements(public.admin_quote_queue()->'items') item
+    where item->>'request_id' = '10000000-0000-4000-8000-000000006413'$$,
+  $$values ('rejected'::text, 400000::bigint)$$, 'A refused staff price returns to the queue with what was offered');
+select lives_ok($$select public.admin_issue_quote('10000000-0000-4000-8000-000000006413', gen_random_uuid(), 350000, 'Clean one dryer, labor only', 24)$$, 'Staff can offer another price');
+reset role;
+select is((select max(version) from public.service_quotes where request_id = '10000000-0000-4000-8000-000000006413'), 2, 'The new price is a new version');
+
 select * from finish();
 rollback;

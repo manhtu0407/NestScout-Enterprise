@@ -38,7 +38,7 @@ export { RuleArt, RuleLine, type RuleArtId } from './ui/rule-art';
 export { AmountHero, bareDigits, CheckMark, groupDigits, MoneyRow, PanelRule, RuleButton, RuleMeter, RuleNote, RulePanel, SmallPill } from './ui/rule-parts';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
-export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis, isItemizedBasis } from './fixture-basis';
+export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis, isItemizedBasis, isOpenPriceBasis, isStaffBasis } from './fixture-basis';
 export { shortTitle } from './whole-title';
 export { useDraftRecovery } from './use-draft-recovery';
 export { WorkflowError, workflowErrorFrom, failureMessage, isDefinitiveFailure, type WorkflowFailure } from './workflow-error';

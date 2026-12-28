@@ -70,6 +70,13 @@ test('a Kael price waits for the Customer as soon as it is issued and stays lock
   expect(deriveRequestProgress([issued], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới', nextAction: expect.stringContaining('Bạn chấp nhận giá rồi hệ thống mới tìm thợ') });
 });
 
+test('a lapsed or refused staff price goes back to staff, not to Kael', () => {
+  const staff = quote({ basis: 'staff_quote', productionPriceVerified: true });
+  expect(deriveRequestProgress([staff], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới' });
+  expect(deriveRequestProgress([{ ...staff, rejected_at: hoursAgo(1) }], undefined, now).nextAction).toMatch(/^Yêu cầu đã chuyển lại cho nhân viên NestScout/);
+  expect(deriveRequestProgress([{ ...staff, expires_at: hoursAgo(1) }], undefined, now).nextAction).toMatch(/^Yêu cầu đã chuyển lại cho nhân viên NestScout/);
+});
+
 test('an open quote needs the customer and counts once', () => {
   expect(deriveRequestProgress([quote()], undefined, now)).toMatchObject({ step: 1, stage: 'waiting', quoteCount: 1, status: 'Có báo giá mới' });
 });

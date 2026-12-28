@@ -1,6 +1,7 @@
 import { workflowErrorFrom } from './workflow-error';
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import type { DispatchServiceId } from './dispatch-service-id';
+import { isOpenPriceBasis } from './fixture-basis';
 
 export type ServiceRequest = { id: string; description: string; location: string; created_at: string; preferred_visit_at?: string | null; service_id?: string | null; photo_note?: string | null };
 export type ServiceQuote = {
@@ -85,7 +86,7 @@ export async function readQuotes(userId: string, signal: AbortSignal): Promise<S
       && (item.rejected_at === null || typeof item.rejected_at === 'string');
   })) throw new Error('Invalid quote response');
   return Promise.all((result as ServiceQuote[]).map(async quote => {
-    if (quote.basis !== 'kael_evidence') return quote;
+    if (!isOpenPriceBasis(quote.basis)) return quote;
     const proof = await authenticatedRequest(userId, 'rpc/kael_evidence_quote_ready', {
       method: 'POST', signal, body: JSON.stringify({ p_quote_id: quote.id, p_version: quote.version }),
     });

@@ -20,6 +20,15 @@ test('an offer shows its terms and the time left without the address or the cust
   expect(bare).toMatchObject({ title: 'Sửa vòi', photoCount: 0, description: 'Sửa vòi' });
 });
 
+test.each([
+  ['kael_evidence', true],
+  ['staff_quote', true],
+  ['local_fixture', false],
+] as const)('an offer priced by %s reaches the worker with a verified price: %s', (basis, verified) => {
+  const [view] = toWorkerJobs({ ...empty, offers: [{ ...offer, basis }] }, [], now);
+  expect(view).toMatchObject({ priceBasis: basis, productionPriceVerified: verified });
+});
+
 test('scene photos and the stored category follow the card in both an offer and an assigned job, and stay out without them', () => {
   const photos = [{ uri: 'https://storage.test/scene.jpg', headers: { apikey: 'key', Authorization: 'Bearer token' } }];
   const scene = { service_id: 'sofa', photos, photo_note: 'Sofa vải 3 chỗ, có vết ố ở đệm giữa.' };

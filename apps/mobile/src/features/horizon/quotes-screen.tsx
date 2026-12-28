@@ -2,7 +2,7 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Badge, Icon, hasCommercialQuoteTerms, isDefinitiveFailure, isFixtureBasis, PressScale } from '@/features/shared';
+import { Badge, Icon, hasCommercialQuoteTerms, isDefinitiveFailure, isFixtureBasis, isOpenPriceBasis, isStaffBasis, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -117,10 +117,11 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
   const fromKael = quote.basis === 'kael_evidence';
-  const lapsed = fromKael && (status === 'rejected' || (status === 'pending' && quote.expired));
-  const verified = !lapsed && (hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified) || (fromKael && status === 'accepted'));
+  const fromStaff = isStaffBasis(quote.basis);
+  const lapsed = isOpenPriceBasis(quote.basis) && (status === 'rejected' || (status === 'pending' && quote.expired));
+  const verified = !lapsed && (hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified) || (isOpenPriceBasis(quote.basis) && status === 'accepted'));
   const amount = formatMoney(quote.amountMinor, quote.currency);
-  const version = localize(`Phiên bản ${quote.version}`, `Version ${quote.version}`);
+  const version = localize(`Phiên bản ${quote.version}`, `Version ${quote.version}`) + (fromStaff ? ` · ${localize('NestScout báo giá', 'Quoted by NestScout')}` : '');
   return (
     <View style={styles.card}>
       <View style={styles.heading}>
@@ -145,7 +146,8 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
       {failure ? <Text accessibilityLiveRegion="polite" style={[styles.changeNote, styles.failure]}>{failure}</Text> : null}
       {!canDecide && status === 'pending' ? <Text style={styles.changeNote}>{localize("Chưa cập nhật được. Mở lại mục này nhé.", "Not updated. Reopen this section.")}</Text> : null}
       {status === 'accepted' ? <Text style={styles.changeNote}>{localize("Chấp nhận báo giá chưa thu tiền. Xem trạng thái yêu cầu để biết bước tiếp theo.", "Accepting a quote does not charge you. Check the request to see the next matching step.")}</Text> : null}
-      {(lapsed || (status === 'pending' && quote.expired)) && onAskKael ? (
+      {lapsed && fromStaff ? <Text style={styles.changeNote}>{localize("Nhân viên NestScout sẽ xem lại yêu cầu này. Khi có giá mới, bạn nhận được thông báo.", "NestScout staff will review this request. You’ll be notified when there is a new price.")}</Text> : null}
+      {!fromStaff && (lapsed || (status === 'pending' && quote.expired)) && onAskKael ? (
         <PressScale accessibilityRole="button" accessibilityLabel={status === 'rejected' ? localize("Hỏi Kael về giá khác cho báo giá đã từ chối", "Ask Kael for another price instead of the declined one") : localize("Hỏi Kael về báo giá đã hết hạn", "Ask Kael about the expired quote")} onPress={() => onAskKael(quote)} style={supportStyles.secondary}>
           <Text style={supportStyles.secondaryLabel}>{localize("Hỏi Kael về báo giá mới", "Ask Kael about a new quote")}</Text>
         </PressScale>

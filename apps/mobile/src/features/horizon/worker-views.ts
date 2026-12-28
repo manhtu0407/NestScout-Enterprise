@@ -1,5 +1,6 @@
 import { formatVisit } from './preferred-visit-picker';
 import type { CustomerNotification, Correction, Job, JobReport, NotificationKind, Offer, Pause, ScopeChange, WorkerJobCard, WorkerProfileRecord } from '@/features/shared';
+import { isOpenPriceBasis } from '@/features/shared';
 import type { NotificationItem } from './content';
 
 import { relativeTimeLabel, requestServiceCategory, toNotificationItems, workStarted } from './request-views';
@@ -46,7 +47,7 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
     address: '',
     amountMinor: offer.amount_minor,
     priceBasis: offer.basis,
-    productionPriceVerified: offer.basis === 'kael_evidence',
+    productionPriceVerified: isOpenPriceBasis(offer.basis),
     expiresLabel: expiryLabel(offer.expires_at, now),
     ...(offer.basis === 'booking_hold' ? { stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' } : {}),
     ...visitLabel(card),

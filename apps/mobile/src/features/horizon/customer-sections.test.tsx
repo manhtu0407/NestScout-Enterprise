@@ -550,6 +550,19 @@ test('a Kael price is accepted before the search for a Worker, and withdrawn con
   await waitFor(() => expect(onDecide).toHaveBeenCalledWith(quote, 'accepted'));
 });
 
+test('a staff price names its source, is accepted by the Customer and never sends a refused one to Kael', async () => {
+  const onDecide = jest.fn().mockResolvedValue(undefined);
+  const quote = { ...sampleQuotes[1]!, id: 'q-staff', requestId: 'r-staff', version: 1, status: 'pending' as const, basis: 'staff_quote', productionPriceVerified: true };
+  const view = await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} onAskKael={jest.fn()} />);
+  expect(screen.getByText(/NestScout báo giá/)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
+  await fireEvent(screen.getByLabelText(/Xác nhận chấp nhận báo giá/), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  await waitFor(() => expect(onDecide).toHaveBeenCalledWith(quote, 'accepted'));
+  await view.rerender(<QuotesScreen items={[{ ...quote, status: 'rejected' }]} onBack={jest.fn()} onDecide={onDecide} onAskKael={jest.fn()} />);
+  expect(screen.getByText(/Nhân viên NestScout sẽ xem lại yêu cầu này/)).toBeTruthy();
+  expect(screen.queryByText('Hỏi Kael về báo giá mới')).toBeNull();
+});
+
 test('cancelling needs a deliberate slide and then goes through the owner command', async () => {
   const cancelServiceRequest = jest.fn().mockResolvedValue(undefined);
   jest.mocked(useCustomerData).mockReturnValue(dispatchController({ cancelServiceRequest }));
