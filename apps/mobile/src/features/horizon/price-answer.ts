@@ -15,6 +15,7 @@ const suggestion = /^\*\*Mức Kael đề xuất:\*\* ([\d.]+) VND cho (.+?)\. (
 const published = /^\*\*(Giá công bố từ một nguồn):\*\* (\S+) \((\d{4})-(\d{2})-(\d{2})\) niêm yết (\d+)(?:–(\d+))? VND\/(.+?) cho hạng mục (.+?)\. (.+)$/;
 const reference = 'Đây là mức tham khảo.';
 const excluded = 'Không gồm ';
+const spreadWarnings = ['Giá các nơi công bố chênh nhau rõ', 'Các nguồn đưa ra '];
 
 const sentencesOf = (text: string) => text.split('. ').map((sentence, index, all) => index < all.length - 1 ? `${sentence}.` : sentence);
 const amountOf = (text: string) => Number(text.replaceAll('.', ''));
@@ -49,7 +50,7 @@ function estimateAt(paragraphs: readonly string[], index: number): PriceAnswer |
   const [first, ...rest] = sentencesOf(match[4]!);
   const scope = first!.replace(/\.$/, '');
   const { facts, cautions } = factsOf(scope, rest);
-  const split = sentencesOf(terms).filter(sentence => sentence.startsWith('Các nguồn đưa ra '));
+  const split = sentencesOf(terms).filter(sentence => spreadWarnings.some(warning => sentence.startsWith(warning)));
   return {
     heading: match[1]!, price: match[2]!.replaceAll(' VND và ', ' và '), per: `VND cho ${match[3]}`, facts, cautions: [...split, ...cautions],
     note: sentencesOf(terms).filter(sentence => !split.includes(sentence)).join(' '), offer: offerOf(paragraphs[index + 2], match[2]!, match[3]!, scope),

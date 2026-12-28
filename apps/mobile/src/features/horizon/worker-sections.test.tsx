@@ -270,6 +270,26 @@ test('worker notifications open from the worker data and jump to the matching ta
   expect(onNavigate).toHaveBeenCalledWith('worker-offers');
 });
 
+test('after an action the worker stays on the tab they chose and still sees what happened', async () => {
+  const working = { job_id: 'job-1', request_id: 'request-1', scope: 'Vệ sinh máy lạnh', amount_minor: 300000, currency: 'VND' as const, stage: 'working' as const, version: 4, order_reference: 'NS-AAAA-BBBB-CCCC' };
+  const section = () => <WorkerSection id="worker-assigned" onBack={() => undefined} />;
+  const perform = jest.fn().mockResolvedValue('Đã tạm dừng việc. Muốn làm tiếp cần khách đồng ý.');
+  const show = (data: WorkerData) => jest.mocked(useWorkerData).mockReturnValue(controller({ data, perform }));
+  show({ ...empty, snapshot: { ...empty.snapshot, jobs: [working] } });
+  const view = await render(section());
+  await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Tạm dừng/ }));
+  await fireEvent.press(screen.getByLabelText('Tạm dừng thông thường Vệ sinh máy lạnh'));
+  expect(perform).toHaveBeenCalledWith('job-1', { type: 'pause', category: 'ordinary_interruption' });
+  show({ ...empty, pending: ['snapshot', 'cards'] });
+  await view.rerender(section());
+  expect(screen.queryByText('Vệ sinh máy lạnh')).toBeNull();
+  show({ ...empty, snapshot: { ...empty.snapshot, jobs: [{ ...working, stage: 'paused', version: 5 }], pauses: [{ job_id: 'job-1', category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, safety_cleared: false }] } });
+  await view.rerender(section());
+  expect(screen.getByText('Vệ sinh máy lạnh')).toBeTruthy();
+  expect(screen.getByText('Đã tạm dừng việc. Muốn làm tiếp cần khách đồng ý.')).toBeTruthy();
+});
+
 test('missing jobs and earnings sources show retry without fabricated totals while payout remains available', async () => {
   const refresh = jest.fn();
   const data: WorkerData = { ...empty, unavailable: ['snapshot', 'earnings'] };

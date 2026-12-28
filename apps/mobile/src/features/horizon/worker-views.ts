@@ -82,7 +82,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
     photoCount: card?.photo_count ?? 0,
     address: card?.location ?? '',
     amountMinor: job.amount_minor,
-    ...(workStarted(job.stage) ? { started: true } : {}),
+    ...(workStarted(job.stage) || (job.stage === 'paused' && pause?.prior_stage === 'working') ? { started: true } : {}),
     ...visitLabel(card),
     ...sceneOf(card),
     ...(approved?.materials?.length ? { materials: { changeId: approved.id, lines: approved.materials } } : {}),

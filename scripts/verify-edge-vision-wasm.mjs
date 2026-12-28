@@ -370,6 +370,11 @@ const referenced = await askReference([() => Response.json([jobRow(ownCode, acti
 assert.deepEqual([referenced.read, referenced.text, referenced.said], [2, `Mã đơn ${ownCode}, …, ….`, [`Mã đơn ${ownCode}, …, ….`]]);
 const recheck = await askReference([() => Response.json([jobRow(ownCode, activeJob)]), () => new Response('unavailable', { status: 503 })], [readJobs, { chunks: ['Mã đơn ', ownCode, ', ', inventedCode, '.'] }]);
 assert.deepEqual([recheck.read, recheck.last.type, recheck.text], [2, 'run_completed', 'Mã đơn …, ….']);
+const fromMemory = `Đơn ${ownCode} vẫn đang tạm dừng.`;
+const readAgain = await askReference([() => Response.json([jobRow(ownCode, activeJob)]), () => Response.json([jobRow(ownCode, activeJob)])], [fromMemory, readJobs, `Đơn ${ownCode} đã nhận.`], { judge: verified });
+assert.deepEqual([readAgain.read, readAgain.text, readAgain.logs.filter(event => event.event === 'kael_order_unread').length], [2, `Đơn ${ownCode} đã nhận.`, 1], 'an answer about an order is written from a read in the same turn');
+const neverRead = await askReference([], [fromMemory, fromMemory]);
+assert.deepEqual([neverRead.read, neverRead.text, neverRead.logs.filter(event => event.event === 'kael_order_unread').length], [0, 'Đơn … vẫn đang tạm dừng.', 1], 'the correction runs once and never loops');
 const legacy = await askReference([], [{ chunks: ['Mã đơn là NS-5555-', '6666-7777 hoặc ', ownCode, '.'] }], { sovereign: false });
 assert.deepEqual([legacy.last.type, legacy.text, legacy.said], ['run_completed', 'Mã đơn là … hoặc ….', ['Mã đơn là … hoặc ….']]);
 const stepJob = async (reached, breaks = () => false) => {
@@ -709,6 +714,15 @@ const asksItself = await conversationOf(looseOutlet, readOutlet, outletKnowledge
 assert.deepEqual([asksItself.opened.question.prompt, asksItself.opened.question.options.length, asksItself.task().artifact.draft.description], ['Ổ cắm bếp lỏng đó có nóng, khét hay tóe lửa không bạn?', 3, 'Thay 1 ổ cắm bếp bị lỏng chân']);
 assert.match(asksItself.opened.system, /One job fact is still open: danger/);
 assert.deepEqual([asksItself.answered.question, asksItself.queries.length > 0], [undefined, true]);
+const readTap = understoodAs({ latest: priceAsk, reading: { service: 'water', job: 'sửa vòi bếp', quantity: 1, unit: 'cái', quantity_quote: '1 vòi' } });
+const vaguePrice = 'Giá còn tùy tình trạng vòi, bạn cứ nhắn mình khi cần nhé.';
+const skipped = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], [vaguePrice, ...priceFlow()], priceAsk, null, null, dripKnowledge, readTap);
+const skippedRun = await skipped.run();
+assert.match(skippedRun.turn.text, /Ước tính tiền công/, 'a price question is looked up even when the first answer skipped it');
+assert.deepEqual([skippedRun.turn.text.includes(vaguePrice), skippedRun.logs.filter(event => event.event === 'kael_price_unanswered').length], [false, 1]);
+const stubborn = await researchTurn([], [vaguePrice, vaguePrice], priceAsk, null, null, dripKnowledge, readTap);
+const stubbornRun = await stubborn.run();
+assert.deepEqual([stubbornRun.logs.filter(event => event.event === 'kael_price_unanswered').length, stubborn.queries.length, stubbornRun.turn.text], [1, 0, vaguePrice], 'the correction runs once and never loops');
 const crackling = 'Cái chỗ cắm sạc nhà em nó cứ lép bép hoài á';
 const caught = await researchTurn([], [], crackling, null, null, outletKnowledge, understoodAs({ latest: crackling, reading: { service: 'electric', danger: 'active', danger_quote: 'lép bép', price: 'never' } }));
 const caughtRun = await caught.run();

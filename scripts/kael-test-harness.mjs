@@ -322,6 +322,7 @@ export function backend(db, options = {}) {
     }
     if (url.pathname === '/rest/v1/service_jobs') return json(200, fixtures.jobs.filter(row => fixtures.requests.some(r => r.id === row.request_id && r.owner_id === user.id)));
     if (url.pathname === '/rest/v1/job_change_requests') return json(200, fixtures.jobChanges ?? []);
+    if (url.pathname === '/rest/v1/service_job_pauses') return json(200, fixtures.pauses ?? []);
     if (url.pathname === '/rest/v1/service_job_releases') return json(200, fixtures.releases ?? []);
     if (url.pathname === '/rest/v1/rpc/job_worker_cards') return fixtures.workerNames ? json(200, fixtures.workerNames) : json(404, {});
     if (url.pathname === '/rest/v1/rpc/service_job_terms') return fixtures.jobTerms ? json(200, fixtures.jobTerms) : json(404, {});

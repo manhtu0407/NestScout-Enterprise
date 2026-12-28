@@ -1,5 +1,6 @@
 import { randomUUID } from 'expo-crypto';
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 
 import { BodyText, ErrorText } from './ui/text';
 import { OrderReference } from './ui/order-reference';
@@ -96,6 +97,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
   const [ready, setReady] = useState(false);
   const { attempt, unreadable, setUnreadable, retry } = useDraftRecovery();
   const [message, setMessage] = useState<string | null>(null);
+  const [recorded, setRecorded] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const active = useRef(true);
   const running = useRef(false);
@@ -154,9 +156,10 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
     controller.current = request;
     setBusy(true);
     setMessage(null);
+    setRecorded(null);
     try {
       await operation(request.signal);
-      if (active.current) setMessage(success);
+      if (active.current) setRecorded(success);
     } catch (error) {
       if (active.current) setMessage(onFailure ? onFailure(error) : failureMessage(error, 'The result was not confirmed. Refresh before trying again.'));
     } finally {
@@ -241,7 +244,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
                     ? 'Support cleared the safety stop. Work resumes only if the Worker asks and you agree.'
                     : 'Work is paused for an ordinary interruption. The Worker has not asked to resume.'}</BodyText>
                 {pause.resume_requested ? (
-                  <RuleButton label={vi ? 'Đồng ý làm tiếp' : 'Agree to resume work'} busy={busy} onPress={() => void run((signal) => consentResume(userId, job, signal), vi ? 'Đã ghi nhận đồng ý làm tiếp. Đang tải trạng thái mới.' : 'Resume agreed. Refreshing the current state.')} />
+                  <RuleButton label={vi ? 'Đồng ý làm tiếp' : 'Agree to resume work'} busy={busy} onPress={() => void run((signal) => consentResume(userId, job, signal), vi ? 'Đã ghi nhận đồng ý làm tiếp. Thợ có thể làm tiếp ngay.' : 'Resume agreed. Refreshing the current state.')} />
                 ) : null}
               </>
             )
@@ -279,7 +282,7 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
         <RuleButton secondary label="Thử đọc lại bản nháp" onPress={() => { setMessage(null); retry(); }} />
         <RuleButton secondary label="Xóa bản nháp" onPress={discardSaved} />
       </> : <DraftRecovery onRetry={() => { setMessage(null); retry(); }} onDiscard={discardSaved} /> : null}
-      {message ? <ErrorText>{message}</ErrorText> : null}
+      {message ? <ErrorText>{message}</ErrorText> : recorded ? <View accessibilityLiveRegion="polite"><BodyText>{recorded}</BodyText></View> : null}
     </>
   );
 }

@@ -57,7 +57,7 @@ fn stage_label(stage: &Value) -> String {
     }
 }
 
-const WANTED: &str = "\nThời gian mong muốn: ";
+pub const WANTED: &str = "\nThời gian mong muốn: ";
 pub const CLASH: &str = "Trùng lịch";
 const VISIT_GAP_MS: i64 = 2 * 3_600_000;
 const KEPT_CUSTOMER: &str = "Nếu thợ không tới được vào giờ đó, thợ trả lại việc và NestScout tự tìm thợ khác với đúng giá này, bạn không phải đặt lại. Quá giờ mà thợ chưa tới, bạn mở Yêu cầu của tôi rồi bấm \"Mời thợ khác\". Muốn chọn giờ khác thì bạn nhắn mình.";

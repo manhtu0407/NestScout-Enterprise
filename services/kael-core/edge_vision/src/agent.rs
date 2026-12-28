@@ -4,7 +4,7 @@ use crate::community_screen::{rules_only_verdict, verdict_request};
 use crate::domain_contract::{Scope, active_outlet_hazard, hazard_reply, outlet_hazard_reply, unanswered};
 use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{acknowledgement_only, answers_open_draft, completed_args, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_single_source, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
+use crate::market_evidence::{acknowledgement_only, answers_open_draft, completed_args, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, question_below, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_single_source, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
 use crate::memory;
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
@@ -191,6 +191,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "recovery_resumable" => Some(json!(recovery_resumable(&input["task"]))),
         "unsupported_claim" => Some(json!(unsupported_claim(input["text"].as_str()?, &input["facts"]))),
         "absent_control" => absent_control(input["text"].as_str()?, &input["facts"]).map(|kind| json!(kind)),
+        "question_below" => Some(json!(question_below(input["text"].as_str()?))),
         "without_absent_control" => Some(json!(without_absent_control(input["text"].as_str()?, &input["facts"]))),
         "recovery_outcome" => {
             let transport = input["http_status"].as_u64().map(crate::market_evidence::recovery_http_status);

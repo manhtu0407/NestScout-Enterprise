@@ -16,7 +16,7 @@ function written(opening: string, named: Readonly<Record<string, string>>, order
 const scope = 'Vệ sinh máy lạnh treo tường (1.5 HP)';
 const offered = { units: '1', unit: 'máy', next: 'Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.' };
 const estimate = (price: string, excluded: string, gap = '') => written('**Ước tính tiền công tại TP.HCM:**', {
-  ...offered, price, scope, excluded, gap, uncertainty: 'Giá công công khai tại thời điểm tra cứu. Điều kiện thực tế cần được kiểm tra trước khi báo giá.',
+  ...offered, price, scope, excluded, gap, uncertainty: 'Giá công công khai tại thời điểm tra cứu. Bạn gửi yêu cầu rồi Kael mới báo giá cụ thể để bạn chấp nhận.',
 }, ['https://www.mot.vn/gia · https://hai.vn/bang-gia.html']);
 const offer = (units = '1') => written('**Mức Kael đề xuất:**', { ...offered, units, covered: `, chỉ tính việc: ${scope}` }, ['200.000', '2', 'mot.vn, hai.vn']);
 const reply = (text: string) => render(<CitedReply text={text} style={undefined} streaming={false}/>);
@@ -27,7 +27,7 @@ test('the price wording the backend writes becomes a price, a suggestion, a scop
   for (const shown of [
     '100.000–250.000', 'VND cho 1 máy', 'Kael đề xuất', '200.000 VND', scope, 'Không gồm', 'Nạp gas, thay linh kiện', offered.next,
     'Mức này nằm trong giá công bố của cả 2 nguồn độc lập cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc.',
-    'Giá công công khai tại thời điểm tra cứu. Điều kiện thực tế cần được kiểm tra trước khi báo giá. Đây là mức tham khảo.',
+    'Giá công công khai tại thời điểm tra cứu. Bạn gửi yêu cầu rồi Kael mới báo giá cụ thể để bạn chấp nhận. Đây là mức tham khảo.',
   ]) expect(screen.getByText(shown)).toBeTruthy();
   expect(screen.getByText('250.000', { includeHiddenElements: true })).toBeTruthy();
   expect(screen.getAllByRole('link').map(link => link.props.accessibilityLabel)).toEqual(['Nguồn: mot.vn', 'Nguồn: hai.vn']);

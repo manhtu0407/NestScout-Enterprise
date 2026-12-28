@@ -857,7 +857,7 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
         "perplexity_id":search_id,"selected":selected,"rejected":rejected,
         "min_vnd":min,"max_vnd":max,"observed_bands":if sufficient { observed } else { Vec::new() },"exclusions":scope.exclusions,
         "supported_totals":if sufficient { supported_totals(&selected, units) } else { Vec::new() },
-        "uncertainty":"Giá công công khai tại thời điểm tra cứu. Điều kiện thực tế cần được kiểm tra trước khi báo giá.",
+        "uncertainty":"Giá công công khai tại thời điểm tra cứu. Bạn gửi yêu cầu rồi Kael mới báo giá cụ thể để bạn chấp nhận.",
     });
     let mut deficiencies: Vec<&str> = rejected.iter().filter_map(|entry| entry["category"].as_str()).collect();
     if !sufficient && selected.len() == 1 { deficiencies.push("independence"); }
@@ -1452,13 +1452,26 @@ pub(crate) fn without_absent_control(text: &str, facts: &Value) -> String {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn question_below(text: &str) -> String {
+    static ABOVE: OnceLock<Regex> = OnceLock::new();
+    ABOVE.get_or_init(|| Regex::new(r"(?i)\b(câu hỏi|lựa chọn|ô chọn|lịch chọn|bảng chọn)((?: [^\s.,;:!?—–]+){0,6}?)(?: (?:ở|phía|bên))* trên(\s*(?:[.,;:!?)—–]|$)| (?:nhé|nha|giúp|để|rồi|và|này|là)\b)").expect("a fixed pattern"))
+        .replace_all(text, "$1$2 bên dưới$3").into_owned()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 fn worker_sets_the_price(text: &str) -> bool {
     static QUOTES: OnceLock<Regex> = OnceLock::new();
+    static INSPECTS: OnceLock<Regex> = OnceLock::new();
+    static UNSURE: OnceLock<Regex> = OnceLock::new();
     const APART: [&str; 13] = ["khong", "chua", "ban", "khach", "kael", "nestscout", "minh", "truoc khi", "theo", "neu", "dung", "sau khi", "chap nhan"];
     let quotes = QUOTES.get_or_init(|| Regex::new(r"\btho((?: \w+){0,9}?) (?:bao gia|bao lai gia|chot gia|ra gia|dua gia|dua ra gia|dinh gia|chot duoc gia|bao muc gia|moi chot duoc|(?:bao|chot|tinh|quyet dinh|xac nhan)(?: \w+){0,3} chi phi)\b").expect("a worker who names the price"));
+    let inspects = INSPECTS.get_or_init(|| Regex::new(r"\bbao gia((?: \w+){0,8}?) (?:(?:can|phai|cho|doi|nho) tho|tho (?:can|phai))(?: \w+){0,2} (?:xem|kiem tra|khao sat)\b").expect("a fixed pattern"));
+    let unsure = UNSURE.get_or_init(|| Regex::new(r"\b(?:khong|chua) co(?: \w+){0,6} (?:chac chan|co dinh)(?: \w+){0,3} truoc khi (?:tho|lam|xem|toi|den|bat dau)\b|\b(?:khong|chua)(?: \w+){0,4} (?:gia|so tien|chi phi)(?: \w+){0,6} (?:truoc khi|cho den khi|cho toi khi|neu chua co) tho(?: \w+){0,2} (?:xem|kiem tra|khao sat)\b").expect("a fixed pattern"));
     normalize(text).split(['.', '!', '?', '\n', ';']).any(|sentence| {
         let plain = sentence.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        if unsure.is_match(&plain) { return true; }
         quotes.captures_iter(&plain).any(|found| !APART.iter().any(|word| has_phrase(&found[1], word)))
+            || inspects.captures_iter(&plain).any(|found| !["khong", "chua", "roi", "xong", "sau do"].iter().any(|word| has_phrase(&found[1], word)))
     })
 }
 
@@ -2057,11 +2070,15 @@ mod tests {
         assert_eq!(unsupported_claim("Việc này cần xem thực tế nên Kael chưa tra giá.", &refused), None);
         let priced_first = json!({"price_comes_first": true});
         for text in ["Bạn muốn mình mở phiếu xác nhận, rồi khi thợ nhận việc và báo giá thì mình theo tiếp không?", "Chi phí tùy loại vòi, nên thợ sẽ phải xem tại chỗ mới chốt được.",
-            "Gửi xong thợ sẽ kiểm tra rồi báo giá cho bạn.", "Thợ sẽ kiểm tra tại chỗ và xác nhận nguyên nhân cùng chi phí."] {
+            "Gửi xong thợ sẽ kiểm tra rồi báo giá cho bạn.", "Thợ sẽ kiểm tra tại chỗ và xác nhận nguyên nhân cùng chi phí.",
+            "Muốn báo giá chắc chắn hơn thì vẫn cần thợ xem thực tế.", "Để có báo giá chính xác, thợ phải tới xem.", "Không có giá nào \"chắc chắn\" trước khi thợ xem máy đâu bạn.",
+            "Nói rõ luôn: không có con số \"chắc chắn\" nào trước khi làm."] {
             assert_eq!((unsupported_claim(text, &priced_first), unsupported_claim(text, &none)), (Some("order"), None), "{text}");
         }
         for text in ["Bạn chấp nhận giá trước, sau đó NestScout tìm thợ nhận làm đúng mức này.", "NestScout chỉ tìm thợ sau khi bạn chốt giá trong mục Báo giá.", "Thợ không báo giá, giá do Kael tra.",
-            "Thợ kiểm tra trực tiếp trước khi báo giá.", "Thợ nhận việc theo đúng giá bạn đã chốt."] {
+            "Thợ kiểm tra trực tiếp trước khi báo giá.", "Thợ nhận việc theo đúng giá bạn đã chốt.",
+            "Bạn chấp nhận báo giá rồi chờ thợ kiểm tra máy.", "Báo giá chưa gồm nạp gas, phần đó cần thợ xem.",
+            "Chưa có giá chắc chắn trước khi bạn gửi yêu cầu.", "Bạn không trả chi phí nào trước khi thợ tới."] {
             assert_eq!(unsupported_claim(text, &priced_first), None, "{text}");
         }
         assert_eq!(unsupported_claim("Mình đã đặt lịch cho căn hộ của bạn.", &none), Some("commitment"));
@@ -2078,6 +2095,11 @@ mod tests {
         }
         assert_eq!(unsupported_claim("Sau khi thợ đồng ý, lịch đã được xác nhận mới hiện ở đây.", &none), None);
         let bare = json!({"card": false, "question": false});
+        for (said, shown) in [("Bạn chọn ngày giúp mình ở câu hỏi phía trên nhé, rồi gửi địa chỉ.", "Bạn chọn ngày giúp mình ở câu hỏi bên dưới nhé, rồi gửi địa chỉ."),
+            ("Mình đã gửi câu hỏi chọn thời gian cho bạn ở trên — chọn xong thì nhắn mình.", "Mình đã gửi câu hỏi chọn thời gian cho bạn bên dưới — chọn xong thì nhắn mình."),
+            ("Bạn trả lời câu hỏi trên màn hình nhé.", "Bạn trả lời câu hỏi trên màn hình nhé.")] {
+            assert_eq!(question_below(said), shown);
+        }
         let promised = "Mình đang đề nghị mở yêu cầu bảo hành. Bạn trượt thẻ xác nhận trong ứng dụng nhé; kết quả sẽ có sau khi xem máy.";
         assert_eq!(absent_control(promised, &bare), Some("card"));
         assert_eq!(absent_control(promised, &json!({"card": true, "question": false})), None);

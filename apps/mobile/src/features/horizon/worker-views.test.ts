@@ -72,6 +72,7 @@ test('a worker paused before arriving can step back, but not after arriving or o
   const pauses = [before('a', 'ordinary_interruption', 'assigned'), before('b', 'ordinary_interruption', 'en_route'), before('c', 'ordinary_interruption', 'arrived'), before('d', 'ordinary_interruption', 'working'), before('e', 'safety_concern', 'assigned')];
   const views = toWorkerJobs({ ...empty, jobs: ['a', 'b', 'c', 'd', 'e'].map(id => job(id, 'paused')), pauses }, [], now);
   expect(views.map(view => view.canRelease)).toEqual([true, true, false, false, false]);
+  expect(views.map(view => view.started)).toEqual([undefined, undefined, undefined, true, undefined]);
 });
 
 test('paused jobs report whether the worker can ask to resume, is waiting or is blocked for safety', () => {

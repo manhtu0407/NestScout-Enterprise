@@ -245,6 +245,7 @@ export function HorizonEntry() {
   useFocusEffect(useCallback(() => {
     setNavTab('chat');
     setCovered(false);
+    foregroundRef.current();
     return () => setCovered(true);
   }, []));
   const openCommunity = useCallback(() => { setNavTab('community'); router.push('/community'); }, [router]);

@@ -33,7 +33,7 @@ const jobStatus: Record<string, { status: string; nextAction: string }> = {
   en_route: { status: 'Thợ đang trên đường tới', nextAction: 'Chờ thợ đến nơi.' },
   arrived: { status: 'Thợ đã đến nơi', nextAction: 'Thợ sắp bắt đầu công việc.' },
   working: { status: 'Đang thực hiện', nextAction: 'Thợ đang làm việc.' },
-  paused: { status: 'Công việc đang tạm dừng', nextAction: 'Chờ thợ tiếp tục hoặc xác nhận với bạn.' },
+  paused: { status: 'Công việc đang tạm dừng', nextAction: 'Khi thợ xin làm tiếp, mở chi tiết rồi bấm Đồng ý làm tiếp.' },
   submitted: { status: 'Chờ bạn nghiệm thu', nextAction: 'Xem kết quả thợ gửi và quyết định nghiệm thu.' },
   completed: { status: 'Đã hoàn tất', nextAction: 'Công việc đã hoàn tất.' },
 };

@@ -25,6 +25,12 @@ const FIXTURE_NOTICE: &str = "A quote or offer whose basis is local_fixture is c
 const DISPATCH_NOTICE: &str = "dispatch.state is the backend view of the worker search for an accepted quote. Invited workers are not an assignment. When can_retry is true you may offer service_request_redispatch with the returned rounds; when can_cancel is true you may offer service_request_cancel; needs_service means the request has no service category yet and the app must set it first. Both actions need the customer's confirmation.";
 const SUBMITTED: &str = "The Worker says this work is done and is waiting for the customer. If the customer says something is still wrong, missing or leaking, that is a correction on this same job: prepare work_submission_decision with decision revision_requested and their exact complaint as the reason, and never open a new request or draft for it. If they are satisfied, prepare it with decision accepted.";
 const SCOPES: &str = "service_scope_changes?select=id,job_id,sequence,old_amount_minor,new_amount_minor,currency,new_scope,rationale,basis,decision";
+const PAUSES: &str = "service_job_pauses?select=job_id,category,prior_stage,resume_requested_at,cleared_at";
+const PAUSED_UNSAFE: &str = "Work stopped for a safety concern. Only NestScout staff can lift this stop; neither side can continue before that.";
+const RESUME_ASKED: &str = "The Worker asked to continue, and only the customer can agree, in the app: open Yêu cầu của tôi, tab Đang làm, tap the arrow on this order, then tap Đồng ý làm tiếp. You have no card for it, so when the customer agrees or asks what to do, give exactly these steps. Never say the Worker decides alone.";
+const RESUME_NOT_ASKED: &str = "The Worker paused and has not asked to continue. The Worker asks first in the app; then the customer opens Yêu cầu của tôi, tab Đang làm, taps the arrow on this order and taps Đồng ý làm tiếp. Until then there is nothing for the customer to tap.";
+const RESUME_WAITING: &str = "You already asked to continue. The customer still has to tap Đồng ý làm tiếp in Yêu cầu của tôi.";
+const RESUME_FIRST: &str = "To continue, the Worker opens Công việc, tab Đang làm, and taps Xin làm tiếp; then the customer has to agree in the app before work goes on.";
 const DECIDED: &str = "&decision=in.(pending,approved)&order=sequence.desc";
 const PAY: &str = "An amount here is the price agreed with the customer. Payouts are not available in the app yet, so never promise what the Worker will receive, when, or that no fee applies.";
 const WARRANTY: &str = "Until this time NestScout has faulty workmanship redone free of charge; parts follow the manufacturer's own warranty. Tell the customer this when finished work fails again or when they ask about warranty. Support reviews each report first, so never promise a refund or a visit time.";
@@ -39,7 +45,7 @@ const NOTICES: &str = "notifications?select=request_id,body&kind=eq.job_offered&
 const REDO: &str = "The customer looked at the finished work and asked for this correction. The Worker fixes exactly that, then hands in again under Công việc, tab Chờ duyệt, with Nộp lại. It is part of the same agreed job, so there is no new price and no new order.";
 const REDOING: &str = "The customer already asked the Worker to correct the finished work and the Worker has it. Wait for the Worker to hand in again; do not send the same correction twice.";
 const TIME_NOTICE: &str = "Every time below is already Vietnam local time; repeat it as written.";
-const VISIT_NOTICE: &str = "preferred_visit_at is the only current visit time. It already includes every change both sides agreed to, so it wins over any day or hour written inside a description or scope. Before a job exists it is the customer's wish, not a confirmed appointment. job_change is a proposal still waiting for an answer; last_settled_change is the most recent one already answered, and says who decided what. worker_name is the name the Worker shows publicly: give it when the customer asks who is coming; when it is absent the Worker has not set one. The stage returned here replaces any stage mentioned earlier in the chat.";
+const VISIT_NOTICE: &str = "preferred_visit_at is the only current visit time. It already includes every change both sides agreed to, so it wins over any day or hour written inside a description or scope. Before a job exists it is the customer's wish, not a confirmed appointment. When preferred_visit_at is missing, visit_as_written is the time in the customer's own words: give that time and never say that no time was set. job_change is a proposal still waiting for an answer; last_settled_change is the most recent one already answered, and says who decided what. worker_name is the name the Worker shows publicly: give it when the customer asks who is coming; when it is absent the Worker has not set one. The stage returned here replaces any stage mentioned earlier in the chat.";
 const APPROVE_SCOPE: &str = "Only the customer approves extra work, and only in the app: open Yêu cầu của tôi, tab Đang làm, tap Xem báo giá và quyết định, read the items and the total, then tap Đồng ý phạm vi. You have no card for approving it, so when the customer agrees give this path at once, and never offer to approve it, never list approving as a choice you can carry out and never say the price is missing. When the customer refuses, open the rejection card with scope_change_decision.";
 const CHANGES: &str = "job_change_requests?select=id,job_id,kind,proposed_for,reason,requested_by,status,decided_at";
 const RELEASED: &str = "earlier_workers lists every Worker who accepted this order before and no longer has it, newest first. When the customer asks why the Worker changed, or about one who was coming, tell them this plainly and never say there was no change: the order and the accepted price stayed the same.";
@@ -106,6 +112,18 @@ fn left_early(row: &Value) -> Value {
         _ => "NestScout đã rút thợ này khỏi đơn",
     };
     json!({"what_happened": who, "at": shown_time(&row["released_at"]), "had_reported_being_on_the_way": row["stage"] == "en_route"})
+}
+
+fn pause_step(pauses: &[Value], job: &Value, worker: bool) -> Option<Value> {
+    let pause = pauses.iter().find(|pause| pause["job_id"] == *job)?;
+    let next = match (pause["category"] == "safety_concern" && pause["cleared_at"].is_null(), pause["resume_requested_at"].is_string(), worker) {
+        (true, _, _) => PAUSED_UNSAFE,
+        (_, true, false) => RESUME_ASKED,
+        (_, true, true) => RESUME_WAITING,
+        (_, false, false) => RESUME_NOT_ASKED,
+        (_, false, true) => RESUME_FIRST,
+    };
+    Some(json!({"worker_asked_to_continue": pause["resume_requested_at"].is_string(), "work_had_started": pause["prior_stage"] == "working", "next": next}))
 }
 
 fn stage_meaning(stage: &Value) -> &'static str {
@@ -252,6 +270,11 @@ fn shown_time(value: &Value) -> Value {
     value.as_str().map_or(Value::Null, |iso| json!(vietnam_time(iso)))
 }
 
+fn note_visit(row: &mut Value, at: &Value, description: &Value) {
+    if at.is_string() { return; }
+    if let Some((_, said)) = description.as_str().and_then(|text| text.split_once(workflow::WANTED)) { row["visit_as_written"] = json!(clip(said, 120)); }
+}
+
 impl Desk {
     pub fn emit(&self, event: Value) {
         if !self.screened || matches!(event["type"].as_str(), Some("message_delta" | "tool_started" | "tool_completed")) { return (self.out)(event); }
@@ -345,6 +368,7 @@ impl Desk {
         let [bookings, settlements] = self.together(["customer_booking_status", "customer_settlement_status"]).await?;
         let changes = self.for_jobs(&job_ids, CHANGES, "&order=created_at.desc&limit=200").await?;
         let scopes = self.for_jobs(&job_ids, SCOPES, DECIDED).await?;
+        let pauses = self.pauses(&jobs, "id").await?;
         let cases = self.called("my_service_cases").await?;
         let hired = if jobs.is_empty() { Vec::new() } else {
             match self.called("job_worker_cards").await { Ok(rows) => rows, Err(Trouble::Backend(_)) => Vec::new(), Err(stopped) => return Err(stopped) }
@@ -368,6 +392,7 @@ impl Desk {
                     "retries_left": row["retries_left"], "last_outcome": row["last_outcome"]})),
                 "job": null, "pending_submission": null,
             });
+            note_visit(&mut row, &request["preferred_visit_at"], &request["description"]);
             let left: Vec<Value> = left.iter().filter(|left| left["request_id"] == request["id"]).take(RECENT).map(left_early).collect();
             if !left.is_empty() { row["earlier_workers"] = json!(left); }
             if let Some(next) = price_next(&row) { row["price_next"] = json!(next); }
@@ -377,6 +402,7 @@ impl Desk {
             let work = own(&submissions);
             row["job"] = json!({"job_id": job["id"], "stage": job["stage"], "stage_meaning": stage_meaning(&job["stage"]), "version": job["version"], "customer_approved_finished_work": work.iter().any(|row| row["decision"] == "accepted")});
             if self.references { row["job"]["order_reference"] = job["order_reference"].clone(); }
+            if let Some(pause) = pause_step(&pauses, &job["id"], false) { row["job"]["pause"] = pause; }
             if let Some(absent) = absent { row["if_worker_does_not_come"] = json!(absent); }
             if let Some(name) = own(&hired).first().map(|card| cut(&card["display_name"], 60).trim().to_owned()).filter(|name| !name.is_empty()) { row["job"]["worker_name"] = json!(name); }
             if let Some(work) = work.iter().find(|row| row["decision"] == "pending") { row["pending_submission"] = json!({"submission_id": work["id"], "evidence": cut(&work["evidence"], 300), "next": SUBMITTED}); }
@@ -407,6 +433,11 @@ impl Desk {
         self.rows(&format!("{head}&job_id=in.({ids}){tail}")).await
     }
 
+    async fn pauses(&self, jobs: &[Value], id: &str) -> Result<Vec<Value>, Trouble> {
+        let paused: Vec<Value> = jobs.iter().filter(|job| job["stage"] == "paused").cloned().collect();
+        self.for_jobs(&joined(&paused, id), PAUSES, "&resumed_at=is.null").await
+    }
+
     async fn checkouts(&self, jobs: &[Value]) -> Result<Vec<(Value, Value)>, Trouble> {
         let reads = jobs.iter().map(|job| Box::pin(self.call("finance_checkout_read", json!({"p_job": job}))) as super::host::Task<'_, _>).collect();
         jobs.iter().zip(join(reads).await).map(|(job, read)| Ok((job.clone(), tolerated(read)?))).collect()
@@ -433,6 +464,7 @@ impl Desk {
         let [cards, offers, jobs, holds, settlements, corrections] = self.together(["worker_job_cards", "worker_offers",
             if self.references { "worker_jobs_with_references" } else { "worker_jobs" }, "worker_booking_status", "worker_settlement_status", "worker_corrections"]).await?;
         let scopes = self.for_jobs(&joined(&jobs, "job_id"), SCOPES, DECIDED).await?;
+        let pauses = self.pauses(&jobs, "job_id").await?;
         let changes = self.for_jobs(&joined(&jobs, "job_id"), CHANGES, "&order=created_at.desc&limit=200").await?;
         let finished: Vec<Value> = jobs.iter().filter(|job| job["stage"] == "completed").take(RECENT).map(|job| job["job_id"].clone()).collect();
         let checkouts = self.checkouts(&finished).await?;
@@ -453,9 +485,11 @@ impl Desk {
                 let mut job = json!({"job_change": open, "last_settled_change": settled,
                     "job_id": row["job_id"], "stage": row["stage"], "stage_meaning": stage_meaning(&row["stage"]), "version": row["version"], "scope": cut(&row["scope"], 300), "title": cut(&card["title"], 80), "location": cut(&card["location"], 200),
                     "customer_label": cut(&card["customer_label"], 40), "preferred_visit_at": shown_time(&card["preferred_visit_at"])});
+                note_visit(&mut job, &card["preferred_visit_at"], &card["description"]);
                 if self.references { job["order_reference"] = row["order_reference"].clone(); }
                 let scopes: Vec<Value> = scopes.iter().filter(|scope| scope["job_id"] == row["job_id"]).cloned().collect();
                 if let Some(agreed) = agreed_change(&scopes) { job["agreed_now"] = agreed; }
+                if let Some(pause) = pause_step(&pauses, &row["job_id"], true) { job["pause"] = pause; }
                 job["pay"] = json!(PAY);
                 if let Some(payment) = checkouts.iter().find(|(id, _)| *id == row["job_id"]).and_then(|(_, checkout)| payment_step(checkout, true, false)) { job["payment"] = payment; }
                 if let Some(scope) = scopes.iter().find(|scope| scope["decision"] == "pending") { job["scope_proposal_waiting_for_customer"] = json!({"new_amount_minor": scope["new_amount_minor"], "currency": scope["currency"], "proposed_scope": cut(&scope["new_scope"], 300)}); }
@@ -500,7 +534,7 @@ impl Desk {
         let date = args["allow_date"] == true;
         if options.is_empty() && !date { return Execution::failed("question_needs_options", None); }
         self.emit(json!({"type": "question", "question": {"id": uuid(), "prompt": words(&args["question"]).trim(), "options": options, "date": date}}));
-        Execution::ok(json!({"status": "shown_to_user", "notice": "The question is shown with tappable answers. End this reply now and wait for the answer in the next user message."}), None)
+        Execution::ok(json!({"status": "shown_to_user", "notice": "The question is shown with tappable answers right below your reply, so never call it the question above. End this reply now and wait for the answer in the next user message."}), None)
     }
 
     async fn draft(&self, args: &Value, revise: &dyn Fn(&Value, &Value) -> Option<Value>) -> Result<Execution, Trouble> {
@@ -720,7 +754,8 @@ fn job_changes(changes: &[Value], job: &Value, actor: &str) -> (Value, Value) {
         json!({"kind": change["kind"], "proposed_for": shown_time(&change["proposed_for"]), "proposed_by_you": change["requested_by"] == actor, "result": change["status"], "decided_at": shown_time(&change["decided_at"]),
             "meaning": match change["status"].as_str() {
                 Some("agreed") => "Both sides agreed, so this change is already in effect.",
-                Some("declined") => "The other side declined it, so nothing changed.",
+                Some("declined") if change["requested_by"] == actor => "The other side declined it, so nothing changed.",
+                Some("declined") => "The other side proposed it and the user you are talking to declined it, so nothing changed.",
                 Some("withdrawn") => "The person who proposed it took it back, so nothing changed.",
                 _ => "It is closed and changed nothing.",
             }})

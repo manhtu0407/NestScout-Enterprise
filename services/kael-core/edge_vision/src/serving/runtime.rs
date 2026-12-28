@@ -25,11 +25,16 @@ use crate::reading;
 
 const JUDGE_TIMEOUT_MS: f64 = 18_000.0;
 const READING_TOKENS: u64 = 600;
+const PRICE_ROOM_MS: f64 = 25_000.0;
+const ORDER_ROOM_MS: f64 = 12_000.0;
 const REPLY_UNITS: usize = 32_000;
 const AUDIT_UNITS: usize = 6000;
 const ROOM: usize = INPUT_BOUND - 1500;
 const NO_CARD: &str = "Your last answer was not shown: it tells me to confirm on a card, but you opened no card in this turn and none is on screen. If I asked for that action or clearly want it, open the card now with the matching tool, creating its workflow_action task first when it needs one. If a fact is missing, ask only for that fact. Otherwise answer again without mentioning any card and name the exact place in the app instead. Do not mention this correction.";
 const NO_QUESTION: &str = "Your last answer was not shown: it points to choices on screen, but no question was shown in this turn. Either show it now with ask_user_choice, or ask in plain words. Do not mention this correction.";
+const NO_PRICE: &str = "Your last answer was not shown: I asked what a job costs, but no price was looked up in this turn. If I asked about a job that has no quote yet, call knowledge_search and then price_estimate_preview now, with the quantity I gave anywhere in this conversation; ask only for the quantity when I never gave it. If I asked about an order that was already sent, read customer_requests and answer from it. Otherwise answer again. Do not mention this correction.";
+const NO_ORDER: &str = "Your last answer was not shown: it states facts about one of my orders, but no order was read in this turn, so it may be out of date. Read my orders now with customer_requests, or worker_jobs when I am working as a Worker. Then answer my last message only from what that read says now, with the exact next step and button it names, even when it differs from what you said earlier.";
+const PRICE_TOOLS: [&str; 7] = ["price_estimate_preview", "price_proposal_prepare", "pricing_recovery_start", "pricing_recovery_issue", "customer_requests", "service_request_submit", "service_quote_decision"];
 const LEVELS: [(usize, usize); 6] = [(usize::MAX, usize::MAX), (12_000, usize::MAX), (6000, 6000), (3000, 3000), (1200, 1500), (0, 700)];
 const REMINDER: &str = " The previous answer did not match the response format. Return only the JSON object, starting with { and ending with }.";
 const DENIED: &str = "Only this operation was refused. Keep helping with everything else the user asked, without this data or action.";
@@ -195,9 +200,20 @@ struct Talk {
     rescue_next: bool,
     corrected: bool,
     prompted: bool,
+    priced: bool,
+    reread: bool,
 }
 
 impl Talk {
+    fn called(&self, names: &[&str]) -> bool {
+        self.later.iter().filter_map(|part| part["toolCalls"].as_array()).flatten().any(|call| call["name"].as_str().is_some_and(|name| names.contains(&name)))
+    }
+
+    fn redo(&mut self, said: String, correction: &str) {
+        self.later.push(json!({"role": "assistant", "text": said, "toolCalls": [], "providerState": null}));
+        self.later.push(json!({"role": "user", "text": correction}));
+    }
+
     fn english(&self) -> bool {
         self.language == Some("en")
     }
@@ -662,7 +678,7 @@ impl Session {
         self.note("kael_reply_language", json!({"source": source, "language": language}));
         if context::transcript(&history, desk.config.limits.history_chars, personal.as_ref(), sovereign).is_empty() { return Ok(self.fail("invalid_request")); }
         if providers.is_empty() { return Ok(self.fail("provider_unavailable")); }
-        let mut talk = Talk { scope, system, history, personal, later: Vec::new(), offered, providers, language, translating: translation(&message), web: Vec::new(), nudge: None, setbacks: 0, rescue_next: false, corrected: false, prompted: false };
+        let mut talk = Talk { scope, system, history, personal, later: Vec::new(), offered, providers, language, translating: translation(&message), web: Vec::new(), nudge: None, setbacks: 0, rescue_next: false, corrected: false, prompted: false, priced: false, reread: false };
         if talk.scope == "service" && self.sovereign.as_ref().is_some_and(|sovereign| sovereign.research.is_some()) {
             *self.focus.borrow_mut() = self.rule("market_case", here.clone()).unwrap_or_default();
             if route["route"] == "recovery" && self.quoting() {
@@ -832,14 +848,27 @@ impl Session {
             if turn.tool_calls.is_empty() {
                 let answered = shown.is_some();
                 if let Some(shown) = shown.filter(|_| blank) { self.say(&shown); }
+                if sovereign && !answered && step + 1 < limit && self.skipped_price(&talk) {
+                    talk.priced = true;
+                    self.note("kael_price_unanswered", json!({"step": step}));
+                    talk.redo(intermediate, NO_PRICE);
+                    self.write(&before);
+                    continue;
+                }
+                if sovereign && !answered && step + 1 < limit && self.unread_order(&talk) {
+                    talk.reread = true;
+                    self.note("kael_order_unread", json!({"step": step}));
+                    talk.redo(intermediate, NO_ORDER);
+                    self.write(&before);
+                    continue;
+                }
                 if sovereign {
                     let facts = json!({"card": self.card_open(), "question": answered || self.question.get()});
                     if let Some(missing) = self.line("absent_control", json!({"text": self.written(), "facts": facts})) {
                         let again = !std::mem::replace(&mut talk.prompted, true) && step + 1 < limit;
                         self.note("kael_absent_control", json!({"kind": missing, "next": if again { "act" } else { "drop" }}));
                         if again {
-                            talk.later.push(json!({"role": "assistant", "text": intermediate, "toolCalls": [], "providerState": null}));
-                            talk.later.push(json!({"role": "user", "text": if missing == "card" { NO_CARD } else { NO_QUESTION }}));
+                            talk.redo(intermediate, if missing == "card" { NO_CARD } else { NO_QUESTION });
                             self.write(&before);
                             continue;
                         }
@@ -847,6 +876,7 @@ impl Session {
                         self.write(&if kept.is_empty() { self.state_reply(&talk) } else { kept });
                     }
                 }
+                if sovereign && (answered || self.question.get()) && let Some(placed) = self.line("question_below", json!({"text": self.written()})) { self.write(&placed); }
                 let said = self.written();
                 if said.trim().is_empty() { return Ok(self.fail("incomplete_output")); }
                 let sources = web_source_block(&talk.web, talk.english(), &said);
@@ -1022,6 +1052,20 @@ impl Session {
         let usable = turn.stop_reason == "end_turn" && !text.trim().is_empty() && units(&text) <= AUDIT_UNITS;
         self.note("kael_reply_rework", json!({"reason": reason, "outcome": if usable { "rewritten" } else { "unusable" }, "input_tokens": turn.usage.input, "output_tokens": turn.usage.output}));
         usable.then(|| text.trim().to_owned())
+    }
+
+    fn skipped_price(&self, talk: &Talk) -> bool {
+        let offered = |task: &Value| task["conversation_id"] == self.desk.conversation && (task["artifact"]["price_offer"].is_object() || task["artifact"]["pricing_recovery"].is_object());
+        if self.desk.tasks.all().iter().any(offered) { return false; }
+        self.reading()["price"] == "now" && !talk.priced && !self.question.get() && talk.offered.iter().any(|tool| tool.id == "price_estimate_preview") && !talk.called(&PRICE_TOOLS)
+            && self.opened + self.desk.config.limits.run_deadline_ms - mono() > PRICE_ROOM_MS
+    }
+
+    fn unread_order(&self, talk: &Talk) -> bool {
+        let read = if self.desk.actor.mode == "worker" { "worker_jobs" } else { "customer_requests" };
+        if talk.reread || self.opened + self.desk.config.limits.run_deadline_ms - mono() < ORDER_ROOM_MS || talk.called(&[read]) || !talk.offered.iter().any(|tool| tool.id == read) { return false; }
+        let said = self.written();
+        self.rule("order_reference_reply", json!({"mode": self.desk.actor.mode, "reads": [], "current": [], "text": said})).is_some_and(|masked| masked != json!(said))
     }
 
     fn card_open(&self) -> bool {

@@ -37,6 +37,8 @@ const settlementArt = sidebarIconImageFor('worker-earnings');
 type Props = {
   financeEnabled?: boolean;
   initialStage: WorkerJobStage;
+  initialNotice?: string | null;
+  onPlace?: (stage: WorkerJobStage, notice: string | null) => void;
   jobs: readonly WorkerJob[];
   perform: WorkerPerform;
   jobChanges?: { userId: string; api: JobChangesApi };
@@ -68,10 +70,10 @@ type CardProps = { financeEnabled?: boolean; job: WorkerJob; actions: Actions; f
 
 const maxText = 4000;
 
-export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, financeEnabled, onBack, onAskKael, onOpenPayout, sample = false }: Props) {
+export function WorkerJobsScreen({ initialStage, initialNotice = null, onPlace, jobs, perform, jobChanges, financeEnabled, onBack, onAskKael, onOpenPayout, sample = false }: Props) {
   const stagesTarget = useOnboardingTarget('job-stages');
   const [stage, setStage] = useState(initialStage);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(initialNotice);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -99,6 +101,7 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, fina
 
   const select = (next: WorkerJobStage) => {
     setStage(next);
+    onPlace?.(next, null);
     setNotice(null);
     setError(null);
     setForm(null);
@@ -108,10 +111,12 @@ export function WorkerJobsScreen({ initialStage, jobs, perform, jobChanges, fina
     if (running.current) return;
     running.current = true;
     setBusyId(id);
+    onPlace?.(stage, null);
     setNotice(null);
     setError(null);
     try {
       const message = await perform(id, command);
+      onPlace?.(stage, message);
       if (!mounted.current) return;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setNotice(message);

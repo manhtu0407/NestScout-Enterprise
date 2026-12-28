@@ -23,7 +23,18 @@ jest.mock('./device-push', () => ({
   useDevicePush: (_user: string, open: typeof mockTap) => { mockTap = open; },
 }));
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: jest.requireActual<typeof import('react')>('react').useEffect }));
+const mockFocused = new Set<() => void | (() => void)>();
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush }),
+  useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(() => {
+    mockFocused.add(effect);
+    const leave = effect();
+    return () => {
+      mockFocused.delete(effect);
+      leave?.();
+    };
+  }, [effect]),
+}));
 const mockConsent = { status: 'ready', granted: true };
 const mockSetConsent = jest.fn();
 const mockMarkRequired = jest.fn();
@@ -255,6 +266,20 @@ test('run_completed without a verified submit event never produces the success b
   await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
   await act(async () => { fireEvent(screen.getByLabelText('Xác nhận Gửi yêu cầu dịch vụ'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } }); });
   expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull();
+});
+
+test('a card answered on another screen is gone when the customer comes back to the conversation', async () => {
+  script([started, task('waiting_for_approval'), approval, completed('Bạn xác nhận giúp mình.')]);
+  const view = await renderEntry();
+  try {
+    await say('Sửa vòi nước');
+    expect(await screen.findByText('Quận 7')).toBeOnTheScreen();
+    mockLoad.mockResolvedValue({ conversationId: conversation, busy: false, messages: [], tasks: [], approvals: [] });
+    await act(async () => { mockFocused.forEach(effect => effect()); });
+    expect(screen.queryByText('Quận 7')).not.toBeOnTheScreen();
+  } finally {
+    await view.unmount();
+  }
 });
 
 test('an uncertain submission asks for a check of the same request instead of reporting success', async () => {
