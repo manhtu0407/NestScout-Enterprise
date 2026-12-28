@@ -16,3 +16,9 @@ regex = "=1.13.1"
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 sha2 = "=0.10.9"
 unicode-normalization = "=0.1.26"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
