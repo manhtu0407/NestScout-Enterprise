@@ -22,7 +22,7 @@ const metrics = horizonLayout.kaelRuntime;
 const motion = horizonLayout.kaelMotion;
 const colors = horizonColors.kaelRuntime;
 
-export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
+const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
   pending: 'Chờ bắt đầu',
   running: 'Đang thực hiện',
   waiting_for_input: 'Cần thêm thông tin',
@@ -32,6 +32,13 @@ export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
   failed: 'Không thành công',
   cancelled: 'Đã hủy',
 };
+
+export function kaelTaskOutcome({ kind, status, summary }: Pick<KaelTask, 'kind' | 'status' | 'summary'>): string {
+  if (status !== 'completed') return kaelTaskStatusLabels[status];
+  if (kind === 'service_request') return 'Yêu cầu đã gửi';
+  const done = summary.split(/[;.]/u)[0]?.trim() ?? '';
+  return done.startsWith('Đã ') && done.length <= metrics.taskOutcomeMax ? done : kaelTaskStatusLabels.completed;
+}
 
 const stalledStatuses: readonly KaelTaskStatus[] = ['running'];
 const settledStatuses: readonly KaelTaskStatus[] = ['completed', 'cancelled'];
@@ -112,7 +119,7 @@ export function KaelTaskList({ tasks, processingTaskId = null, processingLabel =
       const lapsed = idle && !transient && approvals !== undefined && task.status === 'waiting_for_approval' && !approvals.some(approval => approval.task_id === task.id);
       const uncertain = idle && !transient && approvals?.some(approval => approval.task_id === task.id && approval.kind === 'reconcile') === true;
       const look = transient ? activeLook : uncertain ? unclearLook : stalled ? stalledLook : lapsed ? lapsedLook : taskLooks[task.status];
-      const label = transient ? processingLabel : uncertain ? 'Chưa rõ kết quả' : stalled ? 'Đang chờ bạn nhắn tiếp' : lapsed ? 'Cần chuẩn bị lại' : kaelTaskStatusLabels[task.status];
+      const label = transient ? processingLabel : uncertain ? 'Chưa rõ kết quả' : stalled ? 'Đang chờ bạn nhắn tiếp' : lapsed ? 'Cần chuẩn bị lại' : kaelTaskOutcome(task);
       return <TaskRow key={task.id} look={look} title={task.title} status={label} divided={folds || index > 0}/>;
     })}
   </View></FadeIn>;

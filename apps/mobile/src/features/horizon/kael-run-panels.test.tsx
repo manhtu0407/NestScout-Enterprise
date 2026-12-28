@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { readCurrentPosition } from '@/lib/current-position';
 
-import { KaelApprovalCard, KaelTaskList, KaelRunActivity, kaelTaskStatusLabels } from './kael-run-panels';
+import { KaelApprovalCard, KaelTaskList, KaelRunActivity, kaelTaskOutcome } from './kael-run-panels';
 import { areaNamedIn } from './request-place';
 
 jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn() }));
@@ -57,12 +57,26 @@ test('task rows name each task and its real status', async () => {
   expect(screen.getByLabelText('Soạn tin nhắn: Tạm dừng')).toBeTruthy();
 });
 
+test('a finished task says what Kael did, never that the home job itself is done', async () => {
+  await render(<KaelTaskList tasks={[
+    { id: '1', title: 'Vòi sen chảy yếu', kind: 'service_request', status: 'completed', version: 3, summary: 'Đã có đề xuất giá, chờ khách chấp nhận rồi mới tìm thợ. Chưa đặt lịch.' },
+    { id: '2', title: 'Vòi sen vẫn yếu', kind: 'workflow_action', status: 'completed', version: 4, summary: 'Đã yêu cầu thợ sửa lại' },
+    { id: '3', title: 'Dời lịch', kind: 'workflow_action', status: 'completed', version: 4, summary: 'Đã gửi đề nghị thay đổi; chờ bên kia phản hồi, chưa có thay đổi nào có hiệu lực' },
+    { id: '4', title: 'Rút đề nghị', kind: 'workflow_action', status: 'completed', version: 4, summary: 'Đề nghị không còn ở trạng thái chờ' },
+  ]}/>);
+  await fireEvent.press(screen.getByLabelText('Xem 3 việc đã kết thúc'));
+  expect(screen.getByLabelText('Vòi sen chảy yếu: Yêu cầu đã gửi')).toBeTruthy();
+  expect(screen.getByLabelText('Vòi sen vẫn yếu: Đã yêu cầu thợ sửa lại')).toBeTruthy();
+  expect(screen.getByLabelText('Dời lịch: Đã gửi đề nghị thay đổi')).toBeTruthy();
+  expect(screen.getByLabelText('Rút đề nghị: Đã xong')).toBeTruthy();
+});
+
 const pictureOf = (label: string) => JSON.stringify(screen.getByLabelText(label).queryAll(node => node.props.source !== undefined).map(node => node.props.source));
 
 test('every task status has its own picture, and what needs the user never looks like what is finished', async () => {
   const statuses = ['pending', 'running', 'waiting_for_input', 'waiting_for_approval', 'paused', 'completed', 'failed', 'cancelled'] as const;
   await render(<KaelTaskList tasks={statuses.map(status => ({ id: status, title: status, kind: 'service_request' as const, status, version: 1, summary: '' }))}/>);
-  const pictures = statuses.map(status => pictureOf(`${status}: ${kaelTaskStatusLabels[status]}`));
+  const pictures = statuses.map(status => pictureOf(`${status}: ${kaelTaskOutcome({ kind: 'service_request', status, summary: '' })}`));
   expect(pictures).not.toContain('[]');
   expect(new Set(pictures).size).toBe(statuses.length);
 });
@@ -90,7 +104,7 @@ test('a long task title is never cut and the picture follows the status as it ch
   expect(screen.getByText(title).props.numberOfLines).toBeUndefined();
   const waiting = pictureOf(`${title}: Cần thêm thông tin`);
   await view.rerender(<KaelTaskList tasks={[{ ...task, status: 'completed' }]}/>);
-  expect(pictureOf(`${title}: Đã xong`)).not.toBe(waiting);
+  expect(pictureOf(`${title}: Yêu cầu đã gửi`)).not.toBe(waiting);
 });
 
 test('a task being processed shows the activity instead of its stored status, without changing other rows', async () => {

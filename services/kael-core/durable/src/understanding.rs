@@ -216,6 +216,22 @@ mod turn {
         apart && (reading["service"].as_str().is_some_and(|service| service != filed) || priced(reading) && (!answering || names_new_work(latest, &held, answering_danger)))
     }
 
+    fn follows_an_order(tasks: &Value, task: &Value, reading: &Value, latest: &str) -> bool {
+        static WORKER: OnceLock<Regex> = OnceLock::new();
+        static EARLIER: OnceLock<Regex> = OnceLock::new();
+        let sent = tasks.as_array().into_iter().flatten().any(|task| task["artifact"]["effect_result"]["status"] == "succeeded" && task["artifact"]["effect_result"]["resource_kind"] == "service_request");
+        if !sent || reading["danger"] != "none" || reading["service"].as_str().is_some_and(|service| service == filed(task)) || signs_denied(latest) > 0 || schedule(latest).is_some()
+            || !subjects(latest).is_disjoint(&held(task)) || waiting(&task["artifact"]).is_some_and(|asked| chosen(&asked["options"], latest).is_some()) { return false; }
+        let plain = normalize(latest).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        let worker = WORKER.get_or_init(|| Regex::new(
+            r"\b(?:tho (?:\w+ ){0,2}?(?:bao|noi|da|dang|chua|vua|roi|xong|nhan|xin|doi|tam dung|nghi|tre|(?:khong|ko|hong) (?:toi|den|lam|chiu|qua))|nghiem thu|tra tien|thanh toan)\b"
+        ).expect("news about the worker of an order"));
+        let earlier = EARLIER.get_or_init(|| Regex::new(
+            r"\b(?:(?:hom|lan|bua|dot|thang|nam|tuan|ngay) (?:truoc|kia|qua)|truoc (?:do|day|gio)|tung|tho (?:cu|quen|khac|ngoai|truoc))\b"
+        ).expect("a worker who came before this order"));
+        worker.is_match(&plain) && !earlier.is_match(&plain)
+    }
+
     fn points_at_a_place(latest: &str) -> bool {
         static PLACE: OnceLock<Regex> = OnceLock::new();
         PLACE.get_or_init(|| Regex::new(r"^(?:(?:dạ|da|à|ờ|cái|cai) )*(?:chỗ|cho|ở|o|gần|gan|dưới|duoi|cạnh|canh|kế|ke|bên|ben|ngay)\b").expect("an answer that starts with a place")).is_match(written(latest).trim())
@@ -236,7 +252,7 @@ mod turn {
     }
 
     pub(crate) fn focus<'a>(tasks: &'a Value, conversation: &str, reading: &Value, latest: &str) -> Option<&'a Value> {
-        let (open, drafts): (Vec<&Value>, Vec<&Value>) = open_drafts(tasks, conversation).into_iter().partition(|task| waiting(&task["artifact"]).is_some());
+        let (open, drafts): (Vec<&Value>, Vec<&Value>) = open_drafts(tasks, conversation).into_iter().filter(|task| !follows_an_order(tasks, task, reading, latest)).partition(|task| waiting(&task["artifact"]).is_some());
         if let Some(open) = open.into_iter().filter(|task| !elsewhere(task, reading, latest)).max_by_key(|task| task["updated_at"].as_str().unwrap_or_default()) { return Some(open); }
         let about = about(reading, latest);
         if let Some(same) = about.and_then(|service| drafts.iter().copied().find(|task| filed(task) == service)) { return Some(same); }
@@ -1110,6 +1126,34 @@ mod tests {
         assert_eq!(rewritten(json!(1), "Vòi rửa chén rỉ nước ở cổ vòi"), "Vòi rửa chén rỉ nước ở cổ vòi\nSố lượng: 1 vòi");
         assert_eq!(rewritten(json!(1), "Sửa 2 vòi rửa chén rỉ nước"), "Sửa 2 vòi rửa chén rỉ nước");
         assert_eq!(rewritten(Value::Null, "Vòi rửa chén rỉ nước"), "Vòi rửa chén rỉ nước");
+    }
+
+    #[test]
+    fn news_about_the_worker_of_a_sent_order_never_answers_a_question_about_a_draft() {
+        let fan = |topic: &str| { let mut fan = task(json!({"draft": {"description": "Quạt trần kêu to", "service_id": "electric", "missing": ["location"]},
+            "understanding": {"danger": if topic == "danger" { "unclear" } else { "none" }, "coverage": null, "asked": [{"topic": topic, "options": ["Lạch cạch, lắc lư mạnh"], "run_id": RUN, "state": "waiting"}], "ask": [], "price_request": null}}));
+            fan["id"] = json!("fan"); fan };
+        let mut shower = task(json!({"draft": {"description": "Vòi sen nhà tắm chảy yếu", "service_id": "water", "missing": []}, "effect_result": {"status": "succeeded", "resource_kind": "service_request", "resource_id": "r1"}}));
+        (shower["id"], shower["status"]) = (json!("shower"), json!("completed"));
+        let served = |service: Value, said: &str| read(json!({"scope": "service", "service": service, "danger": "none"}), said);
+        let kept = |topic: &str, service: Value, said: &str| focus(&json!([shower, fan(topic)]), "c1", &served(service, said), said).is_none();
+        let finished = "ủa thợ báo xong rồi mà nước vẫn yếu xìu à, giờ sao, có phải trả tiền luôn ko";
+        assert!(kept("symptom", json!("water"), finished));
+        assert!(kept("symptom", Value::Null, finished));
+        assert!(kept("danger", json!("water"), finished));
+        assert!(kept("symptom", Value::Null, "tho chua toi nua la sao"));
+        assert!(kept("quantity", Value::Null, "nghiệm thu xong mới trả tiền đúng ko"));
+        assert!(!kept("symptom", json!("electric"), "thợ quen coi rồi, nó vẫn kêu lạch cạch"));
+        assert!(!kept("symptom", Value::Null, "hôm trước có thợ sửa rồi mà nó vẫn kêu"));
+        assert!(!kept("symptom", Value::Null, "quạt đó thợ đã sửa một lần mà vẫn lắc"));
+        assert!(!kept("symptom", Value::Null, "nó kêu lạch cạch suốt"));
+        assert!(!kept("danger", Value::Null, "thợ coi rồi, không nóng không khét gì"));
+        assert!(!kept("symptom", Value::Null, "Lạch cạch, lắc lư mạnh"));
+        assert!(focus(&json!([fan("symptom")]), "c1", &served(Value::Null, finished), finished).is_some());
+        let booked = "9 giờ sáng mai thợ tới làm nha";
+        assert_eq!(noted(focus(&json!([shower, fan("symptom")]), "c1", &served(Value::Null, booked), booked).unwrap(), &served(Value::Null, booked), booked, "run-2").unwrap()["artifact"]["draft"]["preferred_time"], "9 giờ sáng mai");
+        for said in ["cho thợ qua coi luôn đi", "kêu thợ tới sớm giúp mình", "gửi thợ giúp mình"] { assert!(!kept("symptom", Value::Null, said), "{said}"); }
+        for said in ["thợ tới rồi mà sao chưa làm", "thợ đang làm mà mệt quá", "thợ không tới luôn á"] { assert!(kept("symptom", Value::Null, said), "{said}"); }
     }
 
     #[test]
