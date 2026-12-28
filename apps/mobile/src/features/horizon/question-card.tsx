@@ -26,6 +26,8 @@ type Props = {
   onSkip?: () => void;
 };
 
+const ownWords = /^Khác(?!\p{L})/u;
+
 export function QuestionCard({ question, hint, options, date, onAnswer, onSkip }: Props) {
   const [picked, setPicked] = useState<Date | null>(null);
   const [time, setTime] = useState<string | null>(null);
@@ -58,7 +60,7 @@ export function QuestionCard({ question, hint, options, date, onAnswer, onSkip }
       <TimePicker label="Giờ hẹn" value={time} onChange={setTime} minuteStep={30} placeholder="Chọn giờ (không bắt buộc)" />
     </> : <>
     <View style={styles.options}>
-      {[...options, { id: otherId, label: 'Khác…' }].map(option => {
+      {[...options.filter(option => !ownWords.test(option.label.trim())), { id: otherId, label: 'Khác…' }].map(option => {
         const on = option.id === selected;
         return <Pressable key={option.id} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setSelected(option.id)} style={({ pressed }) => [styles.option, pressed && styles.optionPressed, on && styles.optionOn]}>
           <Text style={[styles.optionText, on && styles.optionTextOn]}>{option.label}</Text>
