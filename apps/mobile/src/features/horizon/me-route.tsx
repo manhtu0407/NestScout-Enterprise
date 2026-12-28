@@ -9,6 +9,7 @@ import { TrailSurface, useTrailActions, useTrailHold } from '@/features/onboardi
 import { readOperatorAccess, kaelTabBarHostPadding, SwipeView } from '@/features/shared';
 import { horizonColors } from '@/theme/palette';
 
+import { sidebarIdentityName } from './account-identity';
 import { handOffKaelTab, KaelTabBar } from './kael-tab-bar';
 import { MeScreen, type MeMode } from './me-screen';
 import { ModePicker, type HorizonMode } from './mode-picker';
@@ -29,8 +30,8 @@ export function MeRoute() {
   const userId = (access.phase === 'client' || access.phase === 'worker') && access.identity === 'verified' ? access.userId : null;
   const mode: MeMode = access.phase === 'worker' ? 'worker' : access.phase === 'client' ? 'client' : 'guest';
   const customer = useCustomerData(userId, mode === 'worker' ? 'settings' : 'all');
-  const customerProfile = mode === 'client' ? customer.data : null;
   const worker = useWorkerData(access.phase === 'worker' && access.identity === 'verified' ? access.userId : null);
+  const identity = { name: customer.data.profile?.display_name.trim() || undefined, avatar: customer.data.avatar };
   const [found, setFound] = useState<{ userId: string; cases: number | null } | null>(null);
   useEffect(() => {
     if (userId === null) return undefined;
@@ -63,9 +64,9 @@ export function MeRoute() {
       <SwipeView testID="me-pages" style={styles.page} onSwipeRight={() => { handOffKaelTab('me', 'community'); router.replace('/community'); }}>
       <MeScreen
         mode={mode}
-        profileName={customerProfile?.profile?.display_name || undefined}
-        avatarUri={customerProfile?.avatar?.uri}
-        avatarHeaders={customerProfile?.avatar?.headers}
+        profileName={sidebarIdentityName(mode === 'worker', identity, worker.data.profile?.display_name)}
+        avatarUri={identity.avatar?.uri}
+        avatarHeaders={identity.avatar?.headers}
         modeLabel={modeLabel}
         unreadCount={unreadCount}
         operatorCases={operatorCases}

@@ -11,6 +11,7 @@ const renderInSafeArea = (ui: React.ReactElement) => render(<SafeAreaProvider in
 
 const mockPush = jest.fn();
 const mockCustomerRead = jest.fn();
+let mockSaved: { profile: { display_name: string } | null; professional?: { display_name: string } } = { profile: null };
 let mockIdentity: { identity: string; userId?: string; phase: string } = { identity: 'verified', userId: 'operator-1', phase: 'client' };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn(), dismissTo: jest.fn() }) }));
@@ -18,14 +19,15 @@ jest.mock('@/features/access', () => ({
   ...jest.requireActual('@/features/access'),
   useAccess: () => ({ ...mockIdentity, setIntent: jest.fn(), signOut: jest.fn(), notice: null, pendingMode: null, switchMode: jest.fn(), cancelModeRequest: jest.fn() }),
 }));
-jest.mock('./use-customer-data', () => ({ useCustomerData: (...args: unknown[]) => { mockCustomerRead(...args); return { data: { profile: null, avatar: null, notifications: [] } }; } }));
-jest.mock('./use-worker-data', () => ({ useWorkerData: () => ({ data: { notifications: [] } }) }));
+jest.mock('./use-customer-data', () => ({ useCustomerData: (...args: unknown[]) => { mockCustomerRead(...args); return { data: { profile: mockSaved.profile, avatar: null, notifications: [] } }; } }));
+jest.mock('./use-worker-data', () => ({ useWorkerData: () => ({ data: { notifications: [], profile: mockSaved.professional } }) }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), readOperatorAccess: jest.fn() }));
 
 const handlers = { onNavigate: jest.fn(), onNotifications: jest.fn(), onChooseMode: jest.fn(), onSignIn: jest.fn(), modeLabel: 'Khách hàng', unreadCount: 0 };
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSaved = { profile: null };
   mockIdentity = { identity: 'verified', userId: 'operator-1', phase: 'client' };
 });
 
@@ -62,6 +64,19 @@ test('the Me tab preloads the account details its rows open in the professional 
   mockIdentity = { identity: 'verified', userId: 'worker-1', phase: 'worker' };
   await renderInSafeArea(<MeRoute />);
   expect(mockCustomerRead).toHaveBeenLastCalledWith('worker-1', 'settings');
+});
+
+test('the Me tab names a professional by the name they saved, and by the professional name once there is one', async () => {
+  jest.mocked(readOperatorAccess).mockResolvedValue(null);
+  mockIdentity = { identity: 'verified', userId: 'worker-1', phase: 'worker' };
+  mockSaved = { profile: { display_name: 'Nguyễn Minh' } };
+  const saved = await renderInSafeArea(<MeRoute />);
+  expect(screen.getByText('Nguyễn Minh')).toBeTruthy();
+  expect(screen.queryByText('Tài khoản của bạn')).toBeNull();
+  await saved.unmount();
+  mockSaved = { profile: { display_name: 'Nguyễn Minh' }, professional: { display_name: 'Thợ Minh' } };
+  await renderInSafeArea(<MeRoute />);
+  expect(screen.getByText('Thợ Minh')).toBeTruthy();
 });
 
 test('the Me tab reads operator access and opens the queue from the entry', async () => {
