@@ -14,6 +14,8 @@ use crate::domain_contract::{CLARIFY, OUTPUT_POLICY, allows_reply};
 const RESEARCH_ATTEMPTS: usize = 3;
 const CLAIM_TOKENS: u64 = 1100;
 const UNSEARCHED: &str = "Kael chưa thực hiện lượt tìm giá mới cho yêu cầu này. Phạm vi đã lưu vẫn được giữ. Chưa có căn cứ để đề xuất một mức giá.";
+const PRICE_SENT: &str = "Báo giá cho yêu cầu vừa gửi";
+const UNPRICED_SENT: &str = "Kael chưa tự tính được giá cho việc này nên chưa có báo giá. Bạn nhắn \"báo giá\" kèm loại việc và số lượng để Kael tra lại, hoặc nhắn \"hủy yêu cầu\" nếu không muốn chờ.";
 const REFINED: &str = "Lượt tra cứu bổ sung cho phạm vi này đã hoàn tất. Kael vẫn chưa có đủ nguồn giá công phù hợp để báo giá.";
 const UNCONFIRMED: &str = "Kael chưa thể xác nhận kết quả của lượt tra giá. Bản nháp vẫn được giữ.";
 const CONFIRMED_SCOPE: &str = "confirmed_market_scope";
@@ -452,7 +454,7 @@ impl Session {
         self.log_step("price_estimate_preview", &args, &researched).await?;
         let Some(found) = self.estimate() else {
             let reason = researched.content["reason"].as_str().unwrap_or("unavailable");
-            return Ok(self.conclude(route, reason, self.line("market_summary", json!({"evidence": researched.content}))).await);
+            return Ok(self.conclude(route, reason, self.line("recovery_refusal", json!({"evidence": researched.content}))).await);
         };
         if found["kind"] != "market_estimate" {
             let single = self.line("market_summary", json!({"evidence": found})).filter(|_| list(&found["selected"]).len() == 1);
@@ -464,6 +466,23 @@ impl Session {
         self.log_step("price_proposal_prepare", &offer, &prepared).await?;
         let status = prepared.content["status"].as_str().unwrap_or(prepared.outcome).to_owned();
         Ok(self.conclude(route, &status, self.priced_line(&found, self.offer())).await)
+    }
+
+    pub async fn price_sent(&self, sent: &Value) -> Result<Outcome, Fault> {
+        let desk = &self.desk;
+        for task in &desk.store.load_context(&desk.conversation, desk.actor.mode, 1, self.signal).await?.tasks { desk.tasks.put(task); }
+        *self.message.borrow_mut() = PRICE_SENT.to_owned();
+        let route = self.rule("recovery_route", json!({"tasks": [sent], "conversation": desk.conversation, "latest": PRICE_SENT})).unwrap_or_default();
+        self.note("kael_price_sent", json!({"route": text_or(&route["route"], "invalid"), "reason": text_or(&route["reason"], "")}));
+        if route["route"] != "recovery" {
+            self.say(self.line("recovery_refusal", json!({"evidence": route})).as_deref().unwrap_or(UNPRICED_SENT));
+            return Ok(self.done().await);
+        }
+        let step = |kind: &str, outcome: Option<&str>| desk.emit(json!({"type": kind, "call_id": "price-sent", "tool": "price_estimate_preview", "label": "Đang tra giá cho yêu cầu vừa gửi", "outcome": outcome}));
+        step("tool_started", None);
+        let priced = self.recover_price(&route).await;
+        step("tool_completed", Some(if self.estimate().is_some() { "succeeded" } else { "unavailable" }));
+        priced
     }
 
     pub async fn refine_price(&self, retry: &Value) -> Result<Result<(String, bool), Outcome>, Fault> {

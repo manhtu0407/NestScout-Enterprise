@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use serde_json::{Value, json};
@@ -26,6 +27,7 @@ pub struct Answer<'a> {
     pub emit: Rc<dyn Fn(Value)>,
     pub signal: Signal,
     pub commercial: Option<&'a Ledger>,
+    pub unpriced: RefCell<Option<Value>>,
 }
 
 const REFUSED: &str = "Hệ thống chưa thực hiện thao tác này vì dữ liệu đã thay đổi hoặc không còn hợp lệ. Chưa có gì thay đổi; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.";
@@ -140,7 +142,10 @@ impl Answer<'_> {
 
     async fn issue_price(&self, outcome: &mut Outcome, task: &Value, request: &str) {
         let Some(commercial) = self.commercial.filter(|_| task["conversation_id"] == self.conversation) else { return };
-        let Some(body) = evaluate(&json!({"operation": "issue_price", "task": task, "request": request})).filter(Value::is_object) else { return };
+        let Some(body) = evaluate(&json!({"operation": "issue_price", "task": task, "request": request})).filter(Value::is_object) else {
+            *self.unpriced.borrow_mut() = Some(task.clone());
+            return;
+        };
         let quote = commercial.read("kael_issue_evidence_quote", body, self.signal).await.unwrap_or_default();
         log(json!({"event": "kael_price_issued", "run_id": self.run, "status": quote["status"].as_str().unwrap_or("unavailable")}));
         self.say(outcome, if quote["status"] == "proposed" {
@@ -171,7 +176,7 @@ impl Answer<'_> {
     }
 }
 
-pub async fn resolve(answer: Answer<'_>) -> Result<Outcome, Fault> {
+pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
     let mut outcome = Outcome::said("");
     let fields = json!({"p_fingerprint": answer.fingerprint});
     if answer.decision == "reject" {
@@ -198,6 +203,7 @@ pub async fn resolve(answer: Answer<'_>) -> Result<Outcome, Fault> {
         if let Some(resource) = resource.filter(|_| answer.commercial.is_some()) {
             let context = answer.store.load_context(answer.conversation, answer.actor.mode, 1, answer.signal).await?;
             if let Some(task) = context.tasks.iter().find(|task| task["id"] == granted["task_id"]) { answer.issue_price(&mut outcome, task, resource).await; }
+            answer.unpriced.take();
         }
         return Ok(outcome);
     }

@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -518,7 +518,7 @@ impl Run<'_> {
                 Outcome::failed(if matches!(&fault, Fault::Provider(error) if error.kind == "budget") { "budget_exhausted" } else { "internal" })
             })
         };
-        if self.quota.get() { outcome = Outcome { status: "completed", text: QUOTA_REPLY.to_owned(), complete: true, error: None, ..outcome }; }
+        if self.quota.get() && !matches!(self.turn.action, Action::Approval { .. }) { outcome = Outcome { status: "completed", text: QUOTA_REPLY.to_owned(), complete: true, error: None, ..outcome }; }
         let mut status = if outcome.status == "completed" { "completed" } else if self.signal.aborted() { "interrupted" } else { outcome.status };
         let persisted = self.store.finish_run(json!({"p_run_id": self.id, "p_status": status, "p_text": outcome.text, "p_complete": outcome.complete, "p_provider": outcome.provider, "p_model": outcome.model,
             "p_input_tokens": outcome.input, "p_output_tokens": outcome.output, "p_steps": outcome.steps, "p_error": outcome.error})).await.is_ok();
@@ -567,8 +567,15 @@ impl Run<'_> {
         let mut config = gateway.config.clone();
         let sovereign = self.sovereign()?;
         if let Action::Approval { kind, id, fingerprint } = &self.turn.action {
-            return approval::resolve(Answer { approval: id, fingerprint, decision: kind, actor: &self.actor, config: &config, store: &self.store, run: &self.id, conversation: &self.conversation,
-                emit, signal: self.signal, commercial: sovereign.as_ref().and_then(|(sovereign, _)| sovereign.commercial.as_ref()) }).await;
+            let (outcome, unpriced) = {
+                let answer = Answer { approval: id, fingerprint, decision: kind, actor: &self.actor, config: &config, store: &self.store, run: &self.id, conversation: &self.conversation,
+                    emit: emit.clone(), signal: self.signal, commercial: sovereign.as_ref().and_then(|(sovereign, _)| sovereign.commercial.as_ref()), unpriced: RefCell::default() };
+                (approval::resolve(&answer).await?, answer.unpriced.take())
+            };
+            let (Some(sent), Some((sovereign, _))) = (unpriced, sovereign) else { return Ok(outcome) };
+            let priced = runtime::price(Turn { actor: self.actor.clone(), config, store: self.store.clone(), sovereign: Some(sovereign), references: false, photo_step: false, answer: None, image: false,
+                scoped_image: false, providers: Vec::new(), run: self.id.clone(), conversation: self.conversation.clone(), signal: self.signal, emit }, &sent).await;
+            return Ok(match priced { Some(priced) => Outcome { text: format!("{}\n\n{}", outcome.text, priced.text), ..priced }, None => outcome });
         }
         let mut providers = Vec::new();
         if let (true, Action::Message { text, media: Some(media) }, Some(inference)) = (self.edge_image, &self.turn.action, gateway.inference()) {

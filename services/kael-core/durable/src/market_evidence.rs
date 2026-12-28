@@ -1234,11 +1234,19 @@ pub(crate) fn skips_question(latest: &str) -> bool {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_notice(status: &str) -> &'static str {
     match status {
-        "insufficient" => "Kael đã tra lại giá cho yêu cầu này nhưng chưa có đủ nguồn giá công độc lập phù hợp, nên chưa có báo giá. Yêu cầu đã gửi vẫn được giữ nguyên và đang chờ báo giá; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ. Bạn có thể nhắn thêm số lượng, loại thiết bị hoặc tình trạng để Kael tra lại. Chưa có lịch hẹn hay thanh toán nào.",
+        "insufficient" => "Kael đã tra giá cho yêu cầu này nhưng chưa có đủ nguồn giá công độc lập phù hợp, nên chưa có báo giá. Yêu cầu đã gửi vẫn được giữ nguyên và đang chờ báo giá; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ. Bạn có thể nhắn thêm số lượng, loại thiết bị hoặc tình trạng để Kael tra lại. Chưa có lịch hẹn hay thanh toán nào.",
         "access_denied" | "unsupported_scope" | "limit" => "Kael chưa thể tra lại giá cho yêu cầu này trong phiên hiện tại. Yêu cầu đã gửi vẫn được giữ nguyên, chưa có báo giá hay lịch hẹn.",
         "recovery_write_unconfirmed" => "Kael chưa xác nhận được trạng thái của lượt tra giá. Hãy kiểm tra lại trên cùng yêu cầu trước khi thử lại; chưa có báo giá hay lịch hẹn.",
-        _ => "Kael chưa hoàn tất lượt tra giá cho yêu cầu này. Yêu cầu đã gửi vẫn được giữ nguyên và bạn có thể thử lại sau; chưa có báo giá hay lịch hẹn.",
+        _ => "Kael chưa hoàn tất lượt tra giá cho yêu cầu này. Yêu cầu đã gửi vẫn được giữ nguyên, chưa có báo giá hay lịch hẹn. Bạn nhắn \"báo giá\" để Kael tra lại.",
     }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn recovery_refusal(evidence: &Value) -> Option<String> {
+    let reason = evidence["reason"].as_str()?;
+    let settled = [ELECTRICAL_DOUBT, DANGER_ANSWER, COVERAGE_ANSWER, STATED_DANGER, "assess_immediate_safety", "photo_hazard_requires_inspection",
+        "seat_count_required", "screen_size_required", "one_job_per_price_required"].contains(&reason);
+    if settled { render_market_estimate(evidence) } else { None }
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -2176,6 +2184,13 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert_eq!(disjoint["supported_totals"], json!([]));
         args["comparable_urls"] = json!(["https://single.vn/gia","https://higher.vn/gia"]);
         assert_eq!(offer_denial(&disjoint, &args)["reason"], "non_overlapping_supported_totals");
+    }
+
+    #[test]
+    fn a_sent_request_hears_what_is_missing_and_never_to_send_it_again() {
+        let told = |reason: &str| recovery_refusal(&json!({"kind": "insufficient", "reason": reason})).unwrap_or_else(|| recovery_notice(reason).to_owned());
+        assert_eq!(told("seat_count_required"), "Kael cần biết sofa có mấy chỗ ngồi để tra đúng mức giá.");
+        assert!(told("sources_unavailable").contains("Bạn nhắn \"báo giá\" để Kael tra lại."));
     }
 
     #[test]

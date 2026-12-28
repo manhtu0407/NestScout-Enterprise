@@ -303,7 +303,7 @@ const openChat = async ({ user = users.customer, mode = 'client', features = ['p
     const operation = internal ?? name.replace('rpc/', '');
     calls.push({ operation, body, lease: init.headers['x-kael-lease'] });
     if (operation === 'kael_knowledge_search') return Response.json(web?.knowledge ?? knowledge);
-    if (!internal) return rest(name);
+    if (!internal) return rest(name, body);
     if (operation === 'kael_edge_start_leased_run' || operation === 'kael_edge_start_photos_run') {
       return Response.json({ ...await memoryStore(db, actor).startRun(body.p_request_id, body.p_conversation_id, body.p_mode ?? 'client', body.p_user_text), runtime: 'edge_wasm' });
     }
@@ -606,7 +606,7 @@ const unsearched = await researchTurn([], [], recoveryAsk, recoveryRpc, submitte
 const unsearchedRun = await unsearched.run();
 assert.equal(unsearched.queries.length, 1);
 assert.equal(unsearched.context.quotes.length, 0);
-assert.doesNotMatch(unsearchedRun.turn.text, /đã tra lại giá/);
+assert.match(unsearchedRun.turn.text, /^Kael chưa hoàn tất lượt tra giá[^]+nhắn "báo giá" để Kael tra lại/);
 const cancelled = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')]], [], recoveryAsk, recoveryRpc, (db, opening) => {
   const context = submitted(db, opening);
   db.tasks.get(context.sourceId).status = 'cancelled';
@@ -616,6 +616,40 @@ const cancelledRun = await cancelled.run();
 assert.equal(cancelled.queries.length, 0);
 assert.equal(cancelled.context.quotes.length, 0);
 assert.deepEqual(cancelledRun.logs.filter(event => event.event === 'kael_recovery_route').map(event => event.reason), ['no_eligible_submitted_request']);
+const sendJob = async (searches, draft, known = {}) => {
+  let requests;
+  const submit = body => {
+    requests.set(sourceRequest, { id: sourceRequest, owner: users.customer.id, key: body.p_submission_key });
+    return sourceRequest;
+  };
+  const chat = await openChat({ features: null, now: december, effects: 'service_request_submit,service_quote_decision', draft, recovery: recoveryRpc, market: searches,
+    rest: (path, body) => Response.json(path === 'rpc/submit_service_request' ? submit(body) : []),
+    setup: (db, opening) => {
+      ({ requests } = db);
+      return { quotes: [], attempts: [], conversation: opening.conversation_id };
+    } });
+  Object.assign(chat.task().artifact, known);
+  const { approval } = await chat.send({ type: 'message', text: 'Gửi yêu cầu này giúp mình' }, [chat.submit, 'Bạn trượt thẻ để gửi nhé.']);
+  const sent = await chat.send({ type: 'approve', approval_id: approval.id, fingerprint: approval.fingerprint }, []);
+  assert.equal(sent.last.type, 'run_completed');
+  assert.match(sent.text, /^Đã gửi yêu cầu dịch vụ/);
+  assert.equal(sent.events.filter(event => event.type === 'message_delta').map(event => event.text).join(''), sent.text);
+  return { ...chat, sent };
+};
+const dripJob = { description: 'Sửa 1 vòi bếp đang rò rỉ nước', location: 'Quận 7' };
+const pricedOnSend = await sendJob([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], dripJob);
+assert.deepEqual([pricedOnSend.queries.length, pricedOnSend.context.attempts.length, pricedOnSend.context.quotes.map(quote => quote.request_id)], [2, 1, [sourceRequest]]);
+assert.match(pricedOnSend.sent.text, /\n\n\*\*Ước tính tiền công tại TP\.HCM:\*\*[^]+\n\n\*\*Mức Kael đề xuất:\*\*[^]+đang chờ bạn trong mục Báo giá/);
+const unsearchedOnSend = await sendJob([], dripJob);
+assert.deepEqual([unsearchedOnSend.queries.length, unsearchedOnSend.context.quotes.length], [1, 0]);
+assert.match(unsearchedOnSend.sent.text, /\n\nKael chưa hoàn tất lượt tra giá/);
+const unpricedOnSend = await sendJob([], { description: 'Sửa vòi sen tắm bị yếu nước', location: 'Quận 7' });
+assert.deepEqual([unpricedOnSend.queries.length, unpricedOnSend.context.attempts.length], [0, 0]);
+assert.match(unpricedOnSend.sent.text, /\n\nKael chưa tự tính được giá cho việc này/);
+const unsafeOnSend = await sendJob([], dripJob, { photo_danger: 'scorch' });
+assert.equal(unsafeOnSend.queries.length, 0);
+assert.match(unsafeOnSend.sent.text, /Thợ cần kiểm tra trực tiếp trước khi báo giá\.$/);
+console.log('A sent request is priced in the same step, and a job without a price says what to do next');
 const photoBuild = (photos, draft, now, checkedAt) => kael.evaluate('image.photos', { photos: photos.map(base64), draft, now, checkedAt });
 const photoDraft = { description: 'Vòi bếp rỉ nước', service_id: 'water' };
 for (const count of [1, 2, 3]) {

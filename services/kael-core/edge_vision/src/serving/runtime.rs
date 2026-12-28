@@ -245,7 +245,7 @@ struct Begun {
     execution: Execution,
 }
 
-pub async fn run(turn: Turn) -> Outcome {
+fn open(turn: Turn) -> (Session, Vec<Provider>, Option<PhotoAnswer>) {
     let Turn { actor, config, store, sovereign, references, photo_step, answer, image, scoped_image, providers, run, conversation, signal, emit } = turn;
     let instructed = sovereign.is_some();
     let guarded = !instructed && references;
@@ -260,6 +260,27 @@ pub async fn run(turn: Turn) -> Outcome {
         estimate: RefCell::default(), refusal: RefCell::default(), researched: Cell::default(), priced: RefCell::default(), proposal: RefCell::default(), items: RefCell::default(), claims: RefCell::default(),
         question: Cell::default(), photos: RefCell::default(), asked: RefCell::default(),
     };
+    (session, providers, answer)
+}
+
+pub async fn price(turn: Turn, sent: &Value) -> Option<Outcome> {
+    let (session, ..) = open(turn);
+    let desk = &session.desk;
+    if !session.quoting() || !desk.config.allows("service_quote_decision") { return None; }
+    desk.emit(json!({"type": "message_delta", "text": "\n\n"}));
+    let reason = match session.price_sent(sent).await {
+        Ok(outcome) if outcome.status == "completed" => return Some(outcome),
+        Ok(outcome) => outcome.error.unwrap_or("internal").to_owned(),
+        Err(fault) => fault.describe(),
+    };
+    session.note("kael_price_sent_failed", json!({"reason": reason}));
+    let text = session.line("recovery_notice", json!({"status": "unavailable"})).unwrap_or_else(|| CLARIFY.to_owned());
+    desk.emit(json!({"type": "message_delta", "text": text}));
+    Some(Outcome { status: "completed", text, complete: true, error: None, ..session.tally.borrow().clone() })
+}
+
+pub async fn run(turn: Turn) -> Outcome {
+    let (session, providers, answer) = open(turn);
     match session.converse(providers, answer).await {
         Ok(outcome) => outcome,
         Err(Fault::Provider(error)) => session.fail(provider_failure(&error, session.clock.aborted() && !session.client.aborted())),

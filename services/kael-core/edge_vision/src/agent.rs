@@ -4,7 +4,7 @@ use crate::community_screen::{rules_only_verdict, verdict_request};
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard, unanswered};
 use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{acknowledgement_only, answers_open_draft, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
+use crate::market_evidence::{acknowledgement_only, answers_open_draft, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
 use crate::memory;
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
@@ -181,6 +181,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "offer_summary" => Some(json!(render_offer(&input["evidence"], &input["offer"])?)),
         "answers_open_draft" => Some(json!(answers_open_draft(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?))),
         "acknowledgement_only" => Some(json!(acknowledgement_only(input["latest"].as_str()?))),
+        "recovery_refusal" => Some(json!(recovery_refusal(&input["evidence"])?)),
         "recovery_notice" => Some(json!(recovery_notice(input["status"].as_str()?))),
         "recovery_route" => Some(recovery_route(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?)),
         "recovery_offer" => recovery_offer(&input["evidence"], input["task_id"].as_str()?),
