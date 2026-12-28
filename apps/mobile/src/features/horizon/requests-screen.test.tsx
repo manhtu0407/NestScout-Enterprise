@@ -41,6 +41,15 @@ test('a new price from the worker offers a direct way to read and decide it', as
   expect(screen.queryByLabelText('Xem báo giá mới của Kiểm tra bình nóng lạnh')).toBeNull();
 });
 
+test('a worker waiting to go on shows as the next step and opens the order from the card', async () => {
+  const paused: ServiceRequest = { ...awaiting, stage: 'active', step: 4, status: 'Thợ xin làm tiếp', awaitingResume: true, pendingSubmission: undefined };
+  await render(<RequestsScreen onBack={jest.fn()} requests={[paused]} />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Đang làm, 1' }));
+  expect(screen.getByText('Việc của bạn')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Xem và đồng ý làm tiếp Kiểm tra bình nóng lạnh'));
+  expect(screen.getByText('Thông tin yêu cầu')).toBeTruthy();
+});
+
 test('the progress bar names the current step and opens the full step list on its own', async () => {
   await render(<RequestsScreen onBack={jest.fn()} requests={[awaiting]} />);
   expect(screen.queryByText('Ghép thợ')).toBeNull();
@@ -72,6 +81,7 @@ test.each<[keyof typeof requestStateImages, Partial<ServiceRequest>]>([
   ['inspect', {}],
   ['quote', { step: 1, status: 'Có báo giá mới', quoteCount: 1, pendingSubmission: undefined }],
   ['quote', { step: 4, stage: 'active', status: 'Thợ gửi báo giá mới', awaitingScope: true, pendingSubmission: undefined }],
+  ['inspect', { step: 4, stage: 'active', status: 'Thợ xin làm tiếp', awaitingResume: true, pendingSubmission: undefined }],
   ['waiting', { step: 0, status: 'Đề xuất giá đang tạm khoá', quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined }],
   ['done', { stage: 'done', step: 6, status: 'Đã hoàn tất', pendingSubmission: undefined }],
   ['cancelled', { stage: 'done', step: 0, status: 'Đã hủy yêu cầu', closed: 'cancelled', pendingSubmission: undefined }],

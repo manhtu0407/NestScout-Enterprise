@@ -205,6 +205,12 @@ function pendingScopeFor(activity: Records['activity'], requestId: string): type
   return job && activity.changes.some(change => change.job_id === job.id && change.decision === 'pending' && canApproveScope(change)) ? pendingScopeProgress : undefined;
 }
 
+const pendingResumeProgress = { status: 'Thợ xin làm tiếp', nextAction: 'Mở chi tiết rồi bấm Đồng ý làm tiếp để thợ tiếp tục.', awaitingResume: true };
+
+function pendingResumeFor(activity: Records['activity'], jobId: string | undefined): typeof pendingResumeProgress | undefined {
+  return activity.pauses.some(pause => pause.job_id === jobId && pause.resume_requested) ? pendingResumeProgress : undefined;
+}
+
 function pendingSubmissionFor(activity: Records['activity'], requestId: string): ServiceRequest['pendingSubmission'] {
   const job = activity.jobs.find(item => item.request_id === requestId && item.stage === 'submitted');
   const submission = job ? activity.submissions.find(item => item.job_id === job.id && item.decision === 'pending') : undefined;
@@ -246,7 +252,8 @@ export function toRequestViews(records: Records, now: Date, language: Language =
       ...(request.photo_note ? { photoNote: request.photo_note } : {}),
       createdLabel: sent,
       preferredVisitAt: request.preferred_visit_at ?? null,
-      worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed, ...(job && workStarted(job.stage) ? { started: true } : {}) } : undefined,
+      worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed, ...(job && (workStarted(job.stage) || records.activity.pauses.some(pause => pause.job_id === job.id && pause.started)) ? { started: true } : {}) } : undefined,
+      ...pendingResumeFor(records.activity, job?.id),
       ...pendingScopeFor(records.activity, request.id),
       pendingSubmission: pendingSubmissionFor(records.activity, request.id),
       ...(booking ? { booking: toBookingView(booking, now) } : hold && !job

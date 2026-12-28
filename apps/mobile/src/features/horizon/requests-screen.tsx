@@ -43,6 +43,7 @@ export type ServiceRequest = {
   quoteCount?: number;
   unverifiedProposal?: boolean;
   awaitingScope?: boolean;
+  awaitingResume?: boolean;
   step: number;
   nextAction: string;
   description: string;
@@ -112,8 +113,8 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
   const [stepsOpen, setStepsOpen] = useState(false);
   const [visitOpen, setVisitOpen] = useState(false);
   const submission = onDecideSubmission ? request.pendingSubmission : undefined;
-  const needsYou = submission !== undefined || request.awaitingScope === true || (Boolean(request.quoteCount) && !request.unverifiedProposal);
-  const stateArt = cancelled ? 'cancelled' : finished ? 'done' : submission ? 'inspect' : needsYou ? 'quote' : 'waiting';
+  const needsYou = submission !== undefined || request.awaitingScope === true || request.awaitingResume === true || (Boolean(request.quoteCount) && !request.unverifiedProposal);
+  const stateArt = cancelled ? 'cancelled' : finished ? 'done' : submission || (request.awaitingResume && !request.awaitingScope) ? 'inspect' : needsYou ? 'quote' : 'waiting';
   const canPickVisit = !bookingStatusUnavailable && request.stage === 'waiting' && !request.worker && !request.bookingHold && !request.booking && onSetPreferredVisit !== undefined;
   const visitLabel = request.worker ? localize('Lịch hẹn', 'Appointment') : localize('Mong muốn', 'Preferred time');
   const visitValue = request.preferredVisitAt
@@ -162,6 +163,9 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           </PressScale> : null}
       {request.awaitingScope && !expanded ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem báo giá mới của ${request.title}`, "Review the new price for " + (request.title))} onPress={onToggle} style={styles.action}>
         <Text style={styles.actionLabel}>{localize("Xem báo giá và quyết định", "Review the new price")}</Text>
+      </PressScale> : null}
+      {request.awaitingResume && !request.awaitingScope && !expanded ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem và đồng ý làm tiếp ${request.title}`, "Review and let work continue on " + (request.title))} onPress={onToggle} style={styles.action}>
+        <Text style={styles.actionLabel}>{localize("Xem và đồng ý làm tiếp", "Review and let work continue")}</Text>
       </PressScale> : null}
         {request.quoteCount ? (
           <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem báo giá của ${request.title}`, "View quotes for " + (request.title))} onPress={() => onViewQuotes?.()} style={styles.action}>

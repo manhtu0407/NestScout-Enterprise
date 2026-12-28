@@ -303,6 +303,16 @@ test('Customer sees the held Worker before payment, without falsely showing an a
   expect(view?.bookingHold).toEqual({ expiresAt: hoursAhead(1), agreedAmountMinor: 450000, currency: 'VND' });
 });
 
+test('a paused job asks the customer only once the worker wants to go on, and keeps that work had started', () => {
+  const card = { job_id: 'j1', request_id: 'r1', profile_id: 'p1', display_name: 'Thợ Minh', saved: false, review_rating: null, listed: true };
+  const view = (patch: object) => toRequestViews({ requests: [request], quotes: [], workers: [card], activity: { ...emptyActivity, jobs: [job('paused')],
+    pauses: [{ job_id: 'j1', category: 'ordinary_interruption' as const, resume_requested: false, safety_cleared: false, ...patch }] } }, now)[0];
+  expect(view({})).toMatchObject({ status: 'Công việc đang tạm dừng' });
+  expect(view({})?.awaitingResume).toBeUndefined();
+  expect(view({})?.worker?.started).toBeUndefined();
+  expect(view({ resume_requested: true, started: true })).toMatchObject({ status: 'Thợ xin làm tiếp', awaitingResume: true, worker: { started: true } });
+});
+
 test('an itemized price waiting for the customer replaces the job status until it is decided', () => {
   const change = { id: 'c1', job_id: 'j1', sequence: 1, old_scope: 'Sửa vòi', old_amount_minor: 600000, new_scope: 'Thay vòi', new_amount_minor: 1000000, currency: 'VND' as const,
     rationale: 'Vòi hỏng', basis: 'worker_itemized' as const, decision: 'pending' as const, labour_minor: 600000, materials: [] };

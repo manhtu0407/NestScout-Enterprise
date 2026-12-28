@@ -12,9 +12,10 @@ export type CaseOutcome = 'accepted' | 'revision_requested' | 'resolved' | 'decl
 export type SupportCase = { id: string; job_id: string; kind: string; reason: string; status?: 'open' | 'resolved'; outcome?: CaseOutcome | null };
 
 const caseOutcomes: readonly string[] = ['accepted', 'revision_requested', 'resolved', 'declined'];
-export type JobPause = { job_id: string; category: 'ordinary_interruption' | 'safety_concern'; resume_requested: boolean; safety_cleared: boolean };
+export type JobPause = { job_id: string; category: 'ordinary_interruption' | 'safety_concern'; resume_requested: boolean; safety_cleared: boolean; started?: true };
 export type CustomerActivity = { jobs: CustomerJob[]; submissions: Submission[]; cases: SupportCase[]; changes: ScopeChange[]; reports: JobReport[]; pauses: JobPause[] };
 
+const priorStages: readonly string[] = ['assigned', 'en_route', 'arrived', 'working'];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const apiRowLimit = 1000;
@@ -59,11 +60,12 @@ async function readPauses(userId: string, jobs: CustomerJob[], signal: AbortSign
     const job = typeof row.job_id === 'string' ? listed.get(row.job_id) : undefined;
     if (!job || job.stage !== 'paused' || seen.has(job.id)
       || (row.category !== 'ordinary_interruption' && row.category !== 'safety_concern')
+      || !priorStages.includes(String(row.prior_stage))
       || typeof row.resume_requested !== 'boolean' || typeof row.safety_cleared !== 'boolean'
       || (row.category === 'ordinary_interruption' && row.safety_cleared)
       || (row.category === 'safety_concern' && row.resume_requested && !row.safety_cleared)) throw new Error('Invalid pauses');
     seen.add(job.id);
-    return { job_id: job.id, category: row.category as JobPause['category'], resume_requested: row.resume_requested, safety_cleared: row.safety_cleared };
+    return { job_id: job.id, category: row.category as JobPause['category'], resume_requested: row.resume_requested, safety_cleared: row.safety_cleared, ...(row.prior_stage === 'working' ? { started: true as const } : {}) };
   });
   if (jobs.some(job => job.stage === 'paused' && !seen.has(job.id))) throw new Error('Invalid pauses');
   return pauses;
