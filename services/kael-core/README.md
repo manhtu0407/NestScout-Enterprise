@@ -72,21 +72,26 @@ enables Live Evaluation or bypasses its approvals or budget.
 
 | File | Responsibility |
 | --- | --- |
-| `src/gateway.ts` | HTTP boundary: JWT verification, request validation, run start/replay, NDJSON streaming, disconnect handling |
-| `src/runtime.ts` | Bounded plan–act–observe loop and the approval resolution path |
-| `src/context.ts` | System prompt, capability notes, known tasks and the history window |
-| `src/model.ts` | Provider-neutral transcript, error classification and fallback rules |
-| `src/anthropic.ts`, `src/deepseek.ts` | Provider adapters (streaming, tools, stop reasons, usage) |
-| `src/perplexity.ts` | Perplexity Search API adapter used by the `web_search` tool |
-| `src/tools.ts` | Trusted capability registry and strict argument validation |
-| `src/policy.ts` | Independent tool authorization and approval fingerprints |
-| `src/executor.ts` | Executes authorized tools through Supabase with the caller's JWT |
-| `src/tasks.ts` | Task state machine shared with the SQL transition table |
-| `src/store.ts` | Persistence port: user-scoped reads, and the eight named server RPCs for Kael-internal writes |
-| `src/events.ts` | Runtime event contract |
-| `src/config.ts`, `src/sse.ts` | Environment configuration and SSE parsing |
-| `src/knowledge-contract.ts`, `src/knowledge-cases.ts`, `src/knowledge-sources.ts` | Validated, versioned Vietnamese source corpus and provenance registry |
-| `src/intelligence.ts` | Caller-scoped retrieval, provisional estimate preview and inactive learning boundary |
+| `src/gateway.ts`, `src/local.ts` | Host adapter for the Rust module, and the loader the Node tests and scripts use |
+
+The Rust files below are in `edge_vision/src/serving/` unless the path says otherwise.
+
+| File | Responsibility |
+| --- | --- |
+| `gateway.rs`, `entry.rs` | HTTP boundary: JWT verification, request validation, run start/replay, NDJSON streaming, disconnect handling |
+| `host.rs`, `call.rs` | Commands sent to the host adapter and the calls the scripts and tests make |
+| `runtime.rs`, `approval.rs` | Bounded plan–act–observe loop and the approval resolution path |
+| `context.rs` | System prompt, capability notes, known tasks and the history window |
+| `model.rs`, `provider.rs` | Provider-neutral transcript, error classification and fallback rules |
+| `anthropic.rs`, `deepseek.rs`, `sse.rs` | Provider adapters (streaming, tools, stop reasons, usage) and SSE parsing |
+| `search.rs`, `market.rs` | Perplexity search used by the `web_search` tool and by price research |
+| `tools.rs`, `durable/src/policy.rs` | Trusted capability registry, strict argument validation and tool authorization |
+| `executor.rs`, `workflow.rs` | Execute authorized tools and approved effects through Supabase with the caller's JWT |
+| `durable/src/tasks.rs` | Task state machine shared with the SQL transition table |
+| `store.rs` | Persistence port: user-scoped reads and the named server RPCs for Kael-internal writes |
+| `config.rs` | Environment configuration |
+| `corpus.rs`, `lookup.rs`, `durable/src/knowledge.rs` | Validated, versioned Vietnamese source corpus, provenance registry and caller-scoped retrieval |
+| `durable/src/market_evidence.rs` | Price rules, evidence checks and the wording of price results |
 
 Persistence lives in `supabase/migrations/20261103130000_create_kael_runtime.sql`.
 Conversations, messages, runs, tasks and task events are owner-readable through RLS;
