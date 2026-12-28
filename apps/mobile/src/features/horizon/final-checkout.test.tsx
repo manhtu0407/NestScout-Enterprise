@@ -51,6 +51,15 @@ test('a worker sees who still has to confirm, and the job learns that the checko
   expect(onOpened).toHaveBeenCalledWith(true);
 });
 
+test('a finished order with an open support case tells the customer why paying is on hold', async () => {
+  jest.mocked(financeRpc).mockResolvedValue({ state: 'unavailable' });
+  const view = await render(<FinalCheckout userId="customer" jobId="job" audience="customer" caseOpen />);
+  expect(await screen.findByText('Tạm dừng thanh toán cho đến khi nhân viên xử lý xong hồ sơ hỗ trợ. Bạn chưa cần trả tiền lúc này.')).toBeTruthy();
+  expect(screen.queryByText('Chọn thanh toán tiền mặt')).toBeNull();
+  await view.rerender(<FinalCheckout userId="customer" jobId="job" audience="customer" />);
+  expect(screen.queryByText('Thanh toán')).toBeNull();
+});
+
 const preview = (discount: string, payable: string, promotion_bps: number) => ({
   ok: true, json: async () => ({ state: 'preview', gross: '1000000', discount, payable, promotion_bps }),
 }) as Response;

@@ -141,7 +141,7 @@ export function ActiveCheckout({ userId, jobId }: { userId: string; jobId: strin
   </View>;
 }
 
-export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: string; jobId: string; audience: 'customer' | 'worker'; onOpened?: (opened: boolean) => void }) {
+export function FinalCheckout({ userId, jobId, audience, caseOpen = false, onOpened }: { userId: string; jobId: string; audience: 'customer' | 'worker'; caseOpen?: boolean; onOpened?: (opened: boolean) => void }) {
   const [checkout, setCheckout] = useState<Checkout>();
   const [amount, setAmount] = useState('');
   const [revision, setRevision] = useState(0);
@@ -228,7 +228,8 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
     }
   }
 
-  if (checkout?.state === 'unavailable' && audience === 'customer') return null;
+  const onHold = checkout?.state === 'unavailable' && audience === 'customer' && caseOpen;
+  if (checkout?.state === 'unavailable' && audience === 'customer' && !onHold) return null;
   if (checkout === undefined && !failure) return null;
   const order = checkout && 'reference' in checkout ? checkout : null;
   const worker = audience === 'worker';
@@ -240,7 +241,7 @@ export function FinalCheckout({ userId, jobId, audience, onOpened }: { userId: s
   const pricing = order ?? (ready ? checkout.preview : undefined);
   const promotion = pricing?.promotion_bps === 1499 ? ' 14,99%' : pricing?.promotion_bps === 1000 ? ' 10%' : '';
   const saving = !worker && pricing && pricing.discount !== '0' ? { label: `Ưu đãi NestScout${promotion}`, amount: pricing.discount } : null;
-  const status = order === null
+  const status = onHold ? 'Tạm dừng thanh toán cho đến khi nhân viên xử lý xong hồ sơ hỗ trợ. Bạn chưa cần trả tiền lúc này.' : order === null
     ? worker ? collecting ? 'Đã tự động nghiệm thu' : 'Chưa có giao dịch để xác nhận.' : needsSignature ? 'Ký xác nhận trước khi trả tiền.' : 'Chọn cách trả tiền cho thợ.'
     : order.method === 'enterprise_qr' && order.state === 'awaiting_payment' ? 'Chờ xác minh khoản thanh toán QR'
       : order.state === 'awaiting_payment' && order.confirmed ? `Bạn đã xác nhận. Đang chờ ${worker ? 'khách' : 'thợ'} xác nhận.`

@@ -264,7 +264,8 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
             ) : null}
             {activity?.data.jobs.filter(job => job.request_id === request.id).map(job => <View key={job.id} style={styles.detail}>
               {job.stage !== 'assigned' && job.stage !== 'en_route' ? <ArrivalPanel key={activity.userId + job.id} jobId={job.id} userId={activity.userId} waiting={job.stage === 'arrived'} /> : null}
-              {activity.financeEnabled && (job.stage === 'completed' ? <FinalCheckout key={activity.userId} userId={activity.userId} jobId={job.id} audience="customer" />
+              {activity.financeEnabled && (job.stage === 'completed' ? <FinalCheckout key={activity.userId} userId={activity.userId} jobId={job.id} audience="customer"
+                caseOpen={activity.data.cases.some(item => item.job_id === job.id && item.status === 'open')} />
                 : <ActiveCheckout key={activity.userId} userId={activity.userId} jobId={job.id} />)}
               <Text style={styles.detailTitle}>{localize("Phạm vi và hỗ trợ công việc", "Job scope and support")}</Text>
               <CustomerJobActivity userId={activity.userId} job={job} showSubmissionDecisions={false} language="vi" onFailure={workflowMessage}
