@@ -5,6 +5,7 @@ use crate::policy::confirmable_tools;
 use crate::runctx::{Fail, RunContext, text_of};
 use crate::store::Outcome;
 use crate::tasks::task_view;
+use crate::util::open_price_basis;
 
 pub fn failure_message(code: &str) -> &'static str {
     match code {
@@ -478,7 +479,7 @@ fn pricing_gate_allows(tool: &str, args: &Value) -> bool {
     !requires_verified_pricing
         || (args["pricing_basis"] == "production_catalog" && args["production_price_verified"] == true)
         || (matches!(tool, "service_quote_decision" | "worker_offer_decision")
-            && args["pricing_basis"] == "kael_evidence" && args["kael_evidence_ready"] == true)
+            && open_price_basis(&args["pricing_basis"]) && args["kael_evidence_ready"] == true)
 }
 
 pub fn execute_approved_effect(ctx: &RunContext, approval_id: &str, approval: &Value) -> Effect {
@@ -854,6 +855,11 @@ mod tests {
             assert!(!pricing_gate_allows(tool, &json!({"decision": decision, "pricing_basis": "production_catalog", "production_price_verified": false})));
             assert!(!pricing_gate_allows(tool, &json!({"decision": decision, "pricing_basis": "malformed", "production_price_verified": true})));
             assert!(pricing_gate_allows(tool, &json!({"decision": decision, "pricing_basis": "production_catalog", "production_price_verified": true})));
+        }
+        for basis in ["kael_evidence", "staff_quote"] {
+            assert!(pricing_gate_allows("service_quote_decision", &json!({"decision": "accepted", "pricing_basis": basis, "kael_evidence_ready": true})));
+            assert!(!pricing_gate_allows("service_quote_decision", &json!({"decision": "accepted", "pricing_basis": basis, "kael_evidence_ready": false})));
+            assert!(!pricing_gate_allows("scope_change_decision", &json!({"decision": "approved", "pricing_basis": basis, "kael_evidence_ready": true})));
         }
         assert!(pricing_gate_allows("scope_change_decision", &json!({"decision": "rejected", "pricing_basis": "local_fixture"})));
         assert!(pricing_gate_allows("worker_offer_decision", &json!({"decision": "decline", "pricing_basis": "local_fixture"})));

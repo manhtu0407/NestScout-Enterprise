@@ -5,7 +5,7 @@ use super::host::{Response, Signal, wall_ms};
 use super::store::Rest;
 use super::text::{clip, encode, hash, safe_integer, text_or, words};
 use crate::calendar::{cause, instant, moment};
-use crate::util::{iso_from_ms, money, parse_iso_ms, vietnam_time};
+use crate::util::{iso_from_ms, money, open_price_basis, parse_iso_ms, vietnam_time};
 
 pub struct Plan {
     pub summary: String,
@@ -35,7 +35,7 @@ pub fn verified_pricing(basis: &Value, verified: &Value) -> bool {
 pub fn pricing_allowed(tool: &str, args: &Value) -> bool {
     let commits = matches!((tool, args["decision"].as_str()), ("service_quote_decision", Some("accepted")) | ("worker_offer_decision", Some("accept")) | ("scope_change_decision", Some("approved")));
     !commits || verified_pricing(&args["pricing_basis"], &args["production_price_verified"])
-        || (tool != "scope_change_decision" && args["pricing_basis"] == "kael_evidence" && args["kael_evidence_ready"] == true)
+        || (tool != "scope_change_decision" && open_price_basis(&args["pricing_basis"]) && args["kael_evidence_ready"] == true)
 }
 
 fn basis_label(basis: &Value, worker: bool) -> &'static str {
@@ -43,6 +43,8 @@ fn basis_label(basis: &Value, worker: bool) -> &'static str {
         Some("local_fixture") => "Dữ liệu thử nghiệm, không phải giao dịch thật",
         Some("kael_evidence") if worker => "Khách đã chấp nhận mức giá này, có nguồn tham khảo",
         Some("kael_evidence") => "Kael đề xuất, có nguồn tham khảo",
+        Some("staff_quote") if worker => "Khách đã chấp nhận mức giá này, do nhân viên NestScout báo",
+        Some("staff_quote") => "Nhân viên NestScout báo giá",
         _ => "Không rõ",
     }
 }
@@ -84,7 +86,7 @@ impl Desk {
     }
 
     async fn evidence_ready(&self, basis: &Value, quote: &Value, version: &Value) -> Result<bool, Trouble> {
-        if basis != "kael_evidence" { return Ok(false); }
+        if !open_price_basis(basis) { return Ok(false); }
         Ok(self.call("kael_evidence_quote_ready", json!({"p_quote_id": quote, "p_version": version})).await? == true)
     }
 

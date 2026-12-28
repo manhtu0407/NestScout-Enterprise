@@ -1277,8 +1277,8 @@ pub(crate) fn skips_question(latest: &str) -> bool {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_notice(status: &str) -> &'static str {
     match status {
-        "insufficient" => "Kael chưa có đủ nguồn giá công độc lập cho việc này nên chưa có báo giá. Yêu cầu của bạn vẫn được giữ, chưa có thợ hay lịch hẹn. Bạn nhắn \"tra lại giá\" để Kael tìm thêm nguồn khác, hoặc \"hủy yêu cầu\" nếu không muốn chờ.",
-        "bounded_research_completed" => "Hôm nay Kael đã tra hết các nguồn giá công phù hợp mà vẫn chưa đủ để báo giá. Yêu cầu của bạn vẫn được giữ, chưa có thợ hay lịch hẹn. Ngày mai bạn nhắn \"tra lại giá\", Kael tra lại từ đầu; nếu không muốn chờ, nhắn \"hủy yêu cầu\".",
+        "insufficient" => "Kael chưa có đủ nguồn giá công độc lập cho việc này nên chưa có báo giá. Yêu cầu của bạn vẫn được giữ, chưa có thợ hay lịch hẹn. Nhân viên NestScout cũng thấy yêu cầu này và có thể báo giá. Bạn nhắn \"tra lại giá\" để Kael tìm thêm nguồn khác, hoặc \"hủy yêu cầu\" nếu không muốn chờ.",
+        "bounded_research_completed" => "Hôm nay Kael đã tra hết các nguồn giá công phù hợp mà vẫn chưa đủ để báo giá. Yêu cầu của bạn vẫn được giữ, chưa có thợ hay lịch hẹn. Nhân viên NestScout cũng thấy yêu cầu này và có thể báo giá. Ngày mai bạn nhắn \"tra lại giá\", Kael tra lại từ đầu; nếu không muốn chờ, nhắn \"hủy yêu cầu\".",
         "access_denied" | "unsupported_scope" | "limit" => "Kael chưa thể tra lại giá cho yêu cầu này trong phiên hiện tại. Yêu cầu đã gửi vẫn được giữ nguyên, chưa có báo giá hay lịch hẹn.",
         "quoted" => "Yêu cầu này đã có giá trong mục Báo giá. Bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ.",
         "recovery_write_unconfirmed" => "Kael chưa xác nhận được trạng thái của lượt tra giá. Hãy kiểm tra lại trên cùng yêu cầu trước khi thử lại; chưa có báo giá hay lịch hẹn.",
@@ -1287,7 +1287,7 @@ pub(crate) fn recovery_notice(status: &str) -> &'static str {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-const NO_RATE: &str = "Kael chưa có bảng giá cho loại việc này, nên yêu cầu đang chờ: chưa có giá và NestScout chưa tìm thợ. Bạn có thể giữ yêu cầu, hoặc nhắn \"hủy yêu cầu\" nếu không muốn chờ.\n\nViệc Kael báo giá được ngay: vệ sinh máy lạnh, sửa vòi nước bị rò, thay vòi nước, thay keo viền chậu rửa bếp, thay ổ cắm hay công tắc, tổng vệ sinh nhà, giặt sofa, treo tivi, thay ổ khóa.";
+const NO_RATE: &str = "Kael chưa có bảng giá cho loại việc này, nên nhân viên NestScout sẽ xem yêu cầu và báo giá. Có giá thì bạn nhận thông báo và mở mục Báo giá: bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ. Nếu không muốn chờ, bạn nhắn \"hủy yêu cầu\".\n\nViệc Kael báo giá được ngay: vệ sinh máy lạnh, sửa vòi nước bị rò, thay vòi nước, thay keo viền chậu rửa bếp, thay ổ cắm hay công tắc, tổng vệ sinh nhà, giặt sofa, treo tivi, thay ổ khóa.";
 
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_refusal(evidence: &Value) -> Option<String> {
@@ -1554,9 +1554,9 @@ pub(crate) fn submission_price_summary(artifact: &Value) -> String {
 pub(crate) fn sending_price_summary(artifact: &Value) -> String {
     let unsafe_job = crate::photo_evidence::hazardous(artifact) || stated_danger(artifact).is_some();
     let next = match recovery_scope(artifact) {
-        _ if unsafe_job => "Thợ cần kiểm tra trực tiếp trước khi có giá cho việc này.",
+        _ if unsafe_job => "Thợ cần kiểm tra trực tiếp nên Kael không tra giá. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
         Ok(_) => "Gửi xong Kael tra giá ngay, bạn chấp nhận giá trước rồi NestScout mới tìm thợ.",
-        Err("unsupported_service_scope") => "Kael chưa có bảng giá cho loại việc này nên gửi xong vẫn phải chờ, NestScout chưa tìm thợ khi chưa có giá.",
+        Err("unsupported_service_scope") => "Kael chưa có bảng giá cho loại việc này. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
         Err("quantity_not_confirmed_in_request") => "Mô tả chưa có số lượng hoặc diện tích nên Kael chưa tra giá được. Bạn nhắn thêm, ví dụ \"1 cái\" hoặc \"60 m2\", trước khi gửi để có giá ngay.",
         Err("service_scope_not_unique") => "Mô tả đang gộp nhiều việc nên Kael chưa tra giá được. Bạn tách mỗi việc thành một yêu cầu để có giá ngay.",
         Err(_) => "Mô tả chưa ghi rõ một việc và số lượng nên Kael chưa tra giá được. Bạn nhắn thêm trước khi gửi để có giá ngay.",
@@ -1734,17 +1734,17 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     if estimate["kind"] != "market_estimate" {
         return Some(match estimate["reason"].as_str() {
             Some("assess_immediate_safety") => "Kael cần làm rõ dấu hiệu nguy hiểm trước khi xem xét giá. Nếu nguy hiểm đang xảy ra, hãy rời vị trí không an toàn và gọi hỗ trợ khẩn cấp từ nơi an toàn.",
-            Some("photo_hazard_requires_inspection") => "Ảnh bạn gửi có dấu hiệu nguy hiểm nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp trước khi báo giá.",
-            Some(ELECTRICAL_DOUBT) => "Kael chưa chắc tình trạng điện ở chỗ này nên không tra giá. Thợ cần kiểm tra trực tiếp trước khi báo giá. Nếu chỗ đó nóng, khét, tóe lửa, giật hoặc dính nước, hãy ngừng dùng.",
+            Some("photo_hazard_requires_inspection") => "Ảnh bạn gửi có dấu hiệu nguy hiểm nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu.",
+            Some(ELECTRICAL_DOUBT) => "Kael chưa chắc tình trạng điện ở chỗ này nên không tra giá. Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu. Nếu chỗ đó nóng, khét, tóe lửa, giật hoặc dính nước, hãy ngừng dùng.",
             Some(DANGER_ANSWER) => "Kael cần biết chỗ đó có an toàn không trước khi tra giá.",
             Some(COVERAGE_ANSWER) => "Kael cần biết diện tích bạn nêu là cả nhà hay một phần trước khi tra giá.",
-            Some(STATED_DANGER) => "Bạn cho biết có dấu hiệu nguy hiểm hoặc chưa chắc là an toàn, nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp trước khi báo giá.",
-            Some("professional_assessment_required") => "Hạng mục này cần xem điều kiện thực tế nên Kael chưa báo giá được. Bạn có thể gửi yêu cầu kèm vài ảnh và mô tả ngắn để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
+            Some(STATED_DANGER) => "Bạn cho biết có dấu hiệu nguy hiểm hoặc chưa chắc là an toàn, nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu.",
+            Some("professional_assessment_required") => "Hạng mục này cần xem điều kiện thực tế nên Kael chưa báo giá được. Bạn có thể gửi yêu cầu kèm vài ảnh và mô tả ngắn để nhân viên NestScout báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required") =>
                 "Kael chưa tra giá vì chưa rõ phạm vi hoặc số lượng. Bạn nhắn cụ thể cần làm gì và làm mấy cái, Kael tra giá ngay. Bạn cũng có thể gửi yêu cầu trước; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("price_question_required") => "Gửi yêu cầu xong Kael tra giá ngay. Muốn xem giá trước khi gửi, bạn nhắn \"tra giá\".",
             Some("unsupported_capacity_or_equipment") =>
-                "Kael chưa có mức giá chung cho loại máy hoặc công suất này. Bạn có thể gửi yêu cầu để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
+                "Kael chưa có mức giá chung cho loại máy hoặc công suất này. Bạn có thể gửi yêu cầu để nhân viên NestScout báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("seat_count_required") => "Kael cần biết sofa có mấy chỗ ngồi để tra đúng mức giá.",
             Some("screen_size_required") => "Kael cần biết tivi bao nhiêu inch để tra đúng mức giá.",
             Some("one_job_per_price_required") => "Yêu cầu này đang có nhiều hơn một việc nên Kael chưa tra giá. Hãy tách riêng từng việc để có mức giá đúng.",
@@ -1752,7 +1752,7 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
                 "Kael chưa tra giá vì số lượng bạn vừa nhắn khác với số trong yêu cầu đang soạn. Bạn nhắn tổng số cần làm, Kael sửa yêu cầu rồi tra giá ngay.",
             Some("current_matching_service_draft_required") =>
                 "Kael chưa tra giá vì yêu cầu đang soạn chưa ghi đúng việc này. Bạn nhắn việc cần làm và số lượng, Kael sửa yêu cầu rồi tra giá ngay.",
-            Some("bounded_research_completed") => "Hôm nay Kael đã tra hết các nguồn giá công phù hợp cho việc này mà vẫn chưa đủ để báo giá. Ngày mai bạn nhắn \"tra lại giá\", Kael tra lại từ đầu. Bạn cũng có thể gửi yêu cầu để NestScout giữ lại; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
+            Some("bounded_research_completed") => "Hôm nay Kael đã tra hết các nguồn giá công phù hợp cho việc này mà vẫn chưa đủ để báo giá. Ngày mai bạn nhắn \"tra lại giá\", Kael tra lại từ đầu. Bạn cũng có thể gửi yêu cầu để nhân viên NestScout báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("retrieve_relevant_case_first") => "Kael cần làm rõ vấn đề để xác định đúng hạng mục trước khi tra giá.",
             _ => "Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn nhắn \"tra lại giá\" để Kael tìm thêm nguồn khác.",
         }.to_owned());

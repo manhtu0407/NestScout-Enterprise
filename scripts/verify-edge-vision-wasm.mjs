@@ -434,23 +434,26 @@ const refusals = async (...input) => { const chat = await handBack(...input); as
 assert.match(await refusals('assigned', 2), /job_changed/);
 assert.match(await refusals('arrived', 3), /worker_already_arrived/);
 assert.match(await refusals('assigned', 3, { pending: [{ id: crypto.randomUUID() }] }), /open_change_proposal_must_be_settled_first/);
-const offerCard = async (card, other = '', taken = []) => {
+const offerCard = async (card, other = '', taken = [], basis = 'kael_evidence') => {
   const [invitation, quote] = [crypto.randomUUID(), crypto.randomUUID()];
   const chat = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'worker_offer_decision,job_change_request', rest: path => {
     if (path === 'rpc/accept_or_hold_service_invitation' || path === 'rpc/accept_or_hold_outcome') return Response.json({ kind: 'job', id: activeJob });
     if (path.startsWith('service_jobs')) return Response.json([{ id: activeJob, request_id: invitation, stage: 'assigned', version: 1 }]);
-    if (path === 'rpc/worker_offers') return Response.json([{ invitation_id: invitation, quote_id: quote, quote_version: 1, scope: 'Vệ sinh 1 máy lạnh', amount_minor: 165000, currency: 'VND', basis: 'kael_evidence', expires_at: '2099-01-01T00:00:00Z' }]);
+    if (path === 'rpc/worker_offers') return Response.json([{ invitation_id: invitation, quote_id: quote, quote_version: 1, scope: 'Vệ sinh 1 máy lạnh', amount_minor: 165000, currency: 'VND', basis, expires_at: '2099-01-01T00:00:00Z' }]);
     if (path === 'rpc/worker_job_cards') return Response.json([{ kind: 'offer', ref_id: invitation, description: 'Vệ sinh 1 máy lạnh', preferred_visit_at: null, ...card }, ...taken.map(([id, , at]) => ({ kind: 'job', ref_id: id, title: 'Thay vòi lavabo', preferred_visit_at: at }))]);
     if (path === 'rpc/worker_jobs') return Response.json(taken.map(([id, stage]) => ({ job_id: id, stage })));
     return Response.json(path === 'rpc/kael_evidence_quote_ready' ? true : []);
   } });
   const { approval } = await chat.send({ type: 'message', text: 'Nhận việc này' }, [['task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' }],
     () => ['worker_offer_decision', { task_id: [...chat.db.tasks.keys()].at(-1), invitation_id: invitation, quote_id: quote, quote_version: 1, decision: 'accept', other_time: other }], 'Bạn xem thẻ nhé.']);
-  return { wanted: approval.details['Khách muốn làm'], asked: approval.details['Bạn xin đến lúc'], clash: approval.details['Trùng lịch'], told: JSON.stringify(chat.seen.at(-1)).includes('schedule_clash'), accepted: await chat.send({ type: 'approve', approval_id: approval.id, fingerprint: approval.fingerprint }, []) };
+  return { source: approval.details['Cơ sở báo giá'], wanted: approval.details['Khách muốn làm'], asked: approval.details['Bạn xin đến lúc'], clash: approval.details['Trùng lịch'], told: JSON.stringify(chat.seen.at(-1)).includes('schedule_clash'), accepted: await chat.send({ type: 'approve', approval_id: approval.id, fingerprint: approval.fingerprint }, []) };
 };
 const plainOffer = await offerCard({ preferred_visit_at: '2098-12-30T02:00:00Z' });
 assert.deepEqual([plainOffer.wanted, plainOffer.asked, plainOffer.accepted.approval], ['09:00 30/12/2098', undefined, undefined]);
 assert.deepEqual([(await offerCard({ description: 'Vệ sinh 1 máy lạnh\nThời gian mong muốn: Sáng Thứ Tư 30/12/2026' })).wanted, (await offerCard({})).wanted], ['Sáng Thứ Tư 30/12/2026', undefined]);
+const staffOffer = await offerCard({}, '', [], 'staff_quote');
+assert.equal(staffOffer.source, 'Khách đã chấp nhận mức giá này, do nhân viên NestScout báo');
+assert.equal(staffOffer.accepted.last.type, 'run_completed');
 const laterOffer = await offerCard({ preferred_visit_at: '2098-12-30T02:00:00Z' }, '18:00 Thứ Ba 30/12/2098');
 assert.deepEqual([laterOffer.wanted, laterOffer.asked], ['09:00 30/12/2098', '18:00 30/12/2098, khách phải đồng ý']);
 assert.deepEqual([laterOffer.accepted.approval.summary, laterOffer.accepted.approval.details['Lịch đề nghị']], ['Đề nghị đổi lịch', '18:00 30/12/2098']);
@@ -461,6 +464,17 @@ const busyOffer = await offerCard(visitAt, '', [[crypto.randomUUID(), 'assigned'
 assert.deepEqual([busyOffer.clash, busyOffer.told], ['Bạn đã có việc "Thay vòi lavabo" lúc 10:30 30/12/2098.', true]);
 const freeOffer = await offerCard(visitAt, '', [[crypto.randomUUID(), 'assigned', '2098-12-30T04:00:00Z'], [crypto.randomUUID(), 'completed', '2098-12-30T02:00:00Z']]);
 assert.equal(freeOffer.clash, undefined);
+const staffPriced = { id: crypto.randomUUID(), description: 'Vệ sinh 1 máy giặt', location: 'Quận 7', created_at: '2026-12-01T00:00:00Z', cancelled_at: null };
+const staffQuote = { id: crypto.randomUUID(), request_id: staffPriced.id, version: 1, scope: 'Vệ sinh 1 máy giặt, chỉ gồm tiền công', amount_minor: 350000, currency: 'VND', basis: 'staff_quote', accepted_at: null, rejected_at: null, expires_at: '2099-01-01T00:00:00Z' };
+const quoted = await openChat({ draft: null, opening: null, features: null, effects: 'service_quote_decision', rest: path => Response.json(path.startsWith('service_requests') ? [staffPriced]
+  : path.startsWith('service_quotes') ? [staffQuote] : path === 'rpc/kael_evidence_quote_ready' ? true : []) });
+const staffCard = await quoted.send({ type: 'message', text: 'Mình đồng ý giá này' }, [['customer_requests', { limit: 5 }],
+  ['task_create', { title: 'Chấp nhận giá', kind: 'workflow_action', status: 'running', note: '' }],
+  () => ['service_quote_decision', { task_id: [...quoted.db.tasks.keys()].at(-1), quote_id: staffQuote.id, quote_version: 1, decision: 'accepted' }], 'Bạn trượt thẻ nhé.']);
+assert.deepEqual([staffCard.approval.details['Cơ sở báo giá'], staffCard.approval.args?.pricing_basis], ['Nhân viên NestScout báo giá', undefined]);
+staffQuote.rejected_at = '2026-12-02T00:00:00Z';
+await quoted.send({ type: 'message', text: 'Mình chưa ưng giá đó' }, [['customer_requests', { limit: 5 }], 'Nhân viên đang xem lại.']);
+assert.match(JSON.stringify(quoted.seen.at(-1)), /Never call pricing_recovery_start for it/);
 console.log('A worker can hand a job back, sees the conduct points first, and is refused once at the door');
 const gone = [['open', '2099-01-01T00:00:00Z', null], ['expired', '2026-01-01T00:00:00Z', null], ['cancelled', '2026-01-01T00:00:00Z', 'request_cancelled']]
   .map(([state, expires_at, closed_reason]) => ({ id: crypto.randomUUID(), request_id: crypto.randomUUID(), state, expires_at, closed_reason }));
@@ -697,7 +711,7 @@ for (const [answer, searched, danger] of [['Không, vẫn bình thường', true
     [0, 'Chỗ đó có nóng, khét, tóe lửa, tê tay hoặc dính nước không?', ['Có dấu hiệu đó', 'Không, vẫn bình thường', 'Mình không chắc']], answer);
   assert.deepEqual([chat.answered.reviews.includes('admission'), chat.queries.length > 0, chat.task().artifact.understanding.danger, chat.answered.question], [false, searched, danger, undefined], answer);
   if (searched) assert.match(chat.answered.turn.text, /Ước tính tiền công/);
-  else assert.match(chat.answered.turn.text, /kiểm tra trực tiếp trước khi báo giá/);
+  else assert.match(chat.answered.turn.text, /Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu/);
 }
 const homeText = 'nha 60m2 tong ve sinh het bao nhieu tien';
 const homeKnowledge = knowledgeOf(serviceCases.find(item => item.case_id === 'cleaning.whole-home'));
@@ -865,15 +879,15 @@ assert.deepEqual([looseOnSend.named('submit_service_request').length, looseOnSen
 const unpricedOnSend = await sendJob([], { description: 'Sửa vòi sen tắm bị yếu nước', location: 'Quận 7' });
 assert.deepEqual([unpricedOnSend.queries.length, unpricedOnSend.context.attempts.length], [0, 0]);
 assert.match(unpricedOnSend.card, /Kael chưa có bảng giá cho loại việc này/);
-assert.match(unpricedOnSend.sent.text, /\n\nKael chưa có bảng giá cho loại việc này[^]+nhắn "hủy yêu cầu"/);
+assert.match(unpricedOnSend.sent.text, /\n\nKael chưa có bảng giá cho loại việc này, nên nhân viên NestScout sẽ xem yêu cầu và báo giá\.[^]+nhắn "hủy yêu cầu"/);
 const uncountedOnSend = await sendJob([], { description: 'Sửa vòi bếp đang rò rỉ nước', location: 'Quận 7' });
 assert.equal(uncountedOnSend.queries.length, 0);
 assert.match(uncountedOnSend.card, /chưa có số lượng hoặc diện tích/);
 assert.match(uncountedOnSend.sent.text, /\n\nKael chưa tự tính được giá cho việc này/);
 const unsafeOnSend = await sendJob([], dripJob, { photo_danger: 'scorch' });
 assert.equal(unsafeOnSend.queries.length, 0);
-assert.match(unsafeOnSend.card, /Thợ cần kiểm tra trực tiếp trước khi có giá/);
-assert.match(unsafeOnSend.sent.text, /Thợ cần kiểm tra trực tiếp trước khi báo giá\.$/);
+assert.match(unsafeOnSend.card, /Thợ cần kiểm tra trực tiếp nên Kael không tra giá\. Gửi xong, nhân viên NestScout sẽ báo giá/);
+assert.match(unsafeOnSend.sent.text, /Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu\.$/);
 console.log('A sent request is priced in the same step, and a job without a price says what to do next');
 const photoBuild = (photos, draft, now, checkedAt) => kael.evaluate('image.photos', { photos: photos.map(base64), draft, now, checkedAt });
 const photoDraft = { description: 'Vòi bếp rỉ nước', service_id: 'water' };
