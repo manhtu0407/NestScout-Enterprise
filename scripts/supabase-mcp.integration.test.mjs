@@ -2517,7 +2517,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       assert.equal(earnings.length, 1, 'the accepted job is recorded as earned work');
       assert.equal(one(`select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','nestscout_private') and c.relname ~* '(ledger|payout_request)';`), '0', 'no ledger or payout request exists');
       assert.equal(one(`select count(*) from nestscout_private.job_settlements where job_id='${jobId}';`), '0', 'acceptance without a confirmed deposit opens no settlement');
-      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${workerA.id}') and a.status='consumed' and a.outcome='succeeded';`), '4', 'four non-commercial confirmed effects were verified after pricing gates refused local acceptance');
+      assert.equal(one(`select string_agg(a.tool, ',' order by a.decided_at) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${workerA.id}') and a.status='consumed' and a.outcome='succeeded';`), 'service_request_submit,worker_job_advance,worker_job_advance,work_submission_decision,work_submission_decision', 'only these non-commercial confirmed effects were verified after pricing gates refused local acceptance');
     } finally {
       assert.equal(runtime.verify().id, stack.id);
       const ids = accounts.map(user => `'${user.id}'`).join(',') || 'null';
