@@ -4,8 +4,8 @@ use super::executor::{Desk, Trouble, UNREADABLE, cut, merge, row_read, same, too
 use super::host::{Response, Signal, wall_ms};
 use super::store::Rest;
 use super::text::{clip, encode, hash, safe_integer, text_or, words};
-use crate::calendar::moment;
-use crate::util::{iso_from_ms, money, parse_iso_ms, parse_user_instant_ms, vietnam_time};
+use crate::calendar::{cause, instant, moment};
+use crate::util::{iso_from_ms, money, parse_iso_ms, vietnam_time};
 
 pub struct Plan {
     pub summary: String,
@@ -58,6 +58,10 @@ fn stage_label(stage: &Value) -> String {
 }
 
 const WANTED: &str = "\nThời gian mong muốn: ";
+pub const CLASH: &str = "Trùng lịch";
+const VISIT_GAP_MS: i64 = 2 * 3_600_000;
+const KEPT_CUSTOMER: &str = "Nếu thợ không tới được vào giờ đó, thợ trả lại việc và NestScout tự tìm thợ khác với đúng giá này, bạn không phải đặt lại. Quá giờ mà thợ chưa tới, bạn mở Yêu cầu của tôi rồi bấm \"Mời thợ khác\". Muốn chọn giờ khác thì bạn nhắn mình.";
+const KEPT_WORKER: &str = "Nếu bạn không làm được theo giờ này, bạn nhắn mình để xin khách giờ khác hoặc trả việc cho thợ khác.";
 
 fn when(value: &Value) -> String {
     vietnam_time(value.as_str().unwrap_or_default())
@@ -134,11 +138,23 @@ impl Desk {
             json!({"task_id": task["id"], "submission_id": submission["id"], "job_version": job["version"], "decision": args["decision"], "reason": reason}))
     }
 
+    async fn warn_of_clash(&self, details: &mut Value, at: Option<i64>, job: &Value) -> Result<(), Trouble> {
+        let Some(at) = at.filter(|_| !self.actor.is_customer()) else { return Ok(()) };
+        let [cards, jobs] = self.together(["worker_job_cards", "worker_jobs"]).await?;
+        let ahead = |id: &Value| id != job && jobs.iter().any(|row| row["job_id"] == *id && !matches!(row["stage"].as_str(), Some("submitted" | "completed")));
+        let near = cards.iter().filter(|row| row["kind"] == "job" && ahead(&row["ref_id"]))
+            .filter_map(|row| Some((row["preferred_visit_at"].as_str().and_then(parse_iso_ms)?, row)))
+            .filter(|(visit, _)| (visit - at).abs() < VISIT_GAP_MS).min_by_key(|(visit, _)| (visit - at).abs());
+        if let Some((visit, row)) = near { details[CLASH] = json!(format!("Bạn đã có việc \"{}\" lúc {}.", cut(&row["title"], 80), vietnam_time(&iso_from_ms(visit)))); }
+        Ok(())
+    }
+
     async fn plan_change(&self, task: &Value, args: &Value) -> Planned {
         let (kind, reason, raw) = (words(&args["kind"]), words(&args["reason"]).trim().to_owned(), words(&args["proposed_for"]).trim().to_owned());
         let moving = kind == "reschedule";
+        let reason = if moving { cause(&reason) } else { reason };
         let at = if moving {
-            let Some(at) = parse_user_instant_ms(&raw).filter(|at| *at > wall_ms()) else { return Ok(Err("proposed_time_invalid")) };
+            let Some(at) = instant(&raw, wall_ms()) else { return Ok(Err("proposed_time_invalid")) };
             iso_from_ms(at)
         } else if raw.is_empty() { String::new() } else { return Ok(Err("cancellation_takes_no_time")) };
         let job = self.row(&row_read("service_jobs", "id,request_id,stage,version", "id", &args["job_id"])).await?;
@@ -150,6 +166,7 @@ impl Desk {
         if moving {
             details["Lịch hiện tại"] = json!(match &request { None => UNREADABLE.to_owned(), Some(row) if row["preferred_visit_at"].is_string() => when(&row["preferred_visit_at"]), Some(_) => "Chưa chốt giờ cụ thể".to_owned() });
             details["Lịch đề nghị"] = json!(vietnam_time(&at));
+            self.warn_of_clash(&mut details, parse_iso_ms(&at), &job["id"]).await?;
         }
         details["Sau khi xác nhận"] = json!(if moving { "Đề nghị chỉ được gửi đi. Lịch chỉ thay đổi khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định." } else { "Đề nghị chỉ được gửi đi. Việc chỉ bị hủy khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định." });
         plan_of(if moving { "Đề nghị đổi lịch" } else { "Đề nghị hủy việc" }, details,
@@ -174,6 +191,7 @@ impl Desk {
         };
         let mut details = json!({"Công việc": described(request.as_ref()), "Đề nghị": if moving { "Đổi lịch" } else { "Hủy việc" }, "Lý do": cut(&change["reason"], 300), "Quyết định của bạn": chosen});
         if moving { details["Lịch đề nghị"] = json!(vietnam_time(&at)); }
+        if moving && decision == "agreed" { self.warn_of_clash(&mut details, parse_iso_ms(&at), &job["id"]).await?; }
         details["Sau khi xác nhận"] = json!(match (decision.as_str(), moving) {
             ("agreed", true) => "Lịch hẹn đổi sang thời gian đề nghị. Hệ thống có thể từ chối nếu lịch bị trùng hoặc công việc đã sang bước khác.",
             ("agreed", false) => "Việc bị hủy và bên kia được thông báo. Việc hoàn tiền, nếu có, chỉ được ghi nhận khi hệ thống xác nhận; chưa có khoản phạt nào được áp dụng.",
@@ -248,13 +266,16 @@ impl Desk {
         let mut details = json!({"Phạm vi": cut(&offer["scope"], 300), "Giá đã thỏa thuận": money(&offer["amount_minor"])});
         if let Some(wanted) = wanted { details["Khách muốn làm"] = json!(wanted); }
         let other = text_or(&args["other_time"], "").trim();
+        let mut visit = card["preferred_visit_at"].as_str().and_then(parse_iso_ms);
         if accept && !other.is_empty() {
-            let Some(at) = parse_user_instant_ms(other).filter(|at| *at > wall_ms()) else { return Ok(Err("proposed_time_invalid")) };
+            let Some(at) = instant(other, wall_ms()) else { return Ok(Err("proposed_time_invalid")) };
+            visit = Some(at);
             if card["preferred_visit_at"].as_str().and_then(parse_iso_ms) != Some(at) {
                 bound["other_time"] = json!(iso_from_ms(at));
                 details["Bạn xin đến lúc"] = json!(format!("{}, khách phải đồng ý", vietnam_time(&iso_from_ms(at))));
             }
         }
+        if accept { self.warn_of_clash(&mut details, visit, &Value::Null).await?; }
         merge(&mut details, &json!({"Lời mời hết hạn": when(&offer["expires_at"]), "Cơ sở báo giá": basis_label(&offer["basis"], true)}));
         if accept { details["Sau khi xác nhận"] = json!(if ready { "Hệ thống kiểm tra lời mời và xác nhận việc được giao cho bạn. Chưa phát sinh thanh toán." } else { "Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh." }); }
         plan_of(if accept { "Nhận việc" } else { "Từ chối lời mời" }, details, bound)
@@ -301,6 +322,7 @@ impl Desk {
 
     pub async fn follow(&self, done: &Value) -> Option<String> {
         if done["other_time"].is_string() { return self.ask_other_time(done).await; }
+        if done["change_id"].is_string() { return (done["decision"] == "declined").then(|| if self.actor.is_customer() { KEPT_CUSTOMER } else { KEPT_WORKER }.to_owned()); }
         if !done["submission_id"].is_string() { return Some(self.follow_worker(done).await.to_owned()); }
         let submission = self.row(&row_read("service_submissions", "job_id", "id", &done["submission_id"])).await.ok()??;
         self.next_payment(&submission["job_id"]).await

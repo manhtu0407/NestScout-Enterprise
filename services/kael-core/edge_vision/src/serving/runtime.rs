@@ -645,7 +645,7 @@ impl Session {
         let (mut language, source) = reply_language(&message, personal.as_ref());
         let lowered = message.to_lowercase();
         if sovereign && language.is_none() && !lowered.contains("tiếng anh") && !lowered.contains("english") { language = opening_language(&message).filter(|found| *found == "vi"); }
-        let today = crate::calendar::today(wall_ms());
+        let today = format!("{}{}", crate::calendar::today(wall_ms()), crate::calendar::meant(&message, wall_ms()));
         let mut system = Prompt { actor: &desk.actor, offered: &offered, tasks: &tasks, conversation: &desk.conversation, today: &today, personal: personal.as_ref(), message: &message,
             sovereign, image: self.image, photo_step: self.guided }.system();
         if sovereign {

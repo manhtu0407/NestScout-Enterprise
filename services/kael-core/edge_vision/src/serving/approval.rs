@@ -257,7 +257,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
             answer.say(&mut outcome, &text);
             if submit && !reconciling { answer.schedule(text_or(&args["preferred_time"], ""), resource).await; }
             if submit { answer.issue_price(&mut outcome, &completion["task"], resource).await; }
-            if tool == "worker_job_advance" || (tool == "worker_offer_decision" && args["other_time"].is_string()) || (tool == "work_submission_decision" && args["decision"] == "accepted") { *answer.advanced.borrow_mut() = Some(args.clone()); }
+            if tool == "worker_job_advance" || (tool == "worker_offer_decision" && args["other_time"].is_string()) || (tool == "work_submission_decision" && args["decision"] == "accepted") || (tool == "job_change_decision" && args["decision"] == "declined") { *answer.advanced.borrow_mut() = Some(args.clone()); }
         }
         "failed" => {
             answer.say(&mut outcome, if closed && submit { "Hệ thống chưa nhận yêu cầu này nên chưa có yêu cầu nào được gửi. Việc Kael theo dõi yêu cầu này đã được đóng trước đó." } else { copy.refused });

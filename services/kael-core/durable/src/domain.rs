@@ -40,6 +40,14 @@ mod tests {
     }
 
     #[test]
+    fn water_near_a_burnt_outlet_is_answered_too() {
+        use crate::domain_contract::leaks_nearby;
+        assert!(leaks_nearby("vòi rửa chén đang rỉ nước tùm lum mà ổ điện kế bên có mùi khét"));
+        assert!(!leaks_nearby("Ổ điện có mùi khét, vòi kế bên không rỉ nước"));
+        assert!(!leaks_nearby("Ổ cắm đang có mùi khét và tia lửa."));
+    }
+
+    #[test]
     fn tools_follow_the_admitted_scope() {
         for tool in crate::policy::registry() {
             assert!(!Scope::Deny.admits_tool(&tool));

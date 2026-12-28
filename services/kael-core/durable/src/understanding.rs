@@ -147,7 +147,8 @@ mod turn {
     type Subjects = std::collections::HashSet<(&'static str, &'static str)>;
 
     fn held(task: &Value) -> Subjects {
-        subjects(&[&task["artifact"]["draft"]["description"], &task["artifact"]["understanding"]["price_job"]["text"]].into_iter().filter_map(Value::as_str).collect::<Vec<_>>().join(". "))
+        let draft = &task["artifact"]["draft"]["description"];
+        subjects(&[if draft.is_string() { draft } else { &task["title"] }, &task["artifact"]["understanding"]["price_job"]["text"]].into_iter().filter_map(Value::as_str).collect::<Vec<_>>().join(". "))
     }
 
     fn priced(reading: &Value) -> bool { matches!(reading["price"].as_str(), Some("now" | "after")) }
@@ -788,6 +789,19 @@ mod tests {
         }
         let vague = read(json!({"scope": "service", "danger": "none", "price": "none", "ask": ["item"]}), "coi giúp em");
         assert_eq!(asking("coi giúp em", &vague, json!([other("s1", "sofa"), other("w1", "water")]), json!({"topic": "item"})).unwrap_err(), "one_open_draft_required");
+    }
+
+    #[test]
+    fn a_task_without_a_draft_yet_is_recognised_by_its_title() {
+        let first = "t cúp cầu dao r, hết khét r. giờ kêu thợ tới sửa luôn 2 cái đi";
+        let asked = json!({"understanding": {"danger": "unclear", "coverage": null, "ask": [], "price_request": first, "price_job": {"job": null, "text": first, "quantity": 2},
+            "asked": [{"topic": "danger", "options": ["Có dấu hiệu đó", "Không, vẫn bình thường", "Mình không chắc"], "run_id": RUN, "state": "waiting"}]}});
+        let mut bare = task(asked);
+        bare["title"] = json!("Sửa ổ điện bị khét cạnh vòi rỉ nước");
+        let latest = "ko, ý là cái vòi với cái ổ điện á, 1 ổ thôi. hết khét r, ko nóng";
+        assert_eq!(focus(&json!([bare.clone()]), "c1", &outlet(latest), latest).map(|task| task["id"].clone()), Some(json!("t1")));
+        bare["title"] = json!("Vệ sinh máy lạnh");
+        assert!(focus(&json!([bare]), "c1", &outlet(latest), latest).is_none());
     }
 
     #[test]

@@ -112,7 +112,7 @@ const SCOPES: &[Scope] = &[
         focus: "thông tắc ống thoát nước ngưng máy lạnh nhỏ nước trong phòng",
         title: "Kiểm tra và thông đường thoát nước ngưng của máy lạnh",
         unit: Unit::Machine, actions: &["thong tac", "thong ong", "thong duong"],
-        subjects: &[], variants: &[],
+        subjects: &[], counted: &["cai", "chiec"], variants: &[],
         exclusions: "Không gồm vật tư, thay bơm, nạp gas, sửa điện hoặc làm việc ở vị trí khó tiếp cận.",
         ..BASE
     },
@@ -121,7 +121,7 @@ const SCOPES: &[Scope] = &[
         focus: "vệ sinh máy lạnh treo tường gồm dàn lạnh và dàn nóng",
         title: "Vệ sinh máy lạnh treo tường, gồm dàn lạnh và dàn nóng",
         unit: Unit::Machine, actions: &["ve sinh", "bao duong", "bao tri"],
-        subjects: &["may lanh", "dieu hoa"], variants: &[],
+        subjects: &["may lanh", "dieu hoa"], counted: &["cai", "chiec"], variants: &[],
         exclusions: "Không gồm nạp gas, thay linh kiện, sửa chữa, tháo lắp hay di dời máy, hoặc vị trí cần thang dây, giàn giáo.",
         service_labor: true,
         excluded: &["am tran", "tu dung", "ap tran", "cassette", "giau tran", "ong gio", "multi", "trung tam",
@@ -1506,6 +1506,8 @@ pub(crate) fn sending_price_summary(artifact: &Value) -> String {
         _ if unsafe_job => "Thợ cần kiểm tra trực tiếp trước khi có giá cho việc này.",
         Ok(_) => "Gửi xong Kael tra giá ngay, bạn chấp nhận giá trước rồi NestScout mới tìm thợ.",
         Err("unsupported_service_scope") => "Kael chưa có bảng giá cho loại việc này nên gửi xong vẫn phải chờ, NestScout chưa tìm thợ khi chưa có giá.",
+        Err("quantity_not_confirmed_in_request") => "Mô tả chưa có số lượng hoặc diện tích nên Kael chưa tra giá được. Bạn nhắn thêm, ví dụ \"1 cái\" hoặc \"60 m2\", trước khi gửi để có giá ngay.",
+        Err("service_scope_not_unique") => "Mô tả đang gộp nhiều việc nên Kael chưa tra giá được. Bạn tách mỗi việc thành một yêu cầu để có giá ngay.",
         Err(_) => "Mô tả chưa ghi rõ một việc và số lượng nên Kael chưa tra giá được. Bạn nhắn thêm trước khi gửi để có giá ngay.",
     };
     offered_price(artifact).unwrap_or_else(|| format!("Gửi yêu cầu chưa có báo giá. {next} Chưa chốt giá hoặc đặt lịch."))
@@ -1716,7 +1718,7 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
         bands.iter().filter_map(|band| Some(span(band[0].as_u64()?, band[1].as_u64()?)))
             .collect::<Vec<_>>().join(" và ")
     });
-    let gap = if bands.is_some() { " Các nguồn đưa ra những khoảng tách biệt; giá nằm giữa các khoảng này chưa có căn cứ." } else { "" };
+    let gap = if bands.is_some() { " Giá các nơi công bố chênh nhau rõ, nên bạn xem kỹ phần gồm và không gồm trước khi quyết định." } else { "" };
     Some(format!("**Ước tính tiền công tại TP.HCM:** {price} cho {units} {unit}. {scope}. {excluded}\n\n{uncertainty}{gap} Đây là mức tham khảo. Nguồn: {}.", urls.join(" · ")))
 }
 
@@ -2522,7 +2524,7 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let intent = research_intent(&args, latest, [&item].into_iter(), None, "conversation").unwrap();
         assert_eq!((intent.units, intent.variant), (2, Some("1 HP")));
         assert!(matches!(research_intent(&args, "Vệ sinh 2 cái giá bao nhiêu?", [&item].into_iter(), None, "conversation"),
-            Err("explicit_current_price_request_and_quantity_required")));
+            Err("current_matching_service_draft_required")));
         let sink = json!({"case_id":"plumbing.sink-seal","units":2,"scope_confirmed":true});
         let sink_item = json!({"source_id":"plumbing.sink-seal","source_kind":"synthetic_case","citation_ref":"kael:example"});
         assert!(matches!(research_intent(&sink, "Thay keo 2 mét tới giá bao nhiêu?", [&sink_item].into_iter(), None, "conversation"),
@@ -2540,6 +2542,8 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
             (3, "Vệ sinh 3 máy lạnh giá bao nhiêu?", "Vệ sinh 3 máy lạnh treo tường 1 ngựa, gồm 2 máy Daikin và 1 máy Panasonic"),
             (2, "Vệ sinh 1 máy lạnh phòng khách, 1 máy lạnh phòng ngủ giá bao nhiêu?", "Vệ sinh 2 máy lạnh treo tường 1 ngựa"),
             (2, "ủa giá bao nhiêu vậy", "Vệ sinh 2 máy lạnh treo tường 1 ngựa (1 máy phòng khách, 1 máy phòng ngủ)"),
+            (1, "giá nhiêu cậu", "Vệ sinh máy lạnh treo tường 1.5 ngựa phòng khách, 1 cái, lâu chưa vệ sinh."),
+            (2, "vệ sinh 2 cái máy lạnh treo tường giá nhiêu", "Vệ sinh máy lạnh treo tường 1 ngựa, 1 cái phòng khách, 1 cái phòng ngủ"),
         ] {
             let mut asked = drafted(description);
             assert_eq!(intent_for(&args(units), latest, Some(&asked)).map(|intent| intent.units), Ok(units), "{latest} / {description}");
@@ -2656,7 +2660,7 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert_eq!(actual["max_vnd"], 400_000);
         assert_eq!(actual["observed_bands"], json!([[220000,220000],[350000,400000]]));
         let rendered = render_market_estimate(&actual).unwrap();
-        assert!(rendered.contains("những khoảng tách biệt"));
+        assert!(rendered.contains("chênh nhau rõ"));
         assert!(rendered.contains("220.000 VND và 350.000–400.000 VND cho 2 vòi"), "{rendered}");
         assert!(validated_offer(&actual, &json!({"amount_minor":300000,"standard_scope_confirmed":true,
             "rationale":"The observed bands leave this requested amount unsupported by either source.",
@@ -2906,6 +2910,8 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let routed = recovery_route(&json!([sent, water]), "c1", "Báo giá thay ổ cắm giúp mình");
         assert_eq!((routed["case_id"].as_str(), routed["units"].as_u64()), (Some("electrical.outlet-replace"), Some(2)), "{routed}");
         let both = submitted("task-4", "electric", "Thay 1 ổ cắm và 1 công tắc");
+        assert!(sending_price_summary(&both["artifact"]).contains("đang gộp nhiều việc"));
+        assert!(sending_price_summary(&submitted("task-6", "aircon", "Vệ sinh máy lạnh treo tường phòng khách")["artifact"]).contains("chưa có số lượng"));
         assert_eq!(recovery_route(&json!([both]), "c1", "Báo giá giúp mình")["reason"], "service_scope_not_unique");
         let mut burnt = submitted("task-5", "electric", "Thay 2 ổ cắm phòng khách");
         burnt["artifact"]["photo_danger"] = json!("scorch");

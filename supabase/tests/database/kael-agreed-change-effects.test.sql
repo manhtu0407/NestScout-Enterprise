@@ -474,12 +474,21 @@ begin
   return (v_ctx ->> 'task')::uuid;
 end;
 $$;
+select set_config('test.unclear', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 96, 91)::text, true);
+update nestscout_private.kael_approvals set status = 'superseded' where task_id = current_setting('test.unclear')::uuid;
 select set_config('test.over', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 91, 91)::text, true);
 select set_config('test.overworker', public.tst_open('00000000-0000-4000-8000-0000000000b2', 'worker', 92, 91)::text, true);
-select set_config('test.other', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 93, 92)::text, true);
+select set_config('test.earlier', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 97, 92)::text, true);
+select set_config('test.newer', public.tst_ctx('00000000-0000-4000-8000-0000000000c3', 'client', 93)::text, true);
+select is(public.tst_propose('00000000-0000-4000-8000-0000000000c3', current_setting('test.newer')::jsonb, 'job_change_request', jsonb_build_object('job_id',
+  '50000000-0000-4000-8000-000000000092', 'job_version', 1, 'kind', 'cancel', 'proposed_for', '', 'reason', 'Đổi ý'), 'd') #> '{closed,0}' ->> 'id',
+  current_setting('test.earlier'), 'A newer card names the older card for the same job that it closed');
+select is((select t.status || '/' || a.status from public.kael_tasks t join nestscout_private.kael_approvals a on a.task_id = t.id
+  where t.id = current_setting('test.earlier')::uuid), 'cancelled/superseded', 'The older card for the same job can no longer be confirmed');
+select public.kael_finish_run('00000000-0000-4000-8000-0000000000c3', (current_setting('test.newer')::jsonb ->> 'run')::uuid, 'completed', 'Bạn xác nhận nhé', true, null, null, 0, 0, 1, null);
+select set_config('test.other', current_setting('test.newer')::jsonb ->> 'task', true);
 select set_config('test.named', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 94, null)::text, true);
 select set_config('test.live', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 95, null)::text, true);
-select set_config('test.unclear', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 96, 91)::text, true);
 select is((select count(*) from public.kael_tasks where id in (current_setting('test.over')::uuid, current_setting('test.overworker')::uuid,
   current_setting('test.other')::uuid, current_setting('test.unclear')::uuid) and status = 'waiting_for_approval')::integer, 4, 'Four cards wait for an answer before the order ends');
 update public.kael_tasks set title = 'Phản hồi đơn ' || (select order_reference from public.service_jobs where id = '50000000-0000-4000-8000-000000000091'),

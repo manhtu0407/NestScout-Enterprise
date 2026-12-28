@@ -429,27 +429,73 @@ const refusals = async (...input) => { const chat = await handBack(...input); as
 assert.match(await refusals('assigned', 2), /job_changed/);
 assert.match(await refusals('arrived', 3), /worker_already_arrived/);
 assert.match(await refusals('assigned', 3, { pending: [{ id: crypto.randomUUID() }] }), /open_change_proposal_must_be_settled_first/);
-const offerCard = async (card, other = '') => {
+const offerCard = async (card, other = '', taken = []) => {
   const [invitation, quote] = [crypto.randomUUID(), crypto.randomUUID()];
   const chat = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'worker_offer_decision,job_change_request', rest: path => {
     if (path === 'rpc/accept_or_hold_service_invitation' || path === 'rpc/accept_or_hold_outcome') return Response.json({ kind: 'job', id: activeJob });
     if (path.startsWith('service_jobs')) return Response.json([{ id: activeJob, request_id: invitation, stage: 'assigned', version: 1 }]);
     if (path === 'rpc/worker_offers') return Response.json([{ invitation_id: invitation, quote_id: quote, quote_version: 1, scope: 'Vệ sinh 1 máy lạnh', amount_minor: 165000, currency: 'VND', basis: 'kael_evidence', expires_at: '2099-01-01T00:00:00Z' }]);
-    if (path === 'rpc/worker_job_cards') return Response.json([{ kind: 'offer', ref_id: invitation, description: 'Vệ sinh 1 máy lạnh', preferred_visit_at: null, ...card }]);
+    if (path === 'rpc/worker_job_cards') return Response.json([{ kind: 'offer', ref_id: invitation, description: 'Vệ sinh 1 máy lạnh', preferred_visit_at: null, ...card }, ...taken.map(([id, , at]) => ({ kind: 'job', ref_id: id, title: 'Thay vòi lavabo', preferred_visit_at: at }))]);
+    if (path === 'rpc/worker_jobs') return Response.json(taken.map(([id, stage]) => ({ job_id: id, stage })));
     return Response.json(path === 'rpc/kael_evidence_quote_ready' ? true : []);
   } });
   const { approval } = await chat.send({ type: 'message', text: 'Nhận việc này' }, [['task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' }],
     () => ['worker_offer_decision', { task_id: [...chat.db.tasks.keys()].at(-1), invitation_id: invitation, quote_id: quote, quote_version: 1, decision: 'accept', other_time: other }], 'Bạn xem thẻ nhé.']);
-  return { wanted: approval.details['Khách muốn làm'], asked: approval.details['Bạn xin đến lúc'], accepted: await chat.send({ type: 'approve', approval_id: approval.id, fingerprint: approval.fingerprint }, []) };
+  return { wanted: approval.details['Khách muốn làm'], asked: approval.details['Bạn xin đến lúc'], clash: approval.details['Trùng lịch'], told: JSON.stringify(chat.seen.at(-1)).includes('schedule_clash'), accepted: await chat.send({ type: 'approve', approval_id: approval.id, fingerprint: approval.fingerprint }, []) };
 };
 const plainOffer = await offerCard({ preferred_visit_at: '2098-12-30T02:00:00Z' });
 assert.deepEqual([plainOffer.wanted, plainOffer.asked, plainOffer.accepted.approval], ['09:00 30/12/2098', undefined, undefined]);
 assert.deepEqual([(await offerCard({ description: 'Vệ sinh 1 máy lạnh\nThời gian mong muốn: Sáng Thứ Tư 30/12/2026' })).wanted, (await offerCard({})).wanted], ['Sáng Thứ Tư 30/12/2026', undefined]);
-const laterOffer = await offerCard({ preferred_visit_at: '2098-12-30T02:00:00Z' }, '2098-12-30T18:00:00+07:00');
+const laterOffer = await offerCard({ preferred_visit_at: '2098-12-30T02:00:00Z' }, '18:00 Thứ Ba 30/12/2098');
 assert.deepEqual([laterOffer.wanted, laterOffer.asked], ['09:00 30/12/2098', '18:00 30/12/2098, khách phải đồng ý']);
 assert.deepEqual([laterOffer.accepted.approval.summary, laterOffer.accepted.approval.details['Lịch đề nghị']], ['Đề nghị đổi lịch', '18:00 30/12/2098']);
 assert.match(laterOffer.accepted.text, /mở luôn thẻ xin khách dời sang 18:00 30\/12\/2098/);
+assert.deepEqual([laterOffer.clash, laterOffer.told], [undefined, false]);
+const visitAt = { preferred_visit_at: '2098-12-30T02:00:00Z' };
+const busyOffer = await offerCard(visitAt, '', [[crypto.randomUUID(), 'assigned', '2098-12-30T03:30:00Z']]);
+assert.deepEqual([busyOffer.clash, busyOffer.told], ['Bạn đã có việc "Thay vòi lavabo" lúc 10:30 30/12/2098.', true]);
+const freeOffer = await offerCard(visitAt, '', [[crypto.randomUUID(), 'assigned', '2098-12-30T04:00:00Z'], [crypto.randomUUID(), 'completed', '2098-12-30T02:00:00Z']]);
+assert.equal(freeOffer.clash, undefined);
 console.log('A worker can hand a job back, sees the conduct points first, and is refused once at the door');
+const gone = [['open', '2099-01-01T00:00:00Z', null], ['expired', '2026-01-01T00:00:00Z', null], ['cancelled', '2026-01-01T00:00:00Z', 'request_cancelled']]
+  .map(([state, expires_at, closed_reason]) => ({ id: crypto.randomUUID(), request_id: crypto.randomUUID(), state, expires_at, closed_reason }));
+const asking = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'worker_offer_decision',
+  rest: path => Response.json(path.startsWith('service_invitations') ? gone : path.startsWith('notifications') ? [{ request_id: gone[0].request_id, body: 'Việc “Vệ sinh máy lạnh phòng khách” đang chờ bạn phản hồi.' }] : []) });
+await asking.send({ type: 'message', text: 'Việc máy lạnh hồi nãy ai nhận mất rồi hả' }, [['worker_jobs', {}], 'Việc đó có thợ khác nhận rồi.']);
+const pastOffers = JSON.stringify(asking.seen.at(-1));
+assert.match(pastOffers, /Vệ sinh máy lạnh phòng khách/);
+assert.match(pastOffers, /another Worker already took this job/);
+assert.match(pastOffers, /the time to answer ended before this Worker accepted/);
+assert.match(pastOffers, /the customer cancelled the request/);
+console.log('A worker who missed an offer is told where it went');
+const jobs = [crypto.randomUUID(), crypto.randomUUID()].map(id => ({ id, request_id: crypto.randomUUID(), stage: 'assigned', version: 1 }));
+let moving = null;
+const mover = await openChat({ user: users.worker, mode: 'worker', draft: null, opening: null, features: null, effects: 'job_change_request',
+  rest: path => Response.json(path.startsWith('service_jobs') ? [moving] : []) });
+const move = (job, day) => (moving = job, mover).send({ type: 'message', text: 'Xin khách dời giờ' }, [['task_create', { title: 'Xin dời giờ', kind: 'workflow_action', status: 'running', note: '' }],
+  () => ['job_change_request', { task_id: [...mover.db.tasks.keys()].at(-1), job_id: job.id, job_version: 1, kind: 'reschedule', proposed_for: `2098-12-${day}T02:00:00Z`, reason: 'Kẹt việc. Dời sang 9h sáng mai nhé.' }], 'Bạn xem thẻ nhé.']);
+const closedBy = turn => turn.events.filter(event => event.type === 'task_updated' && event.task.status === 'cancelled').map(event => event.task.id);
+const [firstMove, otherMove, secondMove] = [await move(jobs[0], 28), await move(jobs[1], 29), await move(jobs[0], 30)];
+assert.deepEqual([closedBy(otherMove), closedBy(secondMove)], [[], [firstMove.approval.task_id]]);
+assert.deepEqual([secondMove.approval.details['Lịch đề nghị'], secondMove.approval.details['Lý do']], ['09:00 30/12/2098', 'Kẹt việc.']);
+console.log('A newer card for the same job closes the older one, and a worker sees a clash with another visit');
+const kept = { id: crypto.randomUUID(), description: 'Vệ sinh máy lạnh', location: 'Quận 7', created_at: '2026-12-01T00:00:00Z', cancelled_at: null };
+const proposal = { id: crypto.randomUUID(), job_id: activeJob, requested_by: users.worker.id, kind: 'reschedule', proposed_for: '2098-12-30T02:00:00Z', reason: 'Kẹt việc', status: 'pending' };
+const keeping = await openChat({ draft: null, opening: null, features: null, effects: 'job_change_decision', rest: path => {
+  if (path.startsWith('service_requests')) return Response.json([kept]);
+  if (path.startsWith('service_jobs')) return Response.json([{ id: activeJob, request_id: kept.id, stage: 'assigned', version: 1 }]);
+  if (path.startsWith('job_change_requests')) return Response.json([proposal]);
+  if (path === 'rpc/get_dispatch_summary') return Response.json([{ request_id: kept.id, state: 'assigned', can_reassign: false, reassign_at: '2098-12-29T09:30:00Z' }]);
+  if (path === 'rpc/decide_job_change') { proposal.status = 'declined'; return Response.json('declined'); }
+  return Response.json([]);
+} });
+const keepCard = await keeping.send({ type: 'message', text: 'Không dời, giữ giờ cũ' }, [['customer_requests', { limit: 5 }],
+  ['task_create', { title: 'Từ chối dời giờ', kind: 'workflow_action', status: 'running', note: '' }],
+  () => ['job_change_decision', { task_id: [...keeping.db.tasks.keys()].at(-1), change_id: proposal.id, job_version: 1, decision: 'declined' }], 'Bạn trượt thẻ nhé.']);
+assert.match(JSON.stringify(keeping.seen.at(-1)), /still has not come by 16:30 29\/12\/2098, the customer opens Yêu cầu của tôi/);
+const stays = await keeping.send({ type: 'approve', approval_id: keepCard.approval.id, fingerprint: keepCard.approval.fingerprint }, []);
+assert.match(stays.text, /^Đã từ chối đề nghị\. Thỏa thuận hiện tại được giữ nguyên\.\n\nNếu thợ không tới được vào giờ đó/);
+console.log('A customer who keeps the time learns what happens when the worker cannot come');
 const finishJob = async (tool, args, stage, checkout, warranty = '2099-01-01T00:00:00Z') => {
   const submission = { id: crypto.randomUUID(), job_id: activeJob, evidence: 'Đã thay vòi', decision: 'pending' };
   const job = { id: activeJob, request_id: crypto.randomUUID(), stage, version: 4 };
@@ -808,7 +854,7 @@ assert.match(unpricedOnSend.card, /Kael chưa có bảng giá cho loại việc 
 assert.match(unpricedOnSend.sent.text, /\n\nKael chưa có bảng giá cho loại việc này[^]+nhắn "hủy yêu cầu"/);
 const uncountedOnSend = await sendJob([], { description: 'Sửa vòi bếp đang rò rỉ nước', location: 'Quận 7' });
 assert.equal(uncountedOnSend.queries.length, 0);
-assert.match(uncountedOnSend.card, /chưa ghi rõ một việc và số lượng/);
+assert.match(uncountedOnSend.card, /chưa có số lượng hoặc diện tích/);
 assert.match(uncountedOnSend.sent.text, /\n\nKael chưa tự tính được giá cho việc này/);
 const unsafeOnSend = await sendJob([], dripJob, { photo_danger: 'scorch' });
 assert.equal(unsafeOnSend.queries.length, 0);

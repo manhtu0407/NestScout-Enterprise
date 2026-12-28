@@ -20,7 +20,7 @@ use super::text::{bearer, hex_digest, parse, units, uuid_text, valid_uuid};
 use super::tools::Actor;
 use super::{deepseek, host};
 use crate::agent::evaluate;
-use crate::domain_contract::{OUTLET_HAZARD_REPLY, active_outlet_hazard};
+use crate::domain_contract::{OUTLET_HAZARD_REPLY, active_outlet_hazard, outlet_hazard_reply};
 
 const MAX_BODY_UNITS: usize = 16_384;
 const MAX_BODY_BYTES: usize = 65_536;
@@ -501,7 +501,7 @@ impl Run<'_> {
             let text = self.started["assistant_text"].as_str();
             let mut outcome = Outcome::failed("incomplete_output");
             match (self.started["run_status"].as_str(), text) {
-                (Some("completed"), Some(text)) if !(self.gateway.scoped && self.edge_image) && (!self.hazard || text == OUTLET_HAZARD_REPLY) => outcome = Outcome::said(text),
+                (Some("completed"), Some(text)) if !(self.gateway.scoped && self.edge_image) && (!self.hazard || text.starts_with(OUTLET_HAZARD_REPLY)) => outcome = Outcome::said(text),
                 (Some("running"), _) => outcome.error = Some("busy"),
                 _ => {}
             }
@@ -512,7 +512,7 @@ impl Run<'_> {
             return self.finished(&*emit, &outcome);
         }
         let limited = self.started["quota_exhausted"] == true;
-        let mut outcome = if self.hazard { Outcome::said(OUTLET_HAZARD_REPLY) } else if limited { Outcome::said(QUOTA_REPLY) } else {
+        let mut outcome = if let (true, Action::Message { text, .. }) = (self.hazard, &self.turn.action) { Outcome::said(&outlet_hazard_reply(text)) } else if limited { Outcome::said(QUOTA_REPLY) } else {
             self.provide(emit.clone()).await.unwrap_or_else(|fault| {
                 log(json!({"event": "kael_turn_failed", "run_id": self.id, "reason": fault.describe()}));
                 Outcome::failed(if matches!(&fault, Fault::Provider(error) if error.kind == "budget") { "budget_exhausted" } else { "internal" })

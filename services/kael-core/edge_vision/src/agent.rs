@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::community_screen::{rules_only_verdict, verdict_request};
-use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard, unanswered};
+use crate::domain_contract::{Scope, active_outlet_hazard, outlet_hazard_reply, unanswered};
 use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
 use crate::market_evidence::{acknowledgement_only, answers_open_draft, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_single_source, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
@@ -33,7 +33,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "admit" => {
             let latest = input["latest"].as_str()?;
             if active_outlet_hazard(latest) {
-                return Some(json!({"scope":"hazard","reply":OUTLET_HAZARD_REPLY,"tools":[],"reading":reading::accept("service", latest)}));
+                return Some(json!({"scope":"hazard","reply":outlet_hazard_reply(latest),"tools":[],"reading":reading::accept("service", latest)}));
             }
             if let Some(reply) = vietnam::asked(latest).filter(|_| reading::accept("deny", latest).is_some_and(|read| read["danger"] == "none")).and_then(vietnam::reply) {
                 return Some(json!({"scope":"vietnam","reply":reply,"tools":[],"reading":null}));

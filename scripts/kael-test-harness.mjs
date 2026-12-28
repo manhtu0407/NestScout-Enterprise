@@ -65,6 +65,7 @@ const taskJson = task => clone({ id: task.id, conversation_id: task.conversation
 const reconcilableStatuses = ['running', 'paused', 'waiting_for_input', 'cancelled', 'failed'];
 const unresolved = approval => approval.status === 'consumed' && (approval.outcome === null || approval.outcome === 'uncertain');
 const inFlight = (db, runId, except = null) => runId !== except && db.runs.get(runId)?.status === 'running';
+const cardTarget = args => args.change_id ?? args.proposal_id ?? args.submission_id ?? args.invitation_id ?? args.quote_id ?? args.job_id ?? args.request_id;
 const effectUnresolved = (db, owner, tool, except = null) => [...db.approvals.values()].some(item => item.owner === owner && item.tool === tool && item.id !== except && unresolved(item));
 
 export function conversationState(db, owner, mode) {
@@ -190,10 +191,16 @@ export function memoryStore(db, owner) {
       if (submits && (!draft || draft.missing.length > 0 || input.args.description !== draft.description || input.args.location !== draft.location || input.args.preferred_time !== draft.preferred_time)) return { status: 'invalid' };
       if (JSON.stringify(input.args.photos ?? []) !== JSON.stringify(task.artifact.photos?.media_ids ?? []) || (input.args.photo_note ?? '') !== (task.artifact.photos?.note ?? '')) return { status: 'invalid' };
       for (const approval of db.approvals.values()) if (approval.task_id === task.id && approval.status === 'pending') approval.status = 'superseded';
+      const closed = [];
+      for (const older of db.approvals.values()) if (older.owner === owner && older.task_id !== task.id && older.status === 'pending' && older.tool === input.tool && cardTarget(older.args) !== undefined && cardTarget(older.args) === cardTarget(input.args)) {
+        older.status = 'superseded';
+        touch(db.tasks.get(older.task_id), 'cancelled', 'Đã thay bằng thẻ mới hơn cho cùng việc này.');
+        closed.push(taskJson(db.tasks.get(older.task_id)));
+      }
       touch(task, 'waiting_for_approval', 'Đang chờ bạn xác nhận gửi yêu cầu');
       const approval = { id: randomUUID(), owner, task_id: task.id, tool: input.tool, args: clone(input.args), fingerprint: input.fingerprint, summary: input.summary, details: clone(input.details), task_version: task.version, status: 'pending', outcome: null, result: null, effect_run_id: null, effect_task_version: null, expires_at: new Date(Date.now() + input.ttlSeconds * 1000).toISOString() };
       db.approvals.set(approval.id, approval);
-      return { status: 'ok', approval_id: approval.id, expires_at: approval.expires_at, task: taskJson(task) };
+      return { status: 'ok', approval_id: approval.id, expires_at: approval.expires_at, task: taskJson(task), closed };
     },
     async consumeApproval(runId, id, fingerprint, allowedTools, intent) {
       const approval = db.approvals.get(id);
@@ -330,6 +337,8 @@ export function backend(db, options = {}) {
     if (url.pathname === '/rest/v1/rpc/worker_settlement_status') return json(200, worker ? fixtures.workerSettlements ?? [] : []);
     if (url.pathname === '/rest/v1/rpc/worker_job_cards') return json(200, worker ? fixtures.workerCards : []);
     if (url.pathname === '/rest/v1/rpc/worker_offers') return json(200, worker ? fixtures.workerOffers ?? [] : []);
+    if (url.pathname === '/rest/v1/service_invitations') return json(200, []);
+    if (url.pathname === '/rest/v1/notifications') return json(200, []);
     if (url.pathname === '/rest/v1/rpc/worker_jobs') return json(200, worker ? fixtures.workerJobs ?? [] : []);
     if (url.pathname === '/rest/v1/rpc/worker_earnings') return json(200, worker ? fixtures.earnings : []);
     if (url.pathname === '/rest/v1/rpc/kael_read_context') return json(200, worker ? { status: 'ok', state: 'assigned' } : { status: 'unavailable' });

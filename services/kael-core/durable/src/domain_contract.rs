@@ -6,6 +6,23 @@ pub const REDIRECT: &str = "Kael hỗ trợ các dịch vụ tại nhà và các
 pub const OUTLET_HAZARD_REPLY: &str = "Hãy tránh xa ổ cắm và cảnh báo người xung quanh. Đừng chạm vào ổ cắm, rút phích hoặc tự sửa. Chỉ ngắt điện ở aptomat riêng nếu bạn có thể tới đó an toàn. Nếu có khói, lửa hoặc không thể ngắt điện an toàn, hãy rời khu vực và gọi lực lượng ứng cứu địa phương từ nơi an toàn. Giữ mạch điện ngắt cho đến khi thợ điện có chuyên môn kiểm tra. Chỉ xem xét phạm vi và giá sửa sau khi khu vực đã an toàn.";
 
 #[cfg(any(test, target_arch = "wasm32"))]
+const WET_OUTLET: &str = "Nước cũng đang rỉ gần đó: chỉ khóa van nước khi bạn với tới van mà không đứng vào chỗ ướt. Khi đã an toàn, bạn nhắn mình để lên yêu cầu sửa cả chỗ điện lẫn chỗ nước.";
+
+#[cfg(any(test, target_arch = "wasm32"))]
+const LEAKS: [&str; 14] = ["rỉ nước", "rò nước", "rò rỉ", "nhỏ nước", "chảy nước", "nước chảy", "ngập", "tràn nước", "ri nuoc", "ro nuoc", "ro ri", "nho nuoc", "chay nuoc", "leak"];
+
+#[cfg(target_arch = "wasm32")]
+pub fn outlet_hazard_reply(message: &str) -> String {
+    if leaks_nearby(message) { format!("{OUTLET_HAZARD_REPLY} {WET_OUTLET}") } else { OUTLET_HAZARD_REPLY.to_owned() }
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn leaks_nearby(message: &str) -> bool {
+    let text = message.to_lowercase();
+    LEAKS.iter().any(|term| text.match_indices(term).any(|(index, _)| !negated_hazard(&text, index)))
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
 const OUTLET_HAZARDS: [&str; 10] = ["tia lửa", "tia lua", "mùi khét", "mui khet", "bốc khói", "boc khoi",
     "sparking", "sparks", "burning smell", "smoke"];
 

@@ -4,7 +4,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 #[cfg(any(target_arch = "wasm32", test))]
-use crate::util::parse_iso_ms;
+use crate::util::{parse_iso_ms, parse_user_instant_ms};
 use crate::util::vietnam_date;
 
 const DAY_MS: i64 = 86_400_000;
@@ -73,6 +73,38 @@ pub(crate) fn moment(text: &str, now: i64) -> Option<i64> {
     parse_iso_ms(&format!("{day}T{hour:02}:{minute:02}:00+07:00"))
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn instant(raw: &str, now: i64) -> Option<i64> {
+    static JOINED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([0-9])T([0-9])").expect("date joined to a clock time"));
+    parse_user_instant_ms(raw.trim()).or_else(|| moment(&dated(&JOINED.replace(raw.trim(), "$1 $2"), now), now)).filter(|at| *at > now)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn cause(reason: &str) -> String {
+    static EXACT: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r"(?i)[0-9]\s*(?:h|giờ|:[0-9]{2}|/[0-9])|(?:^|[^\p{L}])(?:chủ nhật|thứ (?:hai|ba|tư|năm|sáu|bảy))(?:[^\p{L}]|$)").expect("an exact day or hour in the reason"));
+    static NEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r"(?i)(^|[^\p{L}])(?:(?:(?:ngày|sáng|trưa|chiều|tối|đêm)\s+)?(?:mai|mốt)|(?:hôm|sáng|trưa|chiều|tối|đêm)\s+nay)(?:\s+|([^\p{L}])|$)").expect("a day word in the reason"));
+    let kept: String = reason.split_inclusive(['.', '!', '?', '\n']).filter(|sentence| !EXACT.is_match(sentence)).collect();
+    let kept = NEAR.replace_all(&kept, "$1$2").replace(" ,", ",").replace(" .", ".");
+    let mut letters = kept.trim_matches(|ch: char| ch.is_whitespace() || ch == ',').chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn meant(message: &str, now: i64) -> String {
+    static NEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r"(?-u:\b)(?:(?:(?:ngày|sáng|trưa|chiều|tối|đêm) )?(mai|mốt)|(?:hôm|sáng|trưa|chiều|tối|đêm) nay)(?:[^\p{L}]|$)").expect("a day word in the message"));
+    let mut said: Vec<(&str, i64)> = NEAR.captures_iter(message).filter_map(|found| {
+        let days = match found.get(1).map(|word| word.as_str()) { None => 0, Some("mai") => 1, Some(_) => 2 };
+        found.get(0).map(|whole| (whole.as_str().trim_end_matches(|ch: char| !ch.is_alphabetic()), days))
+    }).collect();
+    said.dedup();
+    if said.is_empty() { return String::new(); }
+    let days: Vec<String> = said.iter().map(|(word, days)| format!("\"{word}\" is {}", named(now + days * DAY_MS))).collect();
+    format!(" In the latest message {}.", days.join(", "))
+}
+
 pub(crate) fn dated(text: &str, now: i64) -> String {
     static NEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(
         r"(?i)(?:^|[^\p{L}])(?:(hôm nay|hom nay|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi) nay)|((?:ngày|ngay|sáng|sang|trưa|trua|chiều|chieu|tối|toi) mai)|((?:ngày |ngay |sáng |sang |chiều |chieu |tối |toi )?(?:mốt|ngày kia|ngay kia)))(?:[^\p{L}]|$)").expect("a day near today"));
@@ -117,6 +149,28 @@ mod tests {
             assert_eq!(settle(&mut draft, NOW), !missing.as_array().unwrap().is_empty(), "{said}");
             assert_eq!((&draft["preferred_time"], &draft["missing"]), (&json!(saved), &missing), "{said}");
         }
+    }
+
+    #[test]
+    fn a_proposed_time_is_read_however_it_is_written_and_day_words_get_their_date() {
+        for raw in ["2026-12-29T18:00:00+07:00", "2026-12-29T18:00", "2026-12-29 18:00", "18:00 Thứ Ba 29/12/2026", "18:00 29/12/2026", "6h tối mai"] {
+            assert_eq!(instant(raw, NOW).map(|at| vietnam_time(&crate::util::iso_from_ms(at))).as_deref(), Some("18:00 29/12/2026"), "{raw}");
+        }
+        for raw in ["2026-12-28T07:00:00+07:00", "07:00 28/12/2026", "tối mai", "sớm nhất có thể", ""] {
+            assert_eq!(instant(raw, NOW), None, "{raw}");
+        }
+        assert_eq!(meant("t làm đc nhưng phải 6h tối mai mới tới đc nha", NOW), " In the latest message \"tối mai\" is Thứ Ba 29/12/2026.");
+        assert_eq!(meant("chiều nay kẹt, mốt đc ko", NOW), " In the latest message \"chiều nay\" is Thứ Hai 28/12/2026, \"mốt\" is Thứ Tư 30/12/2026.");
+        assert_eq!(meant("chị Mai dặn ngày 30/12", NOW), "");
+    }
+
+    #[test]
+    fn the_reason_sent_to_the_other_side_keeps_the_cause_and_drops_days_and_hours() {
+        assert_eq!(cause("Tôi có việc trước đó nên tới được lúc 17:30 hôm nay, khách dời sớm giúp tôi được không?"), "");
+        assert_eq!(cause("Nhà có việc gấp. Xin dời sang 9 giờ sáng Thứ Tư 30/12."), "Nhà có việc gấp.");
+        assert_eq!(cause("Con mình ốm, mong bạn thông cảm."), "Con mình ốm, mong bạn thông cảm.");
+        assert_eq!(cause("Mai tôi kẹt việc khác."), "Tôi kẹt việc khác.");
+        assert_eq!(cause("tôi bận chiều mai, mong anh thông cảm"), "Tôi bận, mong anh thông cảm");
     }
 
     #[test]
