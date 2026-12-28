@@ -124,11 +124,18 @@ test.each(['worker-offers', 'worker-notifications'])('a %s push waits for role v
   }
 });
 
-test('a pending confirmation shows the gray attention banner with the approval card and nothing is reported as sent', async () => {
+const drawnIn = (notice: string) => screen.getByTestId(notice).queryAll(node => node.type === 'RNSVGSvgView').map(node => {
+  let owner = node.parent;
+  while (owner !== null && owner.props.accessibilityLabel === undefined) owner = owner.parent;
+  return owner?.props.accessibilityLabel;
+});
+
+test('a pending confirmation shows the attention banner in words only, with the approval card, and nothing is reported as sent', async () => {
   script([started, task('waiting_for_approval'), approval, completed('Bạn xác nhận nhé.')]);
   await renderEntry();
   await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
   expect(screen.getByLabelText(/^Chờ bạn xác nhận\. Yêu cầu chưa gửi\. Trượt để xác nhận/)).toBeTruthy();
+  expect(drawnIn('kael-attention-notice')).toEqual([]);
   expect(screen.getByLabelText('Cần xác nhận: Gửi yêu cầu dịch vụ')).toBeTruthy();
   expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull();
 });
@@ -305,6 +312,7 @@ test('an account notice pushes the conversation down by its measured height, whi
   try {
     await fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } });
     expect(home.mock.lastCall?.[0].topInset).toBe(56);
+    expect(drawnIn('horizon-account-notice')).toEqual(['Đóng thông báo']);
     mockAccess.notice = null;
     await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
     expect(home.mock.lastCall?.[0].topInset).toBe(56);

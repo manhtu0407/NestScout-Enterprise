@@ -546,7 +546,7 @@ export const horizonLayout = {
     },
     ledger: { gap: 12, paddingVertical: 9, labelWidth: 96, labelSize: 13, valueSize: 14, line: 20 },
     kaelAttention: {
-      layer: 5, inset: 14, top: 4, radius: 20, paddingHorizontal: 14, paddingVertical: 12, gap: 10, copyGap: 2, iconSize: 17, iconStroke: 2.2,
+      layer: 5, inset: 14, top: 4, radius: 20, paddingHorizontal: 14, paddingVertical: 12, gap: 10, copyGap: 2,
       titleSize: 15, titleLine: 20, bodySize: 13, bodyLine: 18, titleWeight: '600',
       touch: 44, closeIcon: 17, closeTop: -12, closeRight: -12, actionOverhang: -10, countdownTick: 1000,
     },

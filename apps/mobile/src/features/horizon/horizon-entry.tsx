@@ -26,7 +26,7 @@ import { createComposerDrafts, emptyComposerDraft, isEmptyDraft } from './compos
 import type { ComposerDraft } from './composer-drafts';
 import { KaelHomeLoading } from './skeleton-layouts';
 import { Presence, useRetained } from './motion-presence';
-import { horizonColors, horizonColors as colors } from '@/theme/palette';
+import { horizonColors as colors } from '@/theme/palette';
 import { deriveKaelAttention } from './kael-attention';
 import type { KaelAttention } from './kael-attention';
 import { KaelAttentionCard, noticeSlot } from './kael-attention-card';
@@ -532,8 +532,6 @@ export function HorizonEntry() {
         <Presence visible={accountNoticeVisible} style={noticeSlot.wrap} onExited={() => setNoticeHeight(0)}>
           <NoticeCard
             testID="horizon-account-notice"
-            icon="alert"
-            iconColor={horizonColors.kaelAttention.warnGlyph}
             body={noticeMessage ?? ''}
             action={openFailed && access.notice === null && dataNotice === null ? { label: localize("Thử lại", "Try again"), accessibilityLabel: localize("Thử mở lại cuộc trò chuyện", "Try opening the conversation again"), onPress: kael.retryOpen } : null}
             close={{ label: localize("Đóng thông báo", "Dismiss notice"), onPress: dismissNotice }}
