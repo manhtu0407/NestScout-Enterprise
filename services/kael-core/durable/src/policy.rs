@@ -208,7 +208,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "worker_job_advance",
-            description: "Ask the worker to confirm moving one assigned job returned by worker_jobs to its next stage (assigned to en_route, en_route to arrived, arrived to working), using the version returned there, inside an open workflow_action task. reached is the furthest stage the Worker said they are already at, and equals next when they named only one step; the card for each following stage then opens by itself after each confirmation. Pausing, scope changes and submitting work stay in the Jobs screen.",
+            description: "Ask the worker to confirm moving one assigned job returned by worker_jobs to its next stage (assigned to en_route, en_route to arrived, arrived to working), using the version returned there, inside an open workflow_action task. reached is the furthest stage the Worker said they are at or are starting right now (at the door and starting the work right away is working), and equals next when they named only one step; the card for each following stage then opens by itself after each confirmation. Pausing, scope changes and submitting work stay in the Jobs screen.",
             schema: schema(vec![
                 ("task_id", uuid()), ("job_id", uuid()),
                 ("version", json!({"type": "integer", "minimum": 1, "maximum": 100000})),
