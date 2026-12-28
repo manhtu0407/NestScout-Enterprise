@@ -320,5 +320,37 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000
 select is((select count(*)::integer from storage.objects where bucket_id = 'avatars' and name = '00000000-0000-4000-8000-0000000000c3/avatar'), 0, 'An anonymous session cannot read author avatars');
 reset role;
 
+insert into auth.sessions (id, user_id, created_at) values ('00000000-0000-4000-8000-00000000c3c3', '00000000-0000-4000-8000-0000000000c3', now());
+insert into public.community_post_media (post_id, author_id, position, path) values
+  ('90000000-0000-4000-8000-0000000000f6', '00000000-0000-4000-8000-0000000000c3', 1, '00000000-0000-4000-8000-0000000000c3/90000000-0000-4000-8000-0000000000f6/1.jpg');
+insert into public.community_comments (id, post_id, author_id, author_role, body, body_hash, idempotency_key) values
+  ('92000000-0000-4000-8000-0000000000f6', '90000000-0000-4000-8000-0000000000f6', '00000000-0000-4000-8000-0000000000c2', 'customer', 'Phòng còn trống không', repeat('c', 64), '93000000-0000-4000-8000-0000000000f6');
+select ok(not has_function_privilege('anon', 'public.community_delete_post(uuid)', 'execute'), 'Anonymous visitors cannot delete a post');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","session_id":"00000000-0000-4000-8000-00000000c2c2","role":"authenticated"}', true);
+select throws_ok($$select public.community_delete_post('90000000-0000-4000-8000-0000000000f6')$$, '42501', 'community_unavailable', 'A member cannot delete the post of someone else');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c3","session_id":"00000000-0000-4000-8000-00000000c3c3","role":"authenticated","is_anonymous":true}', true);
+select throws_ok($$select public.community_delete_post('90000000-0000-4000-8000-0000000000f6')$$, '42501', 'community_unavailable', 'An anonymous session cannot delete a post');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c3","session_id":"00000000-0000-4000-8000-00000000c3c3","role":"authenticated"}', true);
+select ok(nestscout_community.community_media_visible('00000000-0000-4000-8000-0000000000c3/90000000-0000-4000-8000-0000000000f6/1.jpg'), 'The photo of a published post is readable');
+select is(public.community_delete_post('90000000-0000-4000-8000-0000000000f6'), true, 'The author deletes their own post');
+select is(public.community_delete_post('90000000-0000-4000-8000-0000000000f6'), true, 'Deleting the same post again succeeds without a second effect');
+select is((select count(*)::integer from jsonb_array_elements(public.community_my_posts()) item where item ->> 'id' = '90000000-0000-4000-8000-0000000000f6'), 0, 'A deleted post leaves the list of the author');
+select is(public.community_post_detail('90000000-0000-4000-8000-0000000000f6'), null, 'A deleted post no longer opens for its author');
+select is(public.community_my_post_history('90000000-0000-4000-8000-0000000000f6'), null, 'A deleted post no longer has a history page');
+select ok(not nestscout_community.community_media_visible('00000000-0000-4000-8000-0000000000c3/90000000-0000-4000-8000-0000000000f6/1.jpg'), 'The photo of a deleted post is readable by nobody, its author included');
+select throws_ok($$select public.community_create_post('90000000-0000-4000-8000-0000000000f8', '91000000-0000-4000-8000-0000000000f8', 'water', 'Vòi nước trong bếp nhỏ giọt cả đêm')$$, '53400', 'community_rate_limited', 'Deleting a post does not reset the posting limit');
+reset role;
+set local role anon;
+select is((select jsonb_array_length(public.community_feed('other'))), 0, 'A deleted post leaves the public feed');
+reset role;
+select is((select status from public.community_comments where id = '92000000-0000-4000-8000-0000000000f6'), 'removed', 'A comment still in review is not published under a deleted post');
+set local role service_role;
+select is(public.community_apply_verdict('post', '90000000-0000-4000-8000-0000000000f6', 'publish', null, '{}', null, null, 0, 'ai', 'verdict:f6:late'), true, 'A late verdict on a deleted post is still recorded');
+reset role;
+update public.community_posts set status = 'held', reason_code = 'reports' where id = '90000000-0000-4000-8000-0000000000f6';
+select is((select status from public.community_posts where id = '90000000-0000-4000-8000-0000000000f6'), 'deleted', 'Neither a late verdict nor a report brings a deleted post back');
+
 select * from finish();
 rollback;

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -52,12 +53,13 @@ function stepCopy(step: HistoryStep, now: number, localize: Localize): { title: 
   }
 }
 
-export function MyPostHistory({ userId, postId, localize, onBack, onOpenPost }: {
+export function MyPostHistory({ userId, postId, localize, onBack, onOpenPost, onDelete }: {
   userId: string;
   postId: string;
   localize: Localize;
   onBack: () => void;
   onOpenPost: (postId: string) => void;
+  onDelete: (postId: string) => void;
 }) {
   const [history, setHistory] = useState<CommunityPostHistory | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
@@ -114,6 +116,9 @@ export function MyPostHistory({ userId, postId, localize, onBack, onOpenPost }: 
           <CommunityBody body={post.body} localize={localize} style={styles.body} numberOfLines={4} />
           {reason ? <Text style={styles.reason}>{reason}</Text> : null}
           <PrimaryButton label={localize('Xem bài viết', 'View post')} onPress={() => onOpenPost(post.id)} />
+          <PressScale accessibilityRole="button" accessibilityLabel={localize('Xoá bài', 'Delete post')} onPress={() => onDelete(post.id)} style={styles.remove}>
+            <Text style={styles.removeLabel}>{localize('Xoá bài', 'Delete post')}</Text>
+          </PressScale>
         </View>
         <Text style={styles.sectionTitle}>{localize('Diễn biến', 'Timeline')}</Text>
         {steps.map((step, index) => {
@@ -147,6 +152,8 @@ const styles = StyleSheet.create({
   topic: { flexShrink: 1, color: colors.unreadIcon, fontSize: metrics.rowDetailSize, fontWeight: community.weightBold },
   body: { color: horizonColors.text, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
   reason: { color: horizonColors.muted, fontSize: metrics.rowDetailSize, lineHeight: metrics.rowDetailLineHeight },
+  remove: { minHeight: community.size44, alignItems: 'center', justifyContent: 'center' },
+  removeLabel: { color: colors.danger, fontSize: metrics.rowDetailSize, fontWeight: community.weightBold },
   sectionTitle: { color: colors.sectionTitle, fontSize: metrics.sectionTitleSize, fontWeight: metrics.sectionTitleWeight, marginTop: community.space8 },
   step: { flexDirection: 'row', gap: community.space12 },
   rail: { width: community.size22, alignItems: 'center' },

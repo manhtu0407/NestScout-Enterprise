@@ -180,7 +180,7 @@ export function CommunityFeed({ userId, gate, canWrite, localize, profileName, a
             onAuthor={() => onAuthor(item)}
             onHelpful={() => toggleHelpful(item)}
             onComment={() => onOpenPost(item)}
-            onMenu={item.author.id === userId ? undefined : () => onMenu(item)}
+            onMenu={() => onMenu(item)}
           />
         )}
         ListEmptyComponent={

@@ -354,7 +354,7 @@ export function PostThread({ userId, localize, postId, canWrite, onBack, onAutho
               now={now}
               onAuthor={() => onAuthor(post.author.id)}
               onHelpful={() => toggleHelpful(post, 'post')}
-              onMenu={post.author.id === userId ? undefined : () => onPostMenu(post)}
+              onMenu={() => onPostMenu(post)}
             />
           </View>
           {threads.length === 0 ? <Text style={styles.empty}>{localize('Chưa có bình luận.', 'No comments yet.')}</Text> : null}

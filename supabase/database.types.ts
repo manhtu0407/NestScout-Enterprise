@@ -1256,6 +1256,9 @@ isOneToOne: false
 "community_create_post":
 { Args: { "p_body": string,"p_idempotency_key": string,"p_media_paths"?: (string)[],"p_post_id": string,"p_topic": string,"p_topic_label"?: string }; Returns: string
                            },
+"community_delete_post":
+{ Args: { "p_post_id": string }; Returns: boolean
+                           },
 "community_feed":
 { Args: { "p_before"?: string,"p_following_only"?: boolean,"p_limit"?: number,"p_topic"?: string }; Returns: Json
                            },

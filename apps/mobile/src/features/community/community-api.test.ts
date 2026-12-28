@@ -1,6 +1,6 @@
 import { authenticatedFunctionRequest, authenticatedRequest, authenticatedStorageRequest } from '@/lib/authenticated-rest';
 
-import { createComment, createPost, readAccess, readMyPostHistory, requestModeration } from './community-api';
+import { createComment, createPost, deleteMyPost, readAccess, readMyPostHistory, requestModeration } from './community-api';
 
 jest.mock('@/lib/authenticated-rest', () => ({
   authenticatedRequest: jest.fn(),
@@ -129,6 +129,22 @@ describe('readMyPostHistory', () => {
     rest.mockResolvedValue(reply(200, { post: historyPost, decisions: 'none' }));
 
     await expect(readMyPostHistory('user-1', 'post-1', signal)).rejects.toMatchObject({ code: 'unknown' });
+  });
+});
+
+describe('deleteMyPost', () => {
+  it('asks the server to delete one owned post by its id', async () => {
+    rest.mockResolvedValue(reply(200, true));
+
+    await deleteMyPost('user-1', 'post-1', signal);
+
+    expect(rest).toHaveBeenCalledWith('user-1', 'rpc/community_delete_post', expect.objectContaining({ method: 'POST', body: JSON.stringify({ p_post_id: 'post-1' }) }));
+  });
+
+  it('reports a refusal instead of pretending the post is gone', async () => {
+    rest.mockResolvedValue(reply(403, { message: 'community_unavailable' }));
+
+    await expect(deleteMyPost('user-1', 'post-2', signal)).rejects.toMatchObject({ code: 'unavailable' });
   });
 });
 
