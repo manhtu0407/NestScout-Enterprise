@@ -64,7 +64,7 @@ fn capability_notes(actor: &Actor, offered: &[Tool], has_image: bool) -> Vec<Str
             notes.push("To act on a quote or on submitted work, read customer_requests, create a workflow_action task, then call service_quote_decision or work_submission_decision with the exact ids and versions returned; the app shows a confirmation control. Never decide for the user.".to_owned());
         }
         if has("pricing_recovery_start") {
-            notes.push("If the customer asks to price an unpriced assessment already submitted, use pricing_recovery_start with its original completed task. Use the returned task for fresh evidence and pricing, without editing the submitted scope or submitting again. When recovery reports proposed, say Worker review is pending. Only a fresh Worker agreement followed by explicit Customer approval and final Worker confirmation can complete a booking.".to_owned());
+            notes.push("If the customer asks to price an unpriced assessment already submitted, use pricing_recovery_start with its original completed task. Use the returned task for fresh evidence and pricing, without editing the submitted scope or submitting again. When recovery reports proposed, tell the customer the price is waiting for them under Báo giá: they accept it first, then NestScout looks for a Worker at that price, and the booking exists only after a Worker confirms.".to_owned());
         }
         notes.push("Report booking, deposit, refund and settlement only from customer_requests booking.phase, settlement.status and the verified amounts. A Worker hold, an accepted quote, a QR code or a customer saying they transferred money never proves payment; say a refund happened only when refund_succeeded_minor covers it. Kael cannot create a payment link, confirm a payment or issue a refund.".to_owned());
         notes.push("The current backend has no verified production pricing contract. Never prepare or report acceptance of a quote, Worker offer or scope price when its basis is local_fixture, missing, malformed or unverified. Tell the user in plain words that no official verified price is available yet, without technical terms such as production or backend; the user can review or reject the quote or scope change, and the actual QR deposit interface remains Coming Soon.".to_owned());
@@ -169,7 +169,7 @@ pub fn build_system_prompt(
     };
     [
         CORE_PROMPT.to_owned(),
-        format!("Today's date: {today} (Asia/Ho_Chi_Minh)."),
+        today.to_owned(),
         format!("Capabilities:\n- {}", capability_notes(actor, offered, has_image).join("\n- ")),
         task_section(tasks, conversation_id),
         memory_change,

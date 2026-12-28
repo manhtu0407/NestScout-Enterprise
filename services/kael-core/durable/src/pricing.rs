@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
-use crate::market_evidence::{counter_arguments, market_public, prepare_offer_artifact, proposal, quote_arguments, recovery_http_status, recovery_outcome, research_artifact, research_intent};
+use crate::market_evidence::{market_public, prepare_offer_artifact, proposal, quote_arguments, recovery_http_status, recovery_outcome, research_artifact, research_intent};
 use crate::runctx::{Execution, RunContext, failed_with, lock, succeeded};
 use crate::util::now_ms;
 
@@ -154,40 +154,6 @@ pub fn issue_offer(ctx: &RunContext, task: &Value, resource: &str) -> bool {
         Err(error) => {
             ctx.note_store_error(&error);
             false
-        }
-    }
-}
-
-pub fn read_counter(ctx: &RunContext, args: &Value) -> Execution {
-    match ctx.store.call("kael_read_quote_counter", json!({"p_run_id":ctx.run_id,"p_task_id":args["task_id"]})) {
-        Ok(counter) => succeeded(json!({"kind":"worker_counterproposal","counter":counter}), None),
-        Err(error) => {
-            ctx.note_store_error(&error);
-            crate::runctx::failed("counter_lookup_unavailable", None)
-        }
-    }
-}
-
-pub fn evaluate_counter(ctx: &RunContext, args: &Value) -> Execution {
-    let counter = lock(&ctx.executed).values()
-        .filter(|entry| entry.content["kind"] == "worker_counterproposal")
-        .find(|entry| entry.content["counter"]["quote_id"] == args["quote_id"])
-        .map(|entry| entry.content["counter"].clone());
-    let task = ctx.known_task(&args["task_id"]);
-    let Some((counter, task)) = counter.zip(task).filter(|(counter, task)| {
-        counter["amount_minor"] == args["amount_minor"] && task["status"] == "completed"
-    }) else {
-        return crate::runctx::failed("current_counter_required", None);
-    };
-    let Some(mut body) = counter_arguments(&task, &counter, args) else {
-        return succeeded(json!({"kind":"insufficient","reason":"counter_lacks_comparable_support","binding":false}), None);
-    };
-    body["p_run_id"] = json!(ctx.run_id);
-    match ctx.store.call("kael_issue_evidence_quote", body) {
-        Ok(result) => succeeded(result, None),
-        Err(error) => {
-            ctx.note_store_error(&error);
-            crate::runctx::failed("counter_evaluation_unavailable", None)
         }
     }
 }

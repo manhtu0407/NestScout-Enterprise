@@ -4,7 +4,7 @@ use crate::community_screen::{rules_only_verdict, verdict_request};
 use crate::domain_contract::{OUTLET_HAZARD_REPLY, Scope, active_outlet_hazard, unanswered};
 use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{acknowledgement_only, answers_open_draft, counter_arguments, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
+use crate::market_evidence::{acknowledgement_only, answers_open_draft, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, quote_arguments, recovery_notice, recovery_offer, recovery_resumable, recovery_route, render_market_summary, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, verified_amounts};
 use crate::memory;
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
@@ -165,6 +165,8 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let task = understanding::focus(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())?;
             understanding::next(&task["artifact"], &input["reading"]).map(|topic| json!(topic))
         }
+        "own_records" => Some(json!(understanding::own_records(input["latest"].as_str()?, input["mode"].as_str()?))),
+        "next_step" => Some(json!(understanding::next_step(&input["tasks"], input["conversation"].as_str()?, input["mode"].as_str()?, input["english"] == true))),
         "understanding_ask" => Some(understanding::ask(input, input["conversation"].as_str()?, input["run_id"].as_str()?)
             .unwrap_or_else(|reason| json!({"error":reason}))),
         "submission_price_summary" => Some(json!(crate::market_evidence::submission_price_summary(&input["artifact"]))),
@@ -214,7 +216,6 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             Err(reason) => json!({"error":reason}),
         }),
         "issue_price" => quote_arguments(&input["task"], &input["task"]["artifact"]["price_offer"], input["request"].as_str()?),
-        "evaluate_counter" => counter_arguments(&input["task"], &input["counter"], &input["args"]),
         "fingerprint" => Some(json!(fingerprint(&input["value"]))),
         _ => None,
     }
@@ -238,5 +239,5 @@ fn contracts(owned: fn(&str) -> bool, resource: &str) -> Value {
 }
 
 fn commerce(id: &str) -> bool {
-    matches!(id, "price_proposal_prepare" | "price_counter_read" | "price_counter_evaluate" | "pricing_recovery_start" | "pricing_recovery_issue")
+    matches!(id, "price_proposal_prepare" | "pricing_recovery_start" | "pricing_recovery_issue")
 }

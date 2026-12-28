@@ -3,12 +3,18 @@
 Status: **Agentic Foundation implemented and locally tested; not deployed.** Live
 provider calls, hosted secrets and production behaviour are NOT VERIFIED.
 
-Kael Core is the single TypeScript runtime behind every Kael conversation, for
-Customers and Workers alike. It runs inside the `kael` Supabase Edge Function
-(`supabase/functions/kael/index.ts`), which only wires `Deno.serve` to the gateway.
-The sources use web-standard APIs and erasable TypeScript, so the same files run on
-Deno and in the Node test suite. This folder is not an npm workspace and adds no
-dependency.
+Kael Core is the single Rust runtime behind every Kael conversation, for Customers
+and Workers alike. `edge_vision/src/serving/` compiles to one WebAssembly module that
+runs inside the `kael` Supabase Edge Function and shares its business rules with the
+durable crate in `durable/src/`. Three TypeScript files only carry bytes to it:
+`supabase/functions/kael/index.ts` wires `Deno.serve`, environment values and the
+read-only reservation lookup, `src/gateway.ts` performs the network, clock and stream
+commands the module asks for, and `src/local.ts` loads the same module for the Node
+test suite and scripts. This folder is not an npm workspace and adds no dependency.
+
+Run `npm run build:kael-edge-vision` before the Kael tests; they load
+`supabase/functions/kael/edge_vision.wasm`, or the module named by
+`KAEL_EDGE_VISION_MODULE`.
 
 ## Reply memory and rendering
 

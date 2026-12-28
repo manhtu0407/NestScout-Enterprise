@@ -3,10 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { knowledgeSeedSnapshot, knowledgeSnapshot, sourceRegistry } from '../services/kael-core/src/knowledge-sources.ts';
-import { createEdgeVisionDomain } from '../services/kael-core/src/gateway.ts';
-import { embedDocuments, embeddingModels, embedQuery } from '../services/kael-core/src/perplexity.ts';
-import { canonicalJson, fingerprint } from '../services/kael-core/src/policy.ts';
+import { agent, canonicalJson, contract, embedDocuments, embedQuery, fingerprint, knowledgeSeedSnapshot, knowledgeSnapshot, sourceRegistry } from '../services/kael-core/src/local.ts';
 import { examApproved, examIssues, loadExam } from './kael-live-evaluation.mjs';
 import { databaseContainer } from './postgresql-clients.mjs';
 import { localRuntime, localEnvironment, requireLocal, safeDiagnostic, withLocalLock } from './supabase-local.mjs';
@@ -166,7 +163,7 @@ export function passages(source) {
 }
 
 export async function memoryLesson(database, evaluate, exam, model) {
-  requireLocal(embeddingModels.includes(model), 'Unknown embedding model.');
+  requireLocal(contract.perplexity.embeddingModels.includes(model), 'Unknown embedding model.');
   requireLocal(examIssues(exam).length === 0, 'The exam is invalid.');
   const read = sql => JSON.parse(database.query(sql));
   const sources = read(`select coalesce(jsonb_agg(public_source || jsonb_build_object('source_id', source_id, 'revision', revision) order by source_id), '[]'::jsonb) from public.kael_knowledge_sources
@@ -213,7 +210,7 @@ export async function learnMemory(database, evaluate, exam, model, { apiKey, lim
   const vectors = new Map(lesson.known);
   for (let from = 0; from < lesson.fresh.length; from += 24) {
     const batch = lesson.fresh.slice(from, from + 24);
-    const embedded = await embedDocuments({ apiKey }, model, batch.map(entry => entry.parts), fetcher);
+    const embedded = await embedDocuments(apiKey, model, batch.map(entry => entry.parts), fetcher);
     requireLocal(embedded, 'The embedding service did not return every vector.');
     batch.forEach((entry, index) => entry.hashes.forEach((hash, part) => vectors.set(hash, JSON.stringify(embedded[index][part]))));
   }
@@ -236,7 +233,7 @@ commit;`).trim());
   requireLocal(Number.isSafeInteger(release) && release > 0, 'The memory release was not saved.');
   const asked = [];
   for (const question of lesson.probes) {
-    const embed = () => embedQuery({ apiKey }, model, question.shown, new AbortController().signal, fetcher, 10_000);
+    const embed = () => embedQuery(apiKey, model, question.shown, fetcher, 10_000);
     const vector = await embed() ?? await embed();
     requireLocal(vector, `The embedding service did not return a vector for ${question.id}.`);
     asked.push({ query: question.shown, vector: JSON.stringify(vector) });
@@ -261,12 +258,10 @@ async function memoryMain(action, args) {
     return;
   }
   requireLocal(args.length === (action === 'memory-learn' ? 2 : 1), 'Use memory-plan <model> or memory-learn <model> <limit in USD>.');
-  const module = fileURLToPath(new URL('../supabase/functions/kael/edge_vision.wasm', import.meta.url));
-  const { agent } = await createEdgeVisionDomain(async () => new Uint8Array(readFileSync(module)))();
   await withLocalLock(async () => {
     const database = localKnowledgeDatabase();
-    const report = action === 'memory-plan' ? { status: 'PLANNED', ...(await memoryLesson(database, agent.evaluate, loadExam(), args[0])).summary }
-      : await learnMemory(database, agent.evaluate, loadExam(), args[0], { apiKey: process.env.PERPLEXITY_API_KEY, limitUsd: Number(args[1]) });
+    const report = action === 'memory-plan' ? { status: 'PLANNED', ...(await memoryLesson(database, agent, loadExam(), args[0])).summary }
+      : await learnMemory(database, agent, loadExam(), args[0], { apiKey: process.env.PERPLEXITY_API_KEY, limitUsd: Number(args[1]) });
     console.log(JSON.stringify(report, null, 2));
   });
 }

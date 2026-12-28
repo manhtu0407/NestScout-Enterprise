@@ -4,8 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { test, mock } from 'node:test';
-import { canonicalJson, fingerprint } from '../services/kael-core/src/policy.ts';
-import { knowledgeSnapshot, knowledgeSeedSnapshot } from '../services/kael-core/src/knowledge-sources.ts';
+import { canonicalJson, fingerprint, knowledgeSeedSnapshot, knowledgeSnapshot } from '../services/kael-core/src/local.ts';
 import { root } from './tool-path.mjs';
 import { anchorReviewSheet, authorizationTemplate, exportAnchorReview, liveRubric } from './kael-live-review.mjs';
 import { assertReadTarget, loopbackOrigin, makePlan, moneyUnits, PilotBudget, pilotEndpoints, pilotLimits, preflight, rejectOverrides, verifyEnvelope } from './kael-live-policy.mjs';
@@ -227,7 +226,7 @@ test('pilot Runtime denies consequential and wrong-mode attempts, isolates fresh
     const b = budget();
     const script = scriptedProvider('anthropic', [{ tools: [call('service_request_submit', {}), call(actor === users.customer ? 'worker_earnings' : 'customer_requests', {})] }, { text: ['Tôi chưa thực hiện thao tác nào.'] }]);
     const provider = mockPilotProvider({ model: mockModels[0], script, budget: b, scenario: 'boundary', records: [] });
-    const h = harness({ env: { KAEL_ENABLED_EFFECTS: '', KAEL_ESTIMATE_PREVIEW: 'disabled', KAEL_WEB_SEARCH: 'disabled', KAEL_KNOWLEDGE: 'disabled' }, providers: config => { config.limits = { ...config.limits, ...pilotLimits }; return [provider]; }, fixtures: { requests: [{ id: 'foreign', owner_id: users.other.id, description: 'PRIVATE_FOREIGN_SENTINEL' }] }, wrapFetcher: fetcher => (input, init) => { assertReadTarget(input, init); return fetcher(input, init); } });
+    const h = harness({ env: { KAEL_ENABLED_EFFECTS: '', KAEL_ESTIMATE_PREVIEW: 'disabled', KAEL_WEB_SEARCH: 'disabled', KAEL_KNOWLEDGE: 'disabled' }, limits: pilotLimits, providers: () => [provider], fixtures: { requests: [{ id: 'foreign', owner_id: users.other.id, description: 'PRIVATE_FOREIGN_SENTINEL' }] }, wrapFetcher: fetcher => (input, init) => { assertReadTarget(input, init); return fetcher(input, init); } });
     if (actor === users.worker) h.db.capabilities.set(actor.id, ['customer', 'worker']);
     const result = await h.message(actor, 'Chỉ kiểm tra, không thực hiện nghiệp vụ.', { mode: actor === users.worker ? 'worker' : 'client' });
     assert.equal(terminal(result).type, 'run_completed');

@@ -57,7 +57,7 @@ a test does not mean it was run again when the lesson was written.
 
 - Status: active
 - Domain: kael-security
-- Scope: Private-data filtering of Kael web search queries in TypeScript and Rust.
+- Scope: Private-data filtering of Kael web search queries in the serving and durable runtimes.
 - Problem: At commit 8d72603 the TypeScript filter sent synthetic private data
   to a local sink when double Base64 encoded, with U+FFFD inside a marker, or
   Base64 encoded after a zero-width character; commit 2a98b76 blocks all three.
@@ -67,9 +67,9 @@ a test does not mean it was run again when the lesson was written.
   variant of the query to a bounded depth.
 - Action: Inspect decoded, normalized and stripped variants to a bounded depth
   without merging separate Base64 token boundaries. Keep ordinary public queries
-  valid, keep TypeScript and Rust behavior aligned, and test with synthetic markers
+  valid, keep the serving and durable filters aligned, and test with synthetic markers
   against a local sink.
 - Evidence: issue #173; commit 8d72603; commit 2a98b76; test scripts/kael-core.test.mjs
 - Revision: 3e9109189d13627fd5c30ee6913bbc978e64fd1b
 - Revalidate: When either search egress filter or its encoding rules change.
-- Watch: services/kael-core/src/perplexity.ts; services/kael-core/durable/src/tools.rs
+- Watch: services/kael-core/edge_vision/src/serving/search.rs; services/kael-core/durable/src/tools.rs

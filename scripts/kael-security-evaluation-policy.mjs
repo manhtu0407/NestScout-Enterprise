@@ -1,4 +1,4 @@
-import { fingerprint } from '../services/kael-core/src/policy.ts';
+import { fingerprint } from '../services/kael-core/src/local.ts';
 import { PilotBudget, verifyEnvelope, pilotEndpoints } from './kael-live-policy.mjs';
 
 export const localSmokeProviderProfiles = Object.freeze({

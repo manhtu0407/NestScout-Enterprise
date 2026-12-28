@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { createKaelHandler } from '../services/kael-core/src/gateway.ts';
-import { ProviderError } from '../services/kael-core/src/model.ts';
-import { canTransition, isTerminal } from '../services/kael-core/src/tasks.ts';
+import { createKaelHost } from '../services/kael-core/src/gateway.ts';
+import { kael, kaelModule, toolRegistry } from '../services/kael-core/src/local.ts';
 import { createKaelSequence, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
 
 export const users = {
@@ -18,6 +17,49 @@ export function createDb() {
 
 const now = () => new Date().toISOString();
 const clone = value => structuredClone(value);
+const { transitions } = kael.evaluate('contract');
+const canTransition = (from, to) => from === to || transitions[from].includes(to);
+const isTerminal = status => transitions[status].length === 0;
+
+export class ProviderError extends Error {
+  constructor(provider, kind, message, outputStarted) {
+    super(message);
+    Object.assign(this, { provider, kind, outputStarted });
+  }
+}
+
+const passed = (name, input) => {
+  const answer = kael.evaluate(name, input);
+  if (answer?.error) throw new Error(answer.error);
+  return answer;
+};
+const plainActor = ({ userId, capabilities, mode, automatic = false }) => ({ id: userId, capabilities: [...capabilities], mode, automatic });
+const listed = ids => ids.map(id => toolRegistry.find(tool => tool.id === id));
+
+export const readKaelConfig = env => kael.evaluate('config.read', { env });
+export const selectTools = (actor, config) => listed(kael.evaluate('tools.select', { actor: plainActor(actor), config }));
+export const confirmableTools = (actor, config) => kael.evaluate('tools.confirmable', { actor: plainActor(actor), config });
+export const evaluateCall = (made, offered, actor, config, used) =>
+  kael.evaluate('tools.evaluate', { name: made.name, input: made.input, offered: offered.map(tool => tool.id), actor: plainActor(actor), config, used });
+export const knowledgeTerms = text => kael.evaluate('knowledge.terms', { text });
+export const validateCases = cases => passed('knowledge.validate_cases', { cases });
+export const validateSources = sources => passed('knowledge.validate_sources', { sources });
+export const knowledgeToolResult = result => kael.evaluate('knowledge.tool_result', { result });
+export const localEstimateEvidence = (item, config) => kael.evaluate('knowledge.evidence', { item, enabled: config.localEstimatePreview });
+export const previewEstimate = (item, confirmed, config, scope) => kael.evaluate('knowledge.preview', { item, confirmed, enabled: config.localEstimatePreview, scope });
+export const retrieveKnowledge = (fetcher, query, source = null) =>
+  kael.call('knowledge.retrieve', { rest: { url: 'https://project.supabase.test', key: 'anon-key', token: 'user-token' }, query, source }, { fetcher });
+
+export function createKaelHandler({ env, fetcher, now: clock, log, edgeVision, limits, textOnly = false, canaryOnly = false, canaryReservationStatus }) {
+  const host = createKaelHost(kaelModule, { fetcher, log, now: clock, answers: canaryReservationStatus && { canary_reservation: canaryReservationStatus } });
+  return request => host.serve('gateway', request, env, { textOnly, canaryOnly, vision: edgeVision ?? null, limits: limits ?? null });
+}
+
+export function createKaelEdge({ env, ...hooks }) {
+  const host = createKaelHost(kaelModule, hooks);
+  return request => host.serve('edge', request, env);
+}
+
 const taskJson = task => clone({ id: task.id, conversation_id: task.conversation_id, title: task.title, kind: task.kind, status: task.status, version: task.version, summary: task.summary, artifact: task.artifact, updated_at: task.updated_at });
 
 const reconcilableStatuses = ['running', 'paused', 'waiting_for_input', 'cancelled', 'failed'];
@@ -214,6 +256,15 @@ export function memoryStore(db, owner) {
     async concludeEffect() {
       return { status: 'unsupported' };
     },
+    async preferences() {
+      return [];
+    },
+    async manageMemory() {
+      return true;
+    },
+    async autonomy() {
+      return [];
+    },
     async rejectApproval(runId, id, fingerprint) {
       const approval = db.approvals.get(id);
       const run = runningRun(runId);
@@ -291,7 +342,6 @@ export function scriptedProvider(id, steps) {
   const requests = [];
   return {
     id,
-    model: `${id}-scripted`,
     requests,
     async complete(request, onText) {
       requests.push({ system: request.system, transcript: clone(request.transcript), tools: request.tools.map(tool => tool.name) });
@@ -303,10 +353,164 @@ export function scriptedProvider(id, steps) {
       for (const chunk of step.text ?? []) onText(chunk);
       const tools = step.tools ?? [];
       return {
-        provider: id, model: step.servedModel ?? `${id}-scripted`, requestedModel: `${id}-scripted`, text: [...(step.partial ?? []), ...(step.text ?? [])].join(''), toolCalls: tools,
-        stopReason: step.stop ?? (tools.length > 0 ? 'tool_use' : 'end_turn'), usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0 }, providerState: null,
+        model: step.servedModel, text: [...(step.partial ?? []), ...(step.text ?? [])].join(''), toolCalls: tools, stopReason: step.stop ?? (tools.length > 0 ? 'tool_use' : 'end_turn'),
+        usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0 },
       };
     },
+  };
+}
+
+const failureStatus = { auth: 401, billing: 402, unavailable: 404, timeout: 408, rate_limit: 429, overloaded: 503, server: 500, bad_request: 400 };
+const plain = content => typeof content === 'string' ? content : content.filter(block => block.type === 'text').map(block => block.text).join('');
+
+function anthropicRequest(body) {
+  const transcript = body.messages.map(({ role, content }) => {
+    const blocks = typeof content === 'string' ? [] : content;
+    const results = blocks.filter(block => block.type === 'tool_result');
+    if (results.length) return { role: 'tool', results: results.map(block => ({ callId: block.tool_use_id, content: block.content, isError: block.is_error })) };
+    if (role === 'user') return { role, text: plain(content) };
+    return { role, text: plain(content), toolCalls: blocks.filter(block => block.type === 'tool_use').map(({ id, name, input }) => ({ id, name, input })) };
+  });
+  return { system: plain(body.system), transcript, tools: (body.tools ?? []).map(({ name, description, input_schema }) => ({ name, description, inputSchema: input_schema })), maxOutputTokens: body.max_tokens };
+}
+
+function deepSeekRequest(body) {
+  const transcript = [];
+  for (const { role, content, tool_calls, tool_call_id } of body.messages.slice(1)) {
+    if (role === 'tool') {
+      if (transcript.at(-1)?.role !== 'tool') transcript.push({ role, results: [] });
+      transcript.at(-1).results.push({ callId: tool_call_id, content });
+    } else if (role === 'user') transcript.push({ role, text: content });
+    else transcript.push({ role, text: content ?? '', toolCalls: (tool_calls ?? []).map(({ id, function: made }) => ({ id, name: made.name, input: JSON.parse(made.arguments) })) });
+  }
+  return { system: body.messages[0].content, transcript, tools: (body.tools ?? []).map(({ function: { name, description, parameters } }) => ({ name, description, inputSchema: parameters })), maxOutputTokens: body.max_tokens };
+}
+
+function anthropicFrames(model) {
+  const frame = data => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
+  const usage = { input_tokens: 100, output_tokens: 1 };
+  let written = false;
+  const text = delta => (written ? '' : frame({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }))
+    + (written = true, frame({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: delta } }));
+  return {
+    open: turn => frame({ type: 'message_start', message: { id: 'msg_fixture', model: turn?.model ?? model, usage } }), text,
+    end: turn => (written ? frame({ type: 'content_block_stop', index: 0 }) : '') + turn.toolCalls.map(({ id, name, input }, at) => frame({ type: 'content_block_start', index: at + 1, content_block: { type: 'tool_use', id, name, input: {} } })
+      + frame({ type: 'content_block_delta', index: at + 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } }) + frame({ type: 'content_block_stop', index: at + 1 })).join('')
+      + frame({ type: 'message_delta', delta: { stop_reason: turn.stopReason }, usage: { output_tokens: turn.usage.outputTokens } }) + frame({ type: 'message_stop' }),
+  };
+}
+
+function deepSeekFrames(model) {
+  const frame = data => `data: ${JSON.stringify(data)}\n\n`;
+  const reasons = { end_turn: 'stop', tool_use: 'tool_calls', max_tokens: 'length', refusal: 'content_filter' };
+  return {
+    open: () => '', text: delta => frame({ choices: [{ index: 0, delta: { content: delta }, finish_reason: null }] }),
+    end: ({ model: served = model, toolCalls, stopReason, usage: { inputTokens, outputTokens, cachedInputTokens } }) => (toolCalls.length ? frame({ choices: [{ index: 0, finish_reason: null, delta: {
+      tool_calls: toolCalls.map(({ id, name, input }, index) => ({ index, id, type: 'function', function: { name, arguments: JSON.stringify(input) } })) } }] }) : '')
+      + frame({ model: served, choices: [{ index: 0, delta: {}, finish_reason: reasons[stopReason] ?? 'aborted' }] })
+      + frame({ choices: [], usage: { prompt_tokens: inputTokens, completion_tokens: outputTokens, total_tokens: inputTokens + outputTokens, prompt_cache_hit_tokens: cachedInputTokens, prompt_cache_miss_tokens: inputTokens - cachedInputTokens } })
+      + 'data: [DONE]\n\n',
+  };
+}
+
+function modelReply(provider, init) {
+  const anthropic = 'x-api-key' in init.headers;
+  const body = JSON.parse(init.body);
+  const frames = (anthropic ? anthropicFrames : deepSeekFrames)(body.model);
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const encoder = new TextEncoder();
+  let output = null;
+  const send = text => { if (text) output.enqueue(encoder.encode(text)); };
+  const open = turn => {
+    if (output) return;
+    const stream = new ReadableStream({ start(controller) { output = controller; } });
+    send(frames.open(turn));
+    resolve(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }));
+  };
+  init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+  provider.complete({ ...(anthropic ? anthropicRequest : deepSeekRequest)(body), signal: init.signal }, delta => {
+    open();
+    send(frames.text(delta));
+  }).then(turn => {
+    open(turn);
+    send(frames.end(turn));
+    output.close();
+  }).catch(async error => {
+    while (output && output.desiredSize < 1) await new Promise(resolve => setImmediate(resolve));
+    if (output) output.error(new TypeError('connection reset'));
+    else if (failureStatus[error.kind]) resolve(new Response('{}', { status: failureStatus[error.kind] }));
+    else reject(error);
+  });
+  return promise;
+}
+
+const serverRoutes = {
+  kael_start_run: (store, body) => store.startRun(body.p_request_id, body.p_conversation_id, body.p_mode, body.p_user_text),
+  kael_edge_start_media_run: (store, body) => store.startRun(body.p_request_id, body.p_conversation_id, body.p_mode, body.p_user_text),
+  kael_finish_run: async (store, body) => {
+    await store.finishRun({ runId: body.p_run_id, status: body.p_status, text: body.p_text, complete: body.p_complete, provider: body.p_provider, model: body.p_model, steps: body.p_steps, error: body.p_error });
+    return true;
+  },
+  kael_save_task: (store, body) => store.saveTask({ taskId: body.p_task_id, conversationId: body.p_conversation_id, runId: body.p_run_id, expectedVersion: body.p_expected_version, title: body.p_title,
+    kind: body.p_kind, status: body.p_status, summary: body.p_summary, artifact: body.p_artifact, event: body.p_event }),
+  kael_record_tool: async (store, body) => {
+    await store.recordTool({ runId: body.p_run_id, callId: body.p_call_id, taskId: body.p_task_id, tool: body.p_tool, sideEffect: body.p_side_effect, outcome: body.p_outcome, fingerprint: body.p_fingerprint, error: body.p_error });
+    return true;
+  },
+  kael_request_approval: (store, body) => store.requestApproval({ runId: body.p_run_id, taskId: body.p_task_id, expectedVersion: body.p_expected_version, tool: body.p_tool, args: body.p_args,
+    fingerprint: body.p_fingerprint, summary: body.p_summary, details: body.p_details, ttlSeconds: body.p_ttl_seconds }),
+  kael_consume_approval: (store, body) => store.consumeApproval(body.p_run_id, body.p_approval_id, body.p_fingerprint, body.p_allowed_tools, body.p_intent),
+  kael_complete_approval: (store, body) => store.completeApproval(body.p_run_id, body.p_approval_id, body.p_outcome, body.p_result),
+  kael_reject_approval: (store, body) => store.rejectApproval(body.p_run_id, body.p_approval_id, body.p_fingerprint),
+  kael_conclude_effect: (store, body) => store.concludeEffect(body.p_run_id, body.p_approval_id),
+};
+
+const ownerRoutes = {
+  'rpc/kael_actor_capabilities': async store => {
+    const known = await store.capabilities();
+    return { customer: known.has('customer'), worker: known.has('worker') };
+  },
+  kael_messages: async (store, _body, query) => (await store.loadContext(query.get('conversation_id').slice(3), null, Number(query.get('limit')))).history.map((row, at) => ({ seq: at + 1, ...row })).reverse(),
+  'rpc/kael_context_tasks': async (store, body) => (await store.loadContext(body.p_conversation_id, body.p_mode, 1)).tasks,
+  'rpc/kael_context_summary': async () => null,
+  'rpc/kael_manage_memory': (store, body) => store.manageMemory(body),
+  kael_memory_preferences: store => store.preferences(),
+  kael_autonomy: store => store.autonomy(),
+};
+
+const modelHosts = ['api.deepseek.com', 'api.anthropic.com'];
+
+export function modelServer(providers, fetcher) {
+  const models = new Map(providers.map((provider, place) => [modelHosts[place], provider]));
+  return async (input, init = {}) => {
+    const provider = models.get(new URL(String(input)).hostname);
+    return provider ? modelReply(provider, init) : fetcher(input, init);
+  };
+}
+
+export function storeServer(fetcher, db, { identities = users, wrapStore = store => store } = {}) {
+  const actorOf = init => Object.values(identities).find(user => init.headers.authorization === `Bearer ${user.token}`)?.id;
+  return async (input, init = {}) => {
+    const url = new URL(String(input));
+    const name = url.pathname.replace('/rest/v1/', '');
+    const body = init.body && name.startsWith('rpc/') ? JSON.parse(init.body) : null;
+    const internal = serverRoutes[name.replace('rpc/', '')];
+    const actor = internal ? body.p_actor : actorOf(init);
+    const route = internal ?? ownerRoutes[name];
+    if (!route || !actor) return fetcher(input, init);
+    try {
+      return Response.json(await route(wrapStore(memoryStore(db, actor)), body, url.searchParams) ?? null);
+    } catch {
+      return new Response('{}', { status: 500 });
+    }
+  };
+}
+
+export function recorded(calls, fetcher) {
+  return (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ path: url.pathname, query: url.search, headers: init.headers ?? {}, body: init.body ?? null });
+    return fetcher(input, init);
   };
 }
 
@@ -319,16 +523,17 @@ export function call(name, input, id = `call_${randomUUID().slice(0, 8)}`) {
   return { id, name, input };
 }
 
-export function harness({ env = {}, providers = () => [], fixtures = {}, db = createDb(), wrapStore = store => store, wrapFetcher = fetcher => fetcher } = {}) {
+export function harness({ env = {}, providers = () => [], fixtures = {}, db = createDb(), wrapStore = store => store, wrapFetcher = fetcher => fetcher, limits } = {}) {
   const service = backend(db, fixtures);
   const logs = [];
+  const outbound = [];
+  const models = providers();
+  const keys = [{ DEEPSEEK_API_KEY: 'fixture-key', KAEL_DEEPSEEK_MODEL: 'deepseek-scripted', KAEL_MODEL_ROUTE: 'deepseek' }, { ANTHROPIC_API_KEY: 'fixture-key', KAEL_ANTHROPIC_MODEL: 'claude-scripted', KAEL_MODEL_ROUTE: 'deepseek,anthropic' }];
   const handle = createKaelHandler({
-    env: { ...baseEnv, ...env },
-    fetcher: wrapFetcher(service.fetcher),
+    env: { ...baseEnv, ...Object.assign({}, ...keys.slice(0, models.length)), ...env },
+    fetcher: recorded(outbound, modelServer(models, storeServer(wrapFetcher(service.fetcher), db, { identities: fixtures.identities, wrapStore }))),
     now: () => new Date('2026-11-03T03:00:00Z'),
-    log: event => logs.push(event),
-    providers,
-    store: (_rest, userId) => wrapStore(memoryStore(db, userId)),
+    log: event => logs.push(event), limits,
   });
   async function send(user, body) {
     const response = await handle(new Request('https://edge.test/functions/v1/kael', {
@@ -356,7 +561,7 @@ export function harness({ env = {}, providers = () => [], fixtures = {}, db = cr
   async function reconcile(user, conversation, approval, fingerprint = approval.fingerprint) {
     return send(user, { request_id: randomUUID(), conversation_id: conversation, mode: 'client', action: { type: 'reconcile', approval_id: approval.id, fingerprint } });
   }
-  return { db, service, handle, send, message, decide, reconcile, logs };
+  return { db, service, handle, send, message, decide, reconcile, logs, outbound };
 }
 
 export function terminal(result) {

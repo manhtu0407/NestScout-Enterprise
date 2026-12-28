@@ -1,0 +1,379 @@
+use serde_json::{Value, json};
+
+use super::executor::{Desk, Trouble, UNREADABLE, cut, row_read, same, too_long};
+use super::host::{Response, Signal, wall_ms};
+use super::store::Rest;
+use super::text::{encode, hash, safe_integer, text_or, words};
+use crate::util::{iso_from_ms, money, parse_iso_ms, parse_user_instant_ms, vietnam_time};
+
+pub struct Plan {
+    pub summary: String,
+    pub details: Value,
+    pub args: Value,
+}
+
+type Planned = Result<Result<Plan, &'static str>, Trouble>;
+
+fn plan_of(summary: &str, details: Value, args: Value) -> Planned {
+    Ok(Ok(Plan { summary: summary.to_owned(), details, args }))
+}
+
+pub fn owns(tool: &str) -> bool {
+    matches!(tool, "service_quote_decision" | "work_submission_decision" | "worker_offer_decision" | "worker_job_advance" | "service_request_redispatch" | "service_request_cancel"
+        | "job_change_request" | "job_change_decision" | "scope_change_decision" | "service_dispute_open" | "service_aftercare_open")
+}
+
+pub fn expired(value: &Value, now: i64) -> bool {
+    value.as_str().and_then(parse_iso_ms).is_none_or(|at| at <= now)
+}
+
+pub fn verified_pricing(basis: &Value, verified: &Value) -> bool {
+    basis == "production_catalog" && verified == true
+}
+
+pub fn pricing_allowed(tool: &str, args: &Value) -> bool {
+    let commits = matches!((tool, args["decision"].as_str()), ("service_quote_decision", Some("accepted")) | ("worker_offer_decision", Some("accept")) | ("scope_change_decision", Some("approved")));
+    !commits || verified_pricing(&args["pricing_basis"], &args["production_price_verified"])
+        || (tool != "scope_change_decision" && args["pricing_basis"] == "kael_evidence" && args["kael_evidence_ready"] == true)
+}
+
+fn basis_label(basis: &Value, worker: bool) -> &'static str {
+    match basis.as_str() {
+        Some("local_fixture") => "Dữ liệu thử nghiệm, không phải giao dịch thật",
+        Some("kael_evidence") if worker => "Khách đã chấp nhận mức giá này, có nguồn tham khảo",
+        Some("kael_evidence") => "Kael đề xuất, có nguồn tham khảo",
+        _ => "Không rõ",
+    }
+}
+
+fn stage_label(stage: &Value) -> String {
+    match stage.as_str() {
+        Some("assigned") => "Đã nhận việc".to_owned(),
+        Some("en_route") => "Đang đi tới".to_owned(),
+        Some("arrived") => "Đã đến nơi".to_owned(),
+        Some("working") => "Đang làm việc".to_owned(),
+        _ => words(stage),
+    }
+}
+
+fn when(value: &Value) -> String {
+    vietnam_time(value.as_str().unwrap_or_default())
+}
+
+fn described(request: Option<&Value>) -> &str {
+    request.map_or(UNREADABLE, |row| cut(&row["description"], 300))
+}
+
+impl Desk {
+    async fn evidence_ready(&self, basis: &Value, quote: &Value, version: &Value) -> Result<bool, Trouble> {
+        if basis != "kael_evidence" { return Ok(false); }
+        Ok(self.call("kael_evidence_quote_ready", json!({"p_quote_id": quote, "p_version": version})).await? == true)
+    }
+
+    async fn dispatch_summary(&self, request: &Value) -> Result<Option<Value>, Trouble> {
+        Ok(self.call("get_dispatch_summary", json!({"p_request_ids": [request]})).await?.get(0).cloned())
+    }
+
+    async fn plan_dispatch(&self, tool: &str, task: &Value, args: &Value) -> Planned {
+        let request = self.row(&row_read("service_requests", "id,description,location,cancelled_at", "id", &args["request_id"])).await?;
+        let Some(request) = request.filter(|row| row["cancelled_at"].is_null()) else { return Ok(Err("request_not_current")) };
+        let Some(summary) = self.dispatch_summary(&request["id"]).await? else { return Ok(Err("request_not_current")) };
+        let (what, place) = (cut(&request["description"], 300), cut(&request["location"], 200));
+        if tool == "service_request_cancel" {
+            if summary["can_cancel"] != true { return Ok(Err("request_not_current")); }
+            return plan_of("Hủy yêu cầu dịch vụ", json!({"Yêu cầu": what, "Địa điểm": place, "Sau khi xác nhận": if summary["state"] == "assigned" { "Thợ đã nhận việc được báo ngay. Không mất phí; hủy khi còn dưới 2 giờ tới giờ hẹn sẽ được ghi nhận." } else { "Các lời mời đang mở cho thợ được đóng và yêu cầu không còn được tìm thợ." }}),
+                json!({"task_id": task["id"], "request_id": request["id"]}));
+        }
+        if summary["can_retry"] != true || !same(&summary["rounds"], &args["rounds"]) { return Ok(Err("request_not_current")); }
+        plan_of("Mời thêm thợ cho yêu cầu", json!({"Yêu cầu": what, "Địa điểm": place, "Lượt mời còn lại": words(&summary["retries_left"]),
+            "Sau khi xác nhận": "Hệ thống mời thợ phù hợp chưa được mời. Mời chưa phải là có thợ nhận việc."}), json!({"task_id": task["id"], "request_id": request["id"], "rounds": summary["rounds"]}))
+    }
+
+    async fn plan_quote(&self, task: &Value, args: &Value) -> Planned {
+        let quote = self.row(&format!("service_quotes?select=id,request_id,version,scope,amount_minor,expires_at,basis,accepted_at,rejected_at&id=eq.{}", words(&args["quote_id"]))).await?;
+        let Some(quote) = quote.filter(|quote| same(&quote["version"], &args["quote_version"]) && quote["accepted_at"].is_null() && quote["rejected_at"].is_null() && !expired(&quote["expires_at"], wall_ms())) else {
+            return Ok(Err("quote_not_current"));
+        };
+        let latest = self.row(&format!("service_quotes?select=version,accepted_at&request_id=eq.{}&order=version.desc&limit=1", words(&quote["request_id"]))).await?;
+        if latest.is_none_or(|latest| latest["version"] != quote["version"]) { return Ok(Err("quote_not_current")); }
+        let accept = args["decision"] == "accepted";
+        let bound = json!({"task_id": task["id"], "quote_id": quote["id"], "quote_version": quote["version"], "decision": args["decision"], "pricing_basis": quote["basis"],
+            "production_price_verified": quote["production_price_verified"] == true, "kael_evidence_ready": self.evidence_ready(&quote["basis"], &quote["id"], &quote["version"]).await?});
+        if !pricing_allowed("service_quote_decision", &bound) { return Ok(Err("production_pricing_unavailable")); }
+        plan_of(if accept { "Chấp nhận báo giá" } else { "Từ chối báo giá" }, json!({
+            "Phạm vi": cut(&quote["scope"], 300), "Giá": money(&quote["amount_minor"]), "Phiên bản": words(&quote["version"]), "Hết hạn": when(&quote["expires_at"]), "Cơ sở báo giá": basis_label(&quote["basis"], false),
+            "Sau khi xác nhận": if accept { "Hệ thống bắt đầu tìm thợ theo mức giá này. Chưa có thợ, lịch hẹn hay thanh toán nào được xác nhận." } else { "Báo giá này không còn được dùng; yêu cầu vẫn được giữ." },
+        }), bound)
+    }
+
+    async fn plan_submission(&self, task: &Value, args: &Value) -> Planned {
+        let accept = args["decision"] == "accepted";
+        let reason = words(&args["reason"]).trim().to_owned();
+        if accept != reason.is_empty() { return Ok(Err(if accept { "acceptance_takes_no_reason" } else { "correction_needs_reason" })); }
+        let submission = self.row(&format!("service_submissions?select=id,job_id,evidence,decision&id=eq.{}", words(&args["submission_id"]))).await?;
+        let Some(submission) = submission.filter(|row| row["decision"] == "pending") else { return Ok(Err("submission_not_pending")) };
+        let job = self.row(&format!("service_jobs?select=id,stage,version&id=eq.{}", words(&submission["job_id"]))).await?;
+        let Some(job) = job.filter(|job| job["stage"] == "submitted" && same(&job["version"], &args["job_version"])) else { return Ok(Err("job_changed")) };
+        let work = cut(&submission["evidence"], 300);
+        plan_of(if accept { "Nghiệm thu công việc" } else { "Yêu cầu thợ sửa lại" },
+            if accept { json!({"Kết quả thợ gửi": work, "Sau khi xác nhận": "Công việc được ghi nhận hoàn tất. Thanh toán chưa được xác nhận trong ứng dụng."}) } else { json!({"Kết quả thợ gửi": work, "Lý do": reason}) },
+            json!({"task_id": task["id"], "submission_id": submission["id"], "job_version": job["version"], "decision": args["decision"], "reason": reason}))
+    }
+
+    async fn plan_change(&self, task: &Value, args: &Value) -> Planned {
+        let (kind, reason, raw) = (words(&args["kind"]), words(&args["reason"]).trim().to_owned(), words(&args["proposed_for"]).trim().to_owned());
+        let moving = kind == "reschedule";
+        let at = if moving {
+            let Some(at) = parse_user_instant_ms(&raw).filter(|at| *at > wall_ms()) else { return Ok(Err("proposed_time_invalid")) };
+            iso_from_ms(at)
+        } else if raw.is_empty() { String::new() } else { return Ok(Err("cancellation_takes_no_time")) };
+        let job = self.row(&row_read("service_jobs", "id,request_id,stage,version", "id", &args["job_id"])).await?;
+        let Some(job) = job.filter(|job| same(&job["version"], &args["job_version"]) && job["stage"] != "completed") else { return Ok(Err("job_changed")) };
+        if moving && !matches!(job["stage"].as_str(), Some("assigned" | "en_route" | "arrived")) { return Ok(Err("reschedule_not_allowed_at_stage")); }
+        if self.row(&format!("job_change_requests?select=id&job_id=eq.{}&status=eq.pending", encode(&words(&args["job_id"])))).await?.is_some() { return Ok(Err("change_already_pending")); }
+        let request = self.row(&row_read("service_requests", "description,preferred_visit_at", "id", &job["request_id"])).await?;
+        let mut details = json!({"Công việc": described(request.as_ref()), "Đề nghị": if moving { "Đổi lịch" } else { "Hủy việc" }, "Lý do": if reason.is_empty() { "Không nêu" } else { &reason }, "Ai cần đồng ý": "Bên còn lại trong công việc này"});
+        if moving {
+            details["Lịch hiện tại"] = json!(match &request { None => UNREADABLE.to_owned(), Some(row) if row["preferred_visit_at"].is_string() => when(&row["preferred_visit_at"]), Some(_) => "Chưa có".to_owned() });
+            details["Lịch đề nghị"] = json!(vietnam_time(&at));
+        }
+        details["Sau khi xác nhận"] = json!(if moving { "Đề nghị chỉ được gửi đi. Lịch chỉ thay đổi khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định." } else { "Đề nghị chỉ được gửi đi. Việc chỉ bị hủy khi bên kia đồng ý; chưa có phí, hoàn tiền hay khoản phạt nào được quyết định." });
+        plan_of(if moving { "Đề nghị đổi lịch" } else { "Đề nghị hủy việc" }, details,
+            json!({"task_id": task["id"], "job_id": job["id"], "job_version": job["version"], "kind": kind, "proposed_for": at, "reason": reason}))
+    }
+
+    async fn plan_change_decision(&self, task: &Value, args: &Value) -> Planned {
+        let change = self.row(&row_read("job_change_requests", "id,job_id,requested_by,kind,proposed_for,reason,status", "id", &args["change_id"])).await?;
+        let Some(change) = change.filter(|change| change["status"] == "pending") else { return Ok(Err("change_not_pending")) };
+        let decision = words(&args["decision"]);
+        if (decision == "withdrawn") != (change["requested_by"] == self.actor.id) { return Ok(Err("wrong_party")); }
+        let job = self.row(&row_read("service_jobs", "id,request_id,version", "id", &change["job_id"])).await?;
+        let Some(job) = job.filter(|job| same(&job["version"], &args["job_version"])) else { return Ok(Err("job_changed")) };
+        let request = self.row(&row_read("service_requests", "description", "id", &job["request_id"])).await?;
+        let moving = change["kind"] == "reschedule";
+        let at = change["proposed_for"].as_str().and_then(parse_iso_ms).map(iso_from_ms).unwrap_or_default();
+        let (summary, chosen) = match decision.as_str() {
+            "agreed" => ("Đồng ý đề nghị thay đổi", "Đồng ý"),
+            "declined" => ("Từ chối đề nghị thay đổi", "Từ chối"),
+            _ => ("Rút đề nghị thay đổi", "Rút lại đề nghị"),
+        };
+        let mut details = json!({"Công việc": described(request.as_ref()), "Đề nghị": if moving { "Đổi lịch" } else { "Hủy việc" }, "Lý do": cut(&change["reason"], 300), "Quyết định của bạn": chosen});
+        if moving { details["Lịch đề nghị"] = json!(vietnam_time(&at)); }
+        details["Sau khi xác nhận"] = json!(match (decision.as_str(), moving) {
+            ("agreed", true) => "Lịch hẹn đổi sang thời gian đề nghị. Hệ thống có thể từ chối nếu lịch bị trùng hoặc công việc đã sang bước khác.",
+            ("agreed", false) => "Việc bị hủy và bên kia được thông báo. Việc hoàn tiền, nếu có, chỉ được ghi nhận khi hệ thống xác nhận; chưa có khoản phạt nào được áp dụng.",
+            ("declined", _) => "Giữ nguyên thỏa thuận hiện tại.",
+            _ => "Đề nghị của bạn được rút lại; thỏa thuận hiện tại giữ nguyên.",
+        });
+        plan_of(summary, details, json!({"task_id": task["id"], "change_id": change["id"], "job_id": change["job_id"], "request_id": job["request_id"], "job_version": job["version"],
+            "kind": change["kind"], "proposed_for": at, "decision": decision}))
+    }
+
+    async fn plan_scope(&self, task: &Value, args: &Value) -> Planned {
+        let proposal = self.row(&row_read("service_scope_changes", "id,job_id,sequence,old_scope,old_amount_minor,new_scope,new_amount_minor,currency,rationale,basis,decision", "id", &args["proposal_id"])).await?;
+        let Some(proposal) = proposal.filter(|row| row["decision"] == "pending" && same(&row["sequence"], &args["sequence"])) else { return Ok(Err("scope_proposal_not_pending")) };
+        let job = self.row(&row_read("service_jobs", "id,stage,version", "id", &proposal["job_id"])).await?;
+        let Some(job) = job.filter(|job| job["stage"] == "working" && same(&job["version"], &args["job_version"])) else { return Ok(Err("job_changed")) };
+        let approve = args["decision"] == "approved";
+        if approve && !verified_pricing(&proposal["basis"], &proposal["production_price_verified"]) { return Ok(Err("production_pricing_unavailable")); }
+        if approve && ["old_scope", "new_scope", "rationale"].iter().any(|name| too_long(&proposal[*name])) { return Ok(Err("scope_text_too_long_to_review")); }
+        let (old, new) = (&proposal["old_amount_minor"], &proposal["new_amount_minor"]);
+        let terms = format!("{}\n{}\n{}", words(&proposal["old_scope"]), words(&proposal["new_scope"]), words(&proposal["rationale"]));
+        plan_of(if approve { "Đồng ý thay đổi phạm vi và giá" } else { "Từ chối thay đổi phạm vi và giá" }, json!({
+            "Phạm vi hiện tại": cut(&proposal["old_scope"], 300), "Phạm vi thợ đề nghị": cut(&proposal["new_scope"], 300), "Giá hiện tại": money(old), "Giá đề nghị": money(new),
+            "Chênh lệch": money(&json!(new.as_i64().unwrap_or(0) - old.as_i64().unwrap_or(0))), "Lý do của thợ": cut(&proposal["rationale"], 300),
+            "Sau khi xác nhận": if approve { "Phạm vi và giá thỏa thuận được cập nhật theo đề nghị. Đồng ý không có nghĩa là đã thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh." } else { "Giữ nguyên phạm vi và giá hiện tại; đề nghị của thợ không có hiệu lực." },
+        }), json!({
+            "task_id": task["id"], "proposal_id": proposal["id"], "job_id": job["id"], "job_version": job["version"], "sequence": proposal["sequence"], "decision": args["decision"],
+            "pricing_basis": proposal["basis"], "production_price_verified": proposal["production_price_verified"] == true, "old_amount_minor": old, "new_amount_minor": new,
+            "currency": proposal["currency"], "terms_digest": hash(terms.as_bytes()),
+        }))
+    }
+
+    async fn plan_dispute(&self, task: &Value, args: &Value) -> Planned {
+        let reason = words(&args["reason"]).trim().to_owned();
+        if reason.is_empty() { return Ok(Err("dispute_needs_reason")); }
+        let submission = self.row(&row_read("service_submissions", "id,job_id,evidence,decision", "id", &args["submission_id"])).await?;
+        let Some(submission) = submission.filter(|row| row["decision"] == "pending") else { return Ok(Err("submission_not_pending")) };
+        let job = self.row(&row_read("service_jobs", "id,stage,version", "id", &submission["job_id"])).await?;
+        let Some(job) = job.filter(|job| job["stage"] == "submitted" && same(&job["version"], &args["job_version"])) else { return Ok(Err("job_changed")) };
+        plan_of("Gửi khiếu nại về công việc", json!({"Kết quả thợ gửi": cut(&submission["evidence"], 300), "Lý do khiếu nại": reason, "Sau khi xác nhận": "Khiếu nại chỉ ghi nhận bất đồng của bạn để bộ phận hỗ trợ xem xét. Chưa có kết luận, hoàn tiền hay xử lý thợ nào được đưa ra."}),
+            json!({"task_id": task["id"], "submission_id": submission["id"], "job_version": job["version"], "reason": reason}))
+    }
+
+    async fn plan_aftercare(&self, task: &Value, args: &Value) -> Planned {
+        let reason = words(&args["reason"]).trim().to_owned();
+        if reason.is_empty() { return Ok(Err("aftercare_needs_reason")); }
+        let job = self.row(&row_read("service_jobs", "id,request_id,stage,version", "id", &args["job_id"])).await?;
+        let Some(job) = job.filter(|job| job["stage"] == "completed" && same(&job["version"], &args["job_version"])) else { return Ok(Err("job_changed")) };
+        if self.called("my_service_cases").await?.iter().any(|row| row["job_id"] == job["id"] && row["kind"] == "aftercare" && row["status"] == "open") { return Ok(Err("aftercare_already_open")); }
+        let request = self.row(&row_read("service_requests", "description", "id", &job["request_id"])).await?.unwrap_or_default();
+        plan_of("Gửi yêu cầu bảo hành", json!({"Công việc": cut(&request["description"], 300), "Nội dung yêu cầu": reason, "Sau khi xác nhận": "Yêu cầu chỉ được ghi nhận để bộ phận hỗ trợ xem xét. Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi."}),
+            json!({"task_id": task["id"], "job_id": job["id"], "job_version": job["version"], "reason": reason}))
+    }
+
+    async fn plan_offer(&self, task: &Value, args: &Value) -> Planned {
+        let accept = args["decision"] == "accept";
+        let offer = self.called("worker_offers").await?.into_iter().find(|row| row["invitation_id"] == args["invitation_id"]);
+        let Some(offer) = offer.filter(|offer| offer["quote_id"] == args["quote_id"] && same(&offer["quote_version"], &args["quote_version"]) && !(accept && offer["basis"] == "booking_hold")) else {
+            return Ok(Err("offer_not_open"));
+        };
+        let ready = self.evidence_ready(&offer["basis"], &offer["quote_id"], &offer["quote_version"]).await?;
+        let bound = json!({"task_id": task["id"], "invitation_id": offer["invitation_id"], "quote_id": offer["quote_id"], "quote_version": offer["quote_version"], "decision": args["decision"],
+            "pricing_basis": offer["basis"], "production_price_verified": offer["production_price_verified"] == true, "kael_evidence_ready": ready});
+        if !pricing_allowed("worker_offer_decision", &bound) { return Ok(Err("production_pricing_unavailable")); }
+        let mut details = json!({"Phạm vi": cut(&offer["scope"], 300), "Giá đã thỏa thuận": money(&offer["amount_minor"]), "Lời mời hết hạn": when(&offer["expires_at"]), "Cơ sở báo giá": basis_label(&offer["basis"], true)});
+        if accept { details["Sau khi xác nhận"] = json!(if ready { "Hệ thống kiểm tra lời mời và xác nhận việc được giao cho bạn. Chưa phát sinh thanh toán." } else { "Hệ thống kiểm tra điều kiện giữ chỗ. Nếu yêu cầu cần đặt cọc, công việc chỉ được giao sau khi tiền cọc được xác minh." }); }
+        plan_of(if accept { "Nhận việc" } else { "Từ chối lời mời" }, details, bound)
+    }
+
+    async fn plan_advance(&self, task: &Value, args: &Value) -> Planned {
+        let job = self.called("worker_jobs").await?.into_iter().find(|row| row["job_id"] == args["job_id"]);
+        let next = |stage: &Value| match stage.as_str() { Some("assigned") => "en_route", Some("en_route") => "arrived", Some("arrived") => "working", _ => "" };
+        let Some(job) = job.filter(|job| same(&job["version"], &args["version"]) && args["next"] == next(&job["stage"])) else { return Ok(Err("job_changed")) };
+        plan_of(match args["next"].as_str() { Some("en_route") => "Báo đang đi tới nhà khách", Some("arrived") => "Báo đã đến nơi", _ => "Bắt đầu làm việc" },
+            json!({"Công việc": cut(&job["scope"], 300), "Trạng thái hiện tại": stage_label(&job["stage"]), "Bước tiếp theo": stage_label(&args["next"])}),
+            json!({"task_id": task["id"], "job_id": job["job_id"], "version": job["version"], "next": args["next"]}))
+    }
+}
+
+pub async fn plan(desk: &Desk, tool: &str, task: &Value, args: &Value) -> Planned {
+    match tool {
+        "service_request_redispatch" | "service_request_cancel" => desk.plan_dispatch(tool, task, args).await,
+        "service_quote_decision" => desk.plan_quote(task, args).await,
+        "work_submission_decision" => desk.plan_submission(task, args).await,
+        "job_change_request" => desk.plan_change(task, args).await,
+        "job_change_decision" => desk.plan_change_decision(task, args).await,
+        "scope_change_decision" => desk.plan_scope(task, args).await,
+        "service_dispute_open" => desk.plan_dispute(task, args).await,
+        "service_aftercare_open" => desk.plan_aftercare(task, args).await,
+        "worker_offer_decision" => desk.plan_offer(task, args).await,
+        _ => desk.plan_advance(task, args).await,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    Succeeded(String),
+    Failed(String),
+    Uncertain(String),
+    NotApplied(String),
+}
+
+struct Evidence<'a> {
+    path: String,
+    body: Option<Value>,
+    observed: Box<dyn Fn(&Value) -> Option<String> + 'a>,
+}
+
+struct Call<'a> {
+    path: &'static str,
+    body: Value,
+    resource: Box<dyn Fn(&Value) -> Option<String> + 'a>,
+    evidence: Option<Evidence<'a>>,
+    readback: bool,
+    submits: bool,
+}
+
+fn id(value: &Value) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
+
+fn seen<'a>(path: String, observed: impl Fn(&Value) -> bool + 'a) -> Option<Evidence<'a>> {
+    Some(Evidence { path, body: None, observed: Box::new(move |row| if observed(row) { id(&row["id"]) } else { None }) })
+}
+
+fn asked<'a>(path: &str, body: Value, observed: impl Fn(&Value) -> Option<String> + 'a) -> Option<Evidence<'a>> {
+    Some(Evidence { path: path.to_owned(), body: Some(body), observed: Box::new(observed) })
+}
+
+fn effect_call<'a>(approval: &'a str, tool: &str, args: &'a Value) -> Option<Call<'a>> {
+    let call = |path: &'static str, body: Value, evidence: Option<Evidence<'a>>| Call { path, body, evidence, resource: Box::new(id), readback: false, submits: false };
+    let decision = &args["decision"];
+    Some(match tool {
+        "service_request_submit" => {
+            let (description, preferred) = (text_or(&args["description"], ""), text_or(&args["preferred_time"], ""));
+            let described = if preferred.is_empty() { description.to_owned() } else { format!("{description}\nThời gian mong muốn: {preferred}") };
+            Call { submits: true, ..call("rpc/submit_service_request", json!({"p_submission_key": approval, "p_description": described, "p_location": text_or(&args["location"], ""),
+                "p_service_id": args["service_id"].as_str().filter(|service| !service.is_empty())}), None) }
+        }
+        "service_quote_decision" => {
+            let (path, field) = if decision == "accepted" { ("rpc/accept_service_quote", "accepted_at") } else { ("rpc/reject_service_quote", "rejected_at") };
+            call(path, json!({"p_quote_id": args["quote_id"], "p_version": args["quote_version"]}), seen(row_read("service_quotes", "id,accepted_at,rejected_at", "id", &args["quote_id"]), move |row| row[field].is_string()))
+        }
+        "work_submission_decision" => call("rpc/decide_service_submission", json!({"p_submission_id": args["submission_id"], "p_version": args["job_version"], "p_decision": decision,
+            "p_reason": if decision == "accepted" { &Value::Null } else { &args["reason"] }}), seen(row_read("service_submissions", "id,decision", "id", &args["submission_id"]), move |row| row["decision"] == *decision)),
+        "worker_offer_decision" => {
+            let mut body = json!({"p_invitation_id": args["invitation_id"], "p_quote_id": args["quote_id"], "p_quote_version": args["quote_version"]});
+            if decision != "accept" {
+                return Some(call("rpc/decline_service_invitation", body, seen(row_read("service_invitations", "id,state", "id", &args["invitation_id"]), |row| row["state"] == "declined")));
+            }
+            body["p_key"] = json!(approval);
+            let held = move |row: &Value| if matches!(row["kind"].as_str(), Some("hold" | "job")) && row["id"].is_string() { id(&args["invitation_id"]) } else { None };
+            Call { resource: Box::new(held), ..call("rpc/accept_or_hold_service_invitation", body, asked("rpc/accept_or_hold_outcome", json!({"p_invitation_id": args["invitation_id"], "p_key": approval}), held)) }
+        }
+        "worker_job_advance" => Call { resource: Box::new(|value| safe_integer(value).map(|_| words(&args["job_id"]))), ..call("rpc/advance_service_job",
+            json!({"p_job_id": args["job_id"], "p_version": args["version"], "p_next": args["next"]}),
+            seen(row_read("service_jobs", "id,stage,version", "id", &args["job_id"]), |row| row["stage"] == args["next"] && row["version"].as_i64() > args["version"].as_i64())) },
+        "service_request_redispatch" => {
+            let round = args["rounds"].as_i64().unwrap_or(0) + 1;
+            let path = format!("service_dispatch_rounds?select=request_id,round,outcome&request_id=eq.{}&round=eq.{round}&outcome=eq.invited", encode(&words(&args["request_id"])));
+            Call { resource: Box::new(|value| safe_integer(value).map(|_| words(&args["request_id"]))), ..call("rpc/redispatch_service_request", json!({"p_request_id": args["request_id"], "p_expected_round": round}),
+                Some(Evidence { path, body: None, observed: Box::new(|row| id(&row["request_id"])) })) }
+        }
+        "job_change_request" => call("rpc/request_job_change", json!({"p_job_id": args["job_id"], "p_kind": args["kind"], "p_proposed_for": args["proposed_for"].as_str().filter(|at| !at.is_empty()),
+            "p_reason": args["reason"], "p_expected_version": args["job_version"], "p_operation_key": approval}),
+            asked("rpc/job_change_outcome", json!({"p_operation_key": approval}), |row| if row["requested_by_me"] == true { id(&row["id"]) } else { None })),
+        "job_change_decision" => Call { resource: Box::new(move |value| if value == decision { id(&args["change_id"]) } else { None }), ..call("rpc/decide_job_change",
+            json!({"p_change_id": args["change_id"], "p_decision": decision, "p_expected_version": args["job_version"]}),
+            asked("rpc/job_change_outcome", json!({"p_change_id": args["change_id"]}), move |row| {
+                let mine = row[if decision == "withdrawn" { "requested_by_me" } else { "decided_by_me" }] == true;
+                if row["status"] == *decision && mine { id(&row["id"]) } else { None }
+            })) },
+        "scope_change_decision" => call("rpc/decide_service_scope", json!({"p_proposal_id": args["proposal_id"], "p_job_version": args["job_version"], "p_sequence": args["sequence"], "p_decision": decision}),
+            seen(row_read("service_scope_changes", "id,decision", "id", &args["proposal_id"]), move |row| row["decision"] == *decision)),
+        "service_dispute_open" => Call { readback: true, ..call("rpc/decide_service_submission", json!({"p_submission_id": args["submission_id"], "p_version": args["job_version"], "p_decision": "disputed", "p_reason": args["reason"]}),
+            seen(format!("service_cases?select=id&submission_id=eq.{}&kind=eq.dispute", encode(&words(&args["submission_id"]))), |_| true)) },
+        "service_aftercare_open" => call("rpc/open_service_aftercare", json!({"p_job_id": args["job_id"], "p_key": approval, "p_reason": args["reason"]}),
+            seen(format!("service_cases?select=id&operation_key=eq.{}&kind=eq.aftercare", encode(approval)), |_| true)),
+        "service_request_cancel" => call("rpc/cancel_service_request", json!({"p_request_id": args["request_id"]}),
+            seen(row_read("service_requests", "id,cancelled_at", "id", &args["request_id"]), |row| row["cancelled_at"].is_string())),
+        _ => return None,
+    })
+}
+
+async fn observe(evidence: &Evidence<'_>, rest: &Rest, signal: Signal) -> Option<String> {
+    let response = match &evidence.body { Some(body) => rest.post(&evidence.path, body.clone(), signal).await, None => rest.get(&evidence.path, signal).await }.ok()?;
+    if !response.ok() { return None; }
+    let rows = response.json(signal).await.ok()?;
+    let row = if evidence.body.is_some() { rows } else { rows.as_array().filter(|rows| rows.len() == 1)?[0].clone() };
+    if row.is_object() { (evidence.observed)(&row) } else { None }
+}
+
+async fn database_refused(response: Response, signal: Signal) -> bool {
+    response.json(signal).await.is_ok_and(|body| body["code"].as_str().is_some_and(|code| code.len() == 5 && code.bytes().all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())))
+}
+
+pub async fn perform(approval: &str, granted: &Value, rest: &Rest, signal: Signal) -> Effect {
+    let (tool, args) = (text_or(&granted["tool"], ""), &granted["args"]);
+    if !pricing_allowed(tool, args) { return Effect::Failed("production_pricing_unavailable".to_owned()); }
+    let Some(call) = effect_call(approval, tool, args) else { return Effect::Failed("unknown_effect".to_owned()) };
+    let Ok(response) = rest.post(call.path, call.body.clone(), signal).await else { return Effect::Uncertain("backend_unreachable".to_owned()) };
+    if !response.ok() {
+        let status = response.status;
+        let reason = format!("backend_http_{status}");
+        if let Some(evidence) = call.evidence.as_ref().filter(|_| granted["status"] == "reconcile") {
+            return observe(evidence, rest, signal).await.map_or(Effect::Uncertain(reason), Effect::Succeeded);
+        }
+        let refused = if call.submits { matches!(status, 400 | 422) } else { matches!(status, 400 | 403 | 409 | 422) || database_refused(response, signal).await };
+        return if refused { Effect::Failed(reason) } else { Effect::Uncertain(reason) };
+    }
+    let invalid = || Effect::Uncertain("invalid_backend_response".to_owned());
+    let Ok(body) = response.json(signal).await else { return invalid() };
+    if tool == "service_request_redispatch" && body == 0 { return Effect::Failed("no_eligible_worker".to_owned()); }
+    let Some(resource) = (call.resource)(&body) else { return invalid() };
+    match call.evidence.as_ref().filter(|_| call.readback) {
+        Some(evidence) => observe(evidence, rest, signal).await.map_or_else(|| Effect::Uncertain("unverified_result".to_owned()), Effect::Succeeded),
+        None => Effect::Succeeded(resource),
+    }
+}

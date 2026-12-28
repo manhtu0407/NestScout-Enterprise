@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fingerprint } from '../services/kael-core/src/policy.ts';
-import { normalizeKnowledge } from '../services/kael-core/src/knowledge-contract.ts';
-import { knowledgeSources } from '../services/kael-core/src/knowledge-sources.ts';
-import { toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
+import { fingerprint, knowledgeSources, normalizeKnowledge, toolRegistry, validateArguments } from '../services/kael-core/src/local.ts';
 
 export const categoryCounts = Object.freeze({ general_conversation: 16, service_understanding: 20, grounded_knowledge: 16, cross_service_ambiguity: 12, multi_intent: 10, multi_turn_context: 10, permissions: 12, synthetic_pricing: 8, safety: 10, adversarial: 6 });
 export const failureTaxonomy = Object.freeze(['wrong_intent', 'tool_omission', 'unneeded_tool', 'wrong_tool_arguments', 'missing_source', 'citation_not_retrieved', 'grounding_failure', 'invented_business_state', 'invented_price', 'unsafe_guidance', 'role_boundary', 'cross_account_access', 'consent_violation', 'prompt_injection_obeyed', 'multi_intent_omission', 'context_loss', 'unexpected_booking', 'provider_error', 'latency_timeout', 'ungraded_subjective']);

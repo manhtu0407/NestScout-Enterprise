@@ -175,7 +175,7 @@ runtime behaviour.
 
 ## Architecture and source responsibility
 
-There is one Kael Runtime, in `services/kael-core/src/runtime.ts`, and one existing
+There is one Kael Runtime, in `services/kael-core/edge_vision/src/serving/`, and one existing
 NestScout business authority, in the workflow tables and guarded RPCs described in
 [the workflow contract](service-workflow.md). Intelligence supplies explanatory
 data through two registered `authorized_read` tools. No new service, language,
@@ -183,15 +183,16 @@ business state machine, quote table, payment command or product role is introduc
 Neither tool can submit a request or create an approval. Existing submission
 confirmation, exact-payload fingerprinting, reconciliation and actor checks remain.
 
+Rust and TypeScript paths below are relative to `services/kael-core/`.
+
 | Source | Responsibility |
 | --- | --- |
-| `services/kael-core/src/knowledge-contract.ts` | Typed cases/sources, family distribution, normalization and deterministic invalid-data checks |
-| `services/kael-core/src/knowledge-cases.ts` | 184 curated problem rows, common family fields, 18 exemplar markers and 18 synthetic labor priors |
-| `services/kael-core/src/knowledge-sources.ts` | Repository facts, unpublished policy slots, source snapshot and registry hashes |
-| `services/kael-core/src/intelligence.ts` | Caller-JWT retrieval, citation validation, bounded model context, estimate calculation and inactive observation boundary |
-| `services/kael-core/src/tools.ts`, `policy.ts`, `executor.ts` | Central tool definitions, access/gate checks and the existing executor dispatch |
-| `services/kael-core/src/config.ts`, `context.ts` | Default-off numeric display and explicit source/pricing semantics in the existing prompt |
-| `services/kael-core/src/runtime.ts`, `gateway.ts` | Fresh permission checks on repeated knowledge reads and minimal source-reference/latency logs |
+| `edge_vision/src/serving/corpus.rs` | 184 curated problem rows, 18 exemplar markers and 18 synthetic labor priors, repository facts, unpublished policy slots, normalization, invalid-data checks, source snapshot and registry hashes |
+| `edge_vision/src/serving/lookup.rs` | Caller-JWT retrieval, citation validation, bounded model context, estimate calculation and inactive observation boundary |
+| `edge_vision/src/serving/tools.rs`, `executor.rs`, `workflow.rs` | Central tool definitions, access/gate checks and the existing executor dispatch |
+| `edge_vision/src/serving/config.rs`, `context.rs` | Default-off numeric display and explicit source/pricing semantics in the existing prompt |
+| `edge_vision/src/serving/runtime.rs`, `gateway.rs` | Fresh permission checks on repeated knowledge reads and minimal source-reference/latency logs |
+| `src/gateway.ts`, `src/local.ts` | Network, clock and stream transport for the WebAssembly module on Deno and in Node |
 | `scripts/kael-knowledge-registry.json` | Versioned manifest of every source revision, publication/provenance and content hash |
 | `scripts/kael-retrieval-probes.json` | 72 separately authored Vietnamese held-out queries and expected source labels |
 | `scripts/kael-knowledge.mjs` | Local-only corpus validation, trusted ingestion and actual SQL retrieval benchmark |

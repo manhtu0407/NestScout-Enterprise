@@ -1,13 +1,10 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { canonicalJson, fingerprint } from '../services/kael-core/src/policy.ts';
-import { defaultLimits } from '../services/kael-core/src/config.ts';
-import { anthropicEndpoint } from '../services/kael-core/src/anthropic.ts';
-import { deepseekEndpoint } from '../services/kael-core/src/deepseek.ts';
+import { canonicalJson, contract, fingerprint } from '../services/kael-core/src/local.ts';
 import { loadFixture } from './kael-intelligence-grading.mjs';
 import { liveRubric } from './kael-live-review.mjs';
 import { isEvaluationRead } from './kael-intelligence-evaluation.mjs';
 
-export const pilotEndpoints = Object.freeze({ anthropic: anthropicEndpoint, deepseek: deepseekEndpoint });
+export const pilotEndpoints = Object.freeze({ anthropic: contract.anthropic.endpoint, deepseek: contract.deepseek.endpoint });
 export const pilotLimits = Object.freeze({ maxModelCalls: 3, maxToolCalls: 4, maxOutputTokens: 512, runDeadlineMs: 15000 });
 export const executeAvailable = false;
 
@@ -167,7 +164,7 @@ export async function preflight({ authorization, review, trust, trustedFingerpri
     check(models.length === 2 && new Set(models.map(m => m.provider)).size === 2 && models.every(m => pilotEndpoints[m.provider] === m.endpoint && /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,79}$/u.test(m.model) && m.no_fallback === true && m.identity_policy === 'EXACT_SERVED_MODEL' && typeof m.thinking === 'boolean' && ['low', 'medium', 'high'].includes(m.effort)), 'EXACT_TWO_PROVIDER_MODELS_REQUIRED');
     check(Array.isArray(owner.allowed_endpoints) && owner.allowed_endpoints.length === 2 && models.every(m => owner.allowed_endpoints.includes(m.endpoint)), 'ENDPOINT_ALLOWLIST_REQUIRED');
     check(Array.isArray(owner.scenario_ids) && owner.scenario_ids.length > 0 && new Set(owner.scenario_ids).size === owner.scenario_ids.length && owner.scenario_ids.every(id => registry.anchors.includes(id)), 'ANCHOR_SELECTION_REQUIRED');
-    check(positive(owner.max_model_calls_per_turn) && owner.max_model_calls_per_turn <= defaultLimits.maxModelCalls && positive(owner.max_tool_calls_per_turn) && owner.max_tool_calls_per_turn <= defaultLimits.maxToolCalls && positive(owner.max_output_tokens_per_call) && owner.max_output_tokens_per_call <= defaultLimits.maxOutputTokens && positive(owner.max_turn_wall_seconds) && owner.max_turn_wall_seconds <= defaultLimits.runDeadlineMs / 1000, 'RUNTIME_LIMITS_INVALID');
+    check(positive(owner.max_model_calls_per_turn) && owner.max_model_calls_per_turn <= contract.limits.maxModelCalls && positive(owner.max_tool_calls_per_turn) && owner.max_tool_calls_per_turn <= contract.limits.maxToolCalls && positive(owner.max_output_tokens_per_call) && owner.max_output_tokens_per_call <= contract.limits.maxOutputTokens && positive(owner.max_turn_wall_seconds) && owner.max_turn_wall_seconds <= contract.limits.runDeadlineMs / 1000, 'RUNTIME_LIMITS_INVALID');
     check(Number.isSafeInteger(owner.seed) && owner.seed >= 0 && owner.seed <= 0xffffffff && positive(owner.attempts) && owner.attempts <= 3, 'PAIRED_PLAN_SEED_REQUIRED');
     for (const model of models) {
       const price = Array.isArray(owner.pricing) && owner.pricing.find(p => p?.provider === model.provider && p.model === model.model);

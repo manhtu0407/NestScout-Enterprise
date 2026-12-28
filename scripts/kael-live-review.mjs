@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fingerprint } from '../services/kael-core/src/policy.ts';
+import { fingerprint } from '../services/kael-core/src/local.ts';
 import { loadFixture, validateScenarios } from './kael-intelligence-grading.mjs';
 
 export const liveRubric = loadFixture('kael-live-rubric');

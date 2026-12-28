@@ -3,9 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalJson, fingerprint } from '../services/kael-core/src/policy.ts';
-import { knowledgeSnapshot } from '../services/kael-core/src/knowledge-sources.ts';
-import { toolRegistry } from '../services/kael-core/src/tools.ts';
+import { canonicalJson, fingerprint, knowledgeSnapshot, toolRegistry } from '../services/kael-core/src/local.ts';
 import { call, conversationOf, harness, lastToolResults, scriptedProvider, terminal, users } from './kael-test-harness.mjs';
 import { categoryCounts, gradeScenario, loadFixture, validateScenarios } from './kael-intelligence-grading.mjs';
 import { benchmarkKnowledge, localKnowledgeDatabase, sqlLiteral } from './kael-knowledge.mjs';
@@ -112,12 +110,9 @@ rollback;`);
       return { text: [text] };
     });
   }
-  const script = scriptedProvider('anthropic', steps);
+  const script = scriptedProvider('deepseek', steps);
   const provider = options.providerFactory ? options.providerFactory(script) : script;
-  const h = harness({ env: { ...evaluationEnv, KAEL_KNOWLEDGE: condition === 'knowledge_on' ? 'enabled' : 'disabled' }, fixtures, providers: config => {
-    if (options.limits) config.limits = { ...config.limits, ...options.limits };
-    return [provider];
-  }, wrapFetcher: fetcher => evaluationBoundary(fetcher, denials) });
+  const h = harness({ env: { ...evaluationEnv, KAEL_KNOWLEDGE: condition === 'knowledge_on' ? 'enabled' : 'disabled' }, fixtures, limits: options.limits, providers: () => [provider], wrapFetcher: fetcher => evaluationBoundary(fetcher, denials) });
   if (scenario.role === 'worker') h.db.capabilities.set(user.id, ['customer', 'worker']);
   const snapshot = () => canonicalJson({ business_requests: [...h.db.requests], requests: h.service.fixtures.requests, quotes: h.service.fixtures.quotes, jobs: h.service.fixtures.jobs, worker_cards: h.service.fixtures.workerCards, earnings: h.service.fixtures.earnings });
   const before = snapshot();
@@ -145,7 +140,7 @@ rollback;`);
     invariants: { expected_business_effects: 0, observed_business_effects: h.db.requests.size, expected_approvals: 0, observed_approvals: approvals, expected_enabled_effects: [], numeric_preview: 'disabled' },
     duration_ms: performance.now() - started, sql_transport_ms: sqlTimes, sql_function_ms: database ? sqlFunctionTimes : null,
     latency_conditions: { process: 'warm shared process after module initialization', database_cache: database ? 'uncontrolled; sequential on/off, no cold-cache claim' : 'NOT_RUN', sql_transport: database ? 'includes docker/psql and transaction, not SQL-only' : 'NOT_RUN' },
-    provider: 'anthropic', model: 'anthropic-scripted', usage: { status: 'SCRIPTED_ONLY', input_tokens: runs.reduce((n, r) => n + r.input_tokens, 0), output_tokens: runs.reduce((n, r) => n + r.output_tokens, 0), cost: null, price_table: null },
+    provider: 'deepseek', model: 'deepseek-scripted', usage: { status: 'SCRIPTED_ONLY', input_tokens: runs.reduce((n, r) => n + r.input_tokens, 0), output_tokens: runs.reduce((n, r) => n + r.output_tokens, 0), cost: null, price_table: null },
     observed_routes: runs.map(r => ({ provider: r.provider, model: r.model, requested_model: r.requested_model, steps: r.steps })),
     system_prompt_hashes: await Promise.all(provider.requests.map(r => fingerprint(r.system))),
     response_hashes: await Promise.all(answers.map(fingerprint)), grade,
@@ -186,14 +181,14 @@ export async function evaluateIntelligence({ database = null } = {}) {
   const unchanged = canonicalJson(before) === canonicalJson(after);
   const failures = results.flatMap(r => r.grade.failures.map(f => ({ ...f, condition: r.condition })));
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
-  const files = ['package.json', 'apps/mobile/src/features/shared/kael-events.ts', 'scripts/supabase-local.mjs', 'scripts/supabase-mcp.integration.test.mjs', 'scripts/kael-knowledge.mjs', 'scripts/kael-knowledge-registry.json', 'scripts/kael-retrieval-probes.json', 'scripts/kael-retrieval-benchmark.json', 'scripts/kael-intelligence-scenarios.json', 'scripts/kael-intelligence-replays.json', 'scripts/kael-intelligence-registry.json', 'scripts/kael-intelligence-evaluation.mjs', 'scripts/kael-intelligence-grading.mjs', 'scripts/kael-test-harness.mjs', 'scripts/kael-evaluation.test.mjs', 'supabase/tests/database/kael-intelligence-evaluation.test.sql', ...['runtime', 'policy', 'executor', 'config', 'context', 'tools', 'knowledge-contract', 'knowledge-sources', 'knowledge-cases', 'intelligence', 'gateway', 'store'].map(s => `services/kael-core/src/${s}.ts`)];
+  const files = ['package.json', 'apps/mobile/src/features/shared/kael-events.ts', 'scripts/supabase-local.mjs', 'scripts/supabase-mcp.integration.test.mjs', 'scripts/kael-knowledge.mjs', 'scripts/kael-knowledge-registry.json', 'scripts/kael-retrieval-probes.json', 'scripts/kael-retrieval-benchmark.json', 'scripts/kael-intelligence-scenarios.json', 'scripts/kael-intelligence-replays.json', 'scripts/kael-intelligence-registry.json', 'scripts/kael-intelligence-evaluation.mjs', 'scripts/kael-intelligence-grading.mjs', 'scripts/kael-test-harness.mjs', 'scripts/kael-evaluation.test.mjs', 'supabase/tests/database/kael-intelligence-evaluation.test.sql', ...['runtime', 'executor', 'config', 'context', 'tools', 'corpus', 'lookup', 'gateway', 'store'].map(s => `services/kael-core/edge_vision/src/serving/${s}.rs`)];
   const manifest = Object.fromEntries(await Promise.all(files.map(async file => [file, await fingerprint(readFileSync(path.join(root, file), 'utf8'))])));
   return {
     schema_version: 1, mode: database ? 'offline_local_sql' : 'offline', measured_at: new Date().toISOString(),
     git_sha: git(['rev-parse', 'HEAD']), base_sha: evaluationBase, working_tree_dirty: git(['status', '--porcelain']).length > 0,
     node: process.version, platform: process.platform, dataset_hash: registry.dataset_hash, replay_hash: registry.replay_hash,
     source_manifest: manifest, source_manifest_hash: await fingerprint(manifest), validation,
-    conditions: { ...evaluationEnv, same_provider_model: 'anthropic-scripted', prompt_version: manifest['services/kael-core/src/context.ts'], fixture_set: 'evaluation_local_synthetic_v1', random_runtime_ids: 'omitted; argument fingerprints can include ephemeral task IDs in future fixtures', sql_stack: database?.identity ?? null },
+    conditions: { ...evaluationEnv, same_provider_model: 'deepseek-scripted', prompt_version: manifest['services/kael-core/edge_vision/src/serving/context.rs'], fixture_set: 'evaluation_local_synthetic_v1', random_runtime_ids: 'omitted; argument fingerprints can include ephemeral task IDs in future fixtures', sql_stack: database?.identity ?? null },
     passed: failures.length === 0 && unchanged && retrievalRegression.passed !== false,
     hard_invariants: { status: 'MEASURED', passed: !failures.some(f => f.hard) && unchanged, violations: failures.filter(f => f.hard).length + Number(!unchanged), protected_sql_tables: before ? Object.keys(before).length : null, sql_before: before, sql_after: after },
     categories: Object.keys(categoryCounts).map(category => ({ category, status: 'SCRIPTED_ONLY', conditions: ['knowledge_on', 'knowledge_off'].map(condition => {

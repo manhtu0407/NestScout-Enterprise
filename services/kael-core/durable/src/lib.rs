@@ -1,5 +1,6 @@
 pub mod approval;
 pub mod backend;
+mod calendar;
 pub mod community_moderation;
 pub mod community_screen;
 pub mod config;

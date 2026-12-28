@@ -37,7 +37,7 @@ use crate::runctx::{Execution, RunContext, lock};
 use crate::store::{Outcome, Store, UserSession};
 use crate::suggestion::split_suggestion;
 use crate::tools::execute_tool;
-use crate::util::{fingerprint, now_ms, valid_uuid, vietnam_date};
+use crate::util::{fingerprint, now_ms, valid_uuid};
 use crate::web_sources::web_source_block;
 
 const DENIED_NOTICE: &str = "Only this operation was refused. Keep helping with everything else the user asked, without this data or action.";
@@ -638,7 +638,7 @@ impl Runtime {
             ctx.adopt_tasks(&tasks);
             let saved_language = personal["preferences"].as_array().and_then(|rows| rows.iter().find(|row| row["preference"] == "language")).and_then(|row| row["value"].as_str());
             lock(&ctx.web_sources).english = reply_language(&latest, saved_language).0 == Some("en");
-            let mut system = build_system_prompt(&ctx.actor, &admitted_tools(ctx), &tasks, &ctx.conversation_id, &vietnam_date(now_ms()), &personal, &latest, !lock(&ctx.context_media).is_empty(), !self.config.sovereignty_enabled);
+            let mut system = build_system_prompt(&ctx.actor, &admitted_tools(ctx), &tasks, &ctx.conversation_id, &crate::calendar::today(now_ms() as i64), &personal, &latest, !lock(&ctx.context_media).is_empty(), !self.config.sovereignty_enabled);
             if self.config.sovereignty_enabled {
                 system.push_str(crate::domain::SERVING_POLICY);
             }
