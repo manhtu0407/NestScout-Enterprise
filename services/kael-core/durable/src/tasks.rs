@@ -75,12 +75,18 @@ pub fn task_view(task: &Value) -> Value {
 pub(crate) fn retitled(task: &Value, draft: &Value) -> Value {
     let (before, after) = (task["artifact"]["draft"]["description"].as_str().unwrap_or_default().trim(), draft["description"].as_str().unwrap_or_default().trim());
     if before.is_empty() || before == after { return task["title"].clone(); }
-    let end = ["(", ";", ":", "\n", ". "].iter().filter_map(|mark| after.find(mark)).min().unwrap_or(after.len());
-    let lead = after[..end].trim().trim_end_matches(['.', ',']).trim_end();
-    if lead.is_empty() { return task["title"].clone(); }
-    if lead.chars().count() <= TITLE_CHARS { return json!(lead); }
+    lead(after).map_or_else(|| task["title"].clone(), |lead| json!(lead))
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn lead(description: &str) -> Option<String> {
+    let text = description.trim();
+    let end = ["(", ";", ":", "\n", ". "].iter().filter_map(|mark| text.find(mark)).min().unwrap_or(text.len());
+    let lead = text[..end].trim().trim_end_matches(['.', ',']).trim_end();
+    if lead.is_empty() { return None; }
+    if lead.chars().count() <= TITLE_CHARS { return Some(lead.to_owned()); }
     let cut: String = lead.chars().take(TITLE_CHARS).collect();
-    json!(format!("{}…", cut.rsplit_once(' ').map_or(cut.as_str(), |(kept, _)| kept).trim_end_matches(',')))
+    Some(format!("{}…", cut.rsplit_once(' ').map_or(cut.as_str(), |(kept, _)| kept).trim_end_matches(',')))
 }
 
 #[cfg(any(target_arch = "wasm32", test))]

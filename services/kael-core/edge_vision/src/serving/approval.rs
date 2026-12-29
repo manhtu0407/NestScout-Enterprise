@@ -277,7 +277,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
             let code = answer.code(tool, args, resource).await;
             let mut done = answer.landed(tool, args).await.map_or_else(|| wording(tool, args, &code).done, str::to_owned);
             if let Some(work) = granted["details"]["Yêu cầu"].as_str().filter(|_| tool == "service_request_cancel") {
-                done = done.replacen("Đã hủy yêu cầu.", &format!("Đã hủy yêu cầu \"{}\".", clip(work.lines().next().unwrap_or_default(), 80)), 1);
+                done = done.replacen("Đã hủy yêu cầu.", &format!("Đã hủy yêu cầu \"{}\"{code}.", crate::tasks::lead(work).unwrap_or_default()), 1);
             }
             let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận{code}. Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; muốn hủy, bạn nhắn \"hủy yêu cầu\".") }
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };

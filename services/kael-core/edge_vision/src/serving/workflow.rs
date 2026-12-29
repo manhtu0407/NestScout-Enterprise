@@ -95,14 +95,19 @@ impl Desk {
     }
 
     async fn plan_dispatch(&self, tool: &str, task: &Value, args: &Value) -> Planned {
-        let request = self.row(&row_read("service_requests", "id,description,location,cancelled_at", "id", &args["request_id"])).await?;
+        let named = if self.references { "id,description,location,cancelled_at,order_reference" } else { "id,description,location,cancelled_at" };
+        let request = self.row(&row_read("service_requests", named, "id", &args["request_id"])).await?;
         let Some(request) = request.filter(|row| row["cancelled_at"].is_null()) else { return Ok(Err("request_not_current")) };
         let Some(summary) = self.dispatch_summary(&request["id"]).await? else { return Ok(Err("request_not_current")) };
         let (what, place) = (cut(&request["description"], 300), cut(&request["location"], 200));
         if tool == "service_request_cancel" {
             if summary["can_cancel"] != true { return Ok(Err("request_not_current")); }
-            return plan_of("Hủy yêu cầu dịch vụ", json!({"Yêu cầu": what, "Địa điểm": place, "Sau khi xác nhận": if summary["state"] == "assigned" { "Thợ đã nhận việc được báo ngay. Không mất phí; hủy khi còn dưới 2 giờ tới giờ hẹn sẽ được ghi nhận." } else { "Các lời mời đang mở cho thợ được đóng và yêu cầu không còn được tìm thợ." }}),
-                json!({"task_id": task["id"], "request_id": request["id"]}));
+            let mut details = json!({"Yêu cầu": what, "Địa điểm": place, "Sau khi xác nhận": if summary["state"] == "assigned" { "Thợ đã nhận việc được báo ngay. Không mất phí; hủy khi còn dưới 2 giờ tới giờ hẹn sẽ được ghi nhận." } else { "Các lời mời đang mở cho thợ được đóng và yêu cầu không còn được tìm thợ." }});
+            if request["order_reference"].is_string() {
+                self.cite(std::slice::from_ref(&request));
+                details["Mã đơn"] = request["order_reference"].clone();
+            }
+            return plan_of("Hủy yêu cầu dịch vụ", details, json!({"task_id": task["id"], "request_id": request["id"]}));
         }
         if summary["can_retry"] != true || !same(&summary["rounds"], &args["rounds"]) { return Ok(Err("request_not_current")); }
         plan_of("Mời thêm thợ cho yêu cầu", json!({"Yêu cầu": what, "Địa điểm": place, "Lượt mời còn lại": words(&summary["retries_left"]),

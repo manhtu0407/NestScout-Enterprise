@@ -132,8 +132,16 @@ fn weekday(text: &str, now: i64) -> Option<i64> {
 pub(crate) fn dated(text: &str, now: i64) -> String {
     static NEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(
         r"(?i)(?:^|[^\p{L}])(?:(hôm nay|hom nay|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi) nay)|((?:ngày|ngay|sáng|sang|trưa|trua|chiều|chieu|tối|toi) mai)|((?:ngày |ngay |sáng |sang |chiều |chieu |tối |toi )?(?:mốt|ngày kia|ngay kia)))(?:[^\p{L}]|$)").expect("a day near today"));
+    static AWAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r"(?i)(?-u:\b)([0-9]{1,2})(?:\s*(?:-|–|đến|den|tới|toi)\s*([0-9]{1,2}))?\s*(?:(giờ|gio|tiếng|tieng|h)|phút|phut|p)\s+(?:nữa|nua)(?:[^\p{L}]|$)").expect("a time counted from now"));
     let text = text.trim();
     if text.is_empty() || text.chars().filter(|letter| *letter == '/').count() > 0 || text.contains("20") && text.contains('-') { return text.to_owned(); }
+    if let Some(found) = AWAY.captures(text) {
+        let at = |index: usize| found.get(index).and_then(|part| part.as_str().parse::<i64>().ok()).map(|count| now + count * if found.get(3).is_some() { 3_600_000 } else { 60_000 });
+        let clock = |at: i64| { let minutes = (at + OFFSET_MS).rem_euclid(DAY_MS) / 60_000; format!("{:02}:{:02}", minutes / 60, minutes % 60) };
+        let (Some(first), last) = (at(1), at(2)) else { return text.to_owned() };
+        return format!("{text} ({}{} {})", last.map_or_else(String::new, |_| format!("{}–", clock(first))), clock(last.unwrap_or(first)), named(last.unwrap_or(first)));
+    }
     let near = NEAR.captures(text).map(|found| (1..=3).find(|index| found.get(*index).is_some()).map_or(0, |index| index as i64 - 1));
     let Some(days) = near.or_else(|| weekday(text, now)) else { return text.to_owned() };
     format!("{text} ({})", named(now + days * DAY_MS))
@@ -173,7 +181,8 @@ mod tests {
         for (said, kept) in [("9 giờ sáng mai", "9 giờ sáng mai (Thứ Ba 29/12/2026)"), ("chiều nay 3h", "chiều nay 3h (Thứ Hai 28/12/2026)"), ("mốt", "mốt (Thứ Tư 30/12/2026)"),
             ("Thứ Ba 29/12/2026, sáng mai", "Thứ Ba 29/12/2026, sáng mai"), ("cuối tuần", "cuối tuần"), ("", ""), ("mai 9h sáng", "mai 9h sáng (Thứ Ba 29/12/2026)"),
             ("9h sáng thứ 4", "9h sáng thứ 4 (Thứ Tư 30/12/2026)"), ("sau 17 giờ thứ bảy", "sau 17 giờ thứ bảy (Thứ Bảy 02/01/2027)"), ("chiều chủ nhật", "chiều chủ nhật (Chủ Nhật 03/01/2027)"),
-            ("thứ ba tuần sau", "thứ ba tuần sau (Thứ Ba 05/01/2027)"), ("sáng thứ 2", "sáng thứ 2"), ("thứ 4 hoặc thứ 5", "thứ 4 hoặc thứ 5")] {
+            ("thứ ba tuần sau", "thứ ba tuần sau (Thứ Ba 05/01/2027)"), ("sáng thứ 2", "sáng thứ 2"), ("thứ 4 hoặc thứ 5", "thứ 4 hoặc thứ 5"),
+            ("Trong khoảng 1-2 giờ nữa", "Trong khoảng 1-2 giờ nữa (09:00–10:00 Thứ Hai 28/12/2026)"), ("30 phút nữa", "30 phút nữa (08:30 Thứ Hai 28/12/2026)"), ("càng sớm càng tốt, hôm nay", "càng sớm càng tốt, hôm nay (Thứ Hai 28/12/2026)")] {
             assert_eq!(dated(said, NOW), kept);
             assert!(!passed(&dated(said, NOW), NOW), "{said}");
         }

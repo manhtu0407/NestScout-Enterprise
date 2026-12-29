@@ -546,7 +546,7 @@ const covered = await finishJob('service_aftercare_open', report, 'completed', n
 assert.match(covered.first.approval.details['Bảo hành'], /^Đến 07:00 01\/01\/2099\. Lỗi tay nghề được làm lại miễn phí/);
 const outdated = await finishJob('service_aftercare_open', report, 'completed', null, '2026-01-01T00:00:00Z');
 assert.equal(outdated.first.approval, undefined);
-const withdrawn = { id: crypto.randomUUID(), description: 'Vệ sinh 1 máy lạnh Daikin ở phòng khách.\nThời gian mong muốn: sáng Thứ Tư', location: 'Quận 7', created_at: '2026-12-01T00:00:00Z', cancelled_at: null };
+const withdrawn = { id: crypto.randomUUID(), description: 'Vệ sinh 1 máy lạnh Daikin ở phòng khách.\nThời gian mong muốn: sáng Thứ Tư', location: 'Quận 7', created_at: '2026-12-01T00:00:00Z', cancelled_at: null, order_reference: ownCode };
 const dropping = await openChat({ draft: null, opening: null, features: null, effects: 'service_request_cancel', rest: path => {
   if (path.startsWith('service_requests')) return Response.json([withdrawn]);
   if (path === 'rpc/get_dispatch_summary') return Response.json([{ request_id: withdrawn.id, state: 'awaiting_acceptance', can_cancel: true }]);
@@ -554,10 +554,12 @@ const dropping = await openChat({ draft: null, opening: null, features: null, ef
   return Response.json([]);
 } });
 const dropCard = await dropping.send({ type: 'message', text: 'Huỷ vụ máy lạnh đi' }, [
-  ['task_create', { title: 'Hủy yêu cầu máy lạnh', kind: 'workflow_action', status: 'running', note: '' }],
+  ['task_create', { title: 'Hủy 2 yêu cầu máy lạnh', kind: 'workflow_action', status: 'running', note: '' }],
   () => ['service_request_cancel', { task_id: [...dropping.db.tasks.keys()].at(-1), request_id: withdrawn.id }], 'Bạn trượt thẻ nhé.']);
 const dropped = await dropping.send({ type: 'approve', approval_id: dropCard.approval.id, fingerprint: dropCard.approval.fingerprint }, []);
-assert.match(dropped.text, /^Đã hủy yêu cầu "Vệ sinh 1 máy lạnh Daikin ở phòng khách\."\. Các lời mời/);
+assert.equal(dropCard.approval.details['Mã đơn'], ownCode);
+assert.equal([...dropping.db.tasks.values()].at(-1).title, 'Hủy yêu cầu: Vệ sinh 1 máy lạnh Daikin ở phòng khách');
+assert.ok(dropped.text.startsWith(`Đã hủy yêu cầu "Vệ sinh 1 máy lạnh Daikin ở phòng khách" (mã đơn ${ownCode}). Các lời mời`), dropped.text);
 await dropping.send({ type: 'message', text: 'Ủa khoan, vẫn muốn vệ sinh cái máy đó' }, [['customer_requests', { limit: 5 }], 'Mình soạn lại nhé.']);
 assert.match(dropping.seen.at(-2).messages[0].content, /"ended_at":"[^"]+"/);
 assert.match(JSON.stringify(dropping.seen.at(-1)), /15:17 28\/12\/2026/);

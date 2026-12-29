@@ -126,6 +126,16 @@ mod turn {
         HOUR.get_or_init(|| Regex::new(r"[0-9] ?(?:giờ|gio|h|g)\b|\b[0-9]{1,2}:[0-9]{2}\b").expect("an hour")).is_match(&written(time))
     }
 
+    fn soonest(said: &str) -> Option<(String, bool)> {
+        static URGENT: OnceLock<Regex> = OnceLock::new();
+        static OTHER: OnceLock<Regex> = OnceLock::new();
+        let urgent = URGENT.get_or_init(|| Regex::new(r"\b(?:càng (?:sớm|nhanh|lẹ) càng tốt|cang (?:som|nhanh|le) cang tot|(?:ngay|liền|lien) (?:bây giờ|bay gio|lúc này|luc nay)|(?:giờ|gio) (?:luôn|luon|liền)|gấp (?:giờ|ngay|liền|luôn|lắm|quá)|gap lam|(?:cần|đang|rất|khá|việc|hơi|thợ) gấp|tho gap|khẩn cấp|khan cap)\b").expect("a visit wanted at once"));
+        let other = OTHER.get_or_init(|| Regex::new(r"\b(?:không|khong|ko|hông|hổng|chẳng|chả|chưa|chua|đừng|nếu|neu|hay|hoặc|khỏi|từ từ|giá|gia|báo|bao|nhiêu|tiền|tien|trả lời|biết|hỏi|hoi|gửi|(?:giường|bàn|ghế|cửa|thang|nệm|sofa|kệ|rèm|xếp) gấp|gấp (?:đôi|ba|quần|áo|chăn|mền))\b").expect("something other than an urgent visit"));
+        if names_an_hour(said) || !said.split(['.', ',', ';', '!']).any(|clause| urgent.is_match(clause) && !clause.contains('?') && !other.is_match(clause)) { return None; }
+        let today = ["hôm nay", "hom nay"].iter().any(|day| said.contains(day));
+        Some((if today { "Càng sớm càng tốt, hôm nay" } else { "Càng sớm càng tốt" }.to_owned(), false))
+    }
+
     fn schedule(latest: &str) -> Option<(String, bool)> {
         static WHEN: OnceLock<Regex> = OnceLock::new();
         static WANTED: OnceLock<Regex> = OnceLock::new();
@@ -147,7 +157,8 @@ mod turn {
         let moved = MOVED.get_or_init(|| Regex::new(r"\b(?:dời|hẹn lại|hen lai|đổi (?:lịch|giờ|hẹn|ngày|qua|sang|thành)|doi (?:lich|gio|hen|ngay)|chuyển (?:lịch|giờ|qua|sang))\b").expect("a moved appointment"));
         let latest = written(latest).split_whitespace().collect::<Vec<_>>().join(" ");
         let mut days = when.find_iter(&latest);
-        let (found, None) = (days.next()?, days.next()) else { return None; };
+        let Some(found) = days.next() else { return soonest(&latest); };
+        if days.next().is_some() { return None; }
         if names_an_hour(&latest[..found.start()]) || names_an_hour(&latest[found.end()..]) { return None; }
         let breaks = CLAUSE.get_or_init(|| Regex::new(r"[.,;!?](?: |$)").expect("the end of a clause"));
         let start = breaks.find_iter(&latest[..found.start()]).last().map_or(0, |gap| gap.end());
@@ -1213,6 +1224,10 @@ mod tests {
             assert_eq!(saved["draft"]["location"], "Quận 1");
             assert!(guidance(&saved, &plain(said), said).contains(&format!("\"preferred_time\":\"{time}\"")), "{said}");
         }
+        let soon = |said: &str| noted(&cooler(""), &plain(said), said, "run-2").map_or(json!(""), |saved| saved["artifact"]["draft"]["preferred_time"].clone());
+        assert_eq!(soon("chìa khóa gãy trong ổ, cần thợ mở khóa gấp giờ luôn. chung cư chỗ 25 Lý Thường Kiệt quận 10, hết nhiêu tiền vậy"), "Càng sớm càng tốt");
+        assert_eq!(soon("Càng sớm càng tốt, hôm nay"), "Càng sớm càng tốt, hôm nay");
+        assert_eq!([soon("không gấp lắm đâu"), soon("báo giá gấp giờ luôn giúp mình"), soon("lắp cái giường gấp luôn nha"), soon("9 giờ luôn nha"), soon("thợ tới ngay bây giờ được không?")], [json!(""), json!(""), json!(""), json!(""), json!("")]);
         for said in ["Chị Mai 9 giờ tới sửa nha", "8h tối nay, máy kêu to không ngủ được", "Hôm qua thợ tới sửa rồi", "Sáng mai 9 giờ thợ tới được không?", "Hẹn thợ 9 giờ sáng mai hoặc chiều mai", "sáng mai mình bận, đừng qua nha", "Máy chảy nước từ 9 giờ tối nay",
             "Hẹn thợ sáng mai 9 giờ, à 10 giờ đi", "Nếu thợ tới sáng mai thì bao nhiêu tiền", "Hẹn thợ 9 giờ kém 15 sáng mai", "Chị Mai hẹn thợ 9 giờ", "Thay 2 cái, hẹn sau nha", "Chiều mai em mới về tới nhà"] {
             let after = noted(&cooler(""), &plain(said), said, "run-2").map_or(json!(""), |saved| saved["artifact"]["draft"]["preferred_time"].clone());

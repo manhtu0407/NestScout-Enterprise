@@ -42,7 +42,7 @@ pub(crate) fn verified<'a>(mode: &str, projections: impl IntoIterator<Item = &'a
 
 pub(crate) fn lookup(tool: &str, args: &Value, resource: &str) -> Option<String> {
     let (table, id) = match tool {
-        "service_request_submit" => ("service_requests?select=order_reference", resource),
+        "service_request_submit" | "service_request_cancel" => ("service_requests?select=order_reference", resource),
         "service_aftercare_open" => ("service_jobs?select=order_reference", args["job_id"].as_str()?),
         "service_dispute_open" => ("service_submissions?select=order:service_jobs(order_reference)", args["submission_id"].as_str()?),
         _ => return None,
@@ -246,6 +246,7 @@ mod tests {
         assert_eq!(lookup("service_dispute_open", &args, "case"), Some(format!("service_submissions?select=order:service_jobs(order_reference)&id=eq.{id}")));
         assert_eq!(lookup("service_quote_decision", &args, id), None);
         assert_eq!(lookup("service_request_submit", &args, ""), None);
+        assert_eq!(lookup("service_request_cancel", &args, id), lookup("service_request_submit", &args, id));
         assert_eq!(noted(&json!([{"order_reference":"NS-7K4M-9Q2D-3C5F"}])), " (mã đơn NS-7K4M-9Q2D-3C5F)");
         assert_eq!(noted(&json!([{"order":{"order_reference":"NS-7K4M-9Q2D-3C5F"}}])), " (mã đơn NS-7K4M-9Q2D-3C5F)");
         assert_eq!(noted(&json!([{"order_reference":id}])), "");
