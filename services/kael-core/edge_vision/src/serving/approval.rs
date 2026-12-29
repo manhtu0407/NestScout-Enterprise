@@ -105,6 +105,21 @@ fn wording(tool: &str, args: &Value, code: &str) -> Wording {
     }
 }
 
+fn because(effect: &Effect) -> Option<&'static str> {
+    let Effect::Failed(reason) = effect else { return None };
+    Some(match reason.as_str() {
+        "open_request_limit" => "Yêu cầu này chưa gửi được vì bạn đang có 5 yêu cầu chưa xong, là mức tối đa cùng lúc. Bản nháp vẫn được giữ. Bạn nhắn \"hủy yêu cầu\" kèm tên việc không còn cần, hoặc chờ một việc xong, rồi nhắn \"gửi tiếp\" để Kael đưa lại thẻ xác nhận.",
+        "daily_request_limit" => "Yêu cầu này chưa gửi được vì hôm nay bạn đã gửi đủ 10 yêu cầu. Bản nháp vẫn được giữ. Từ ngày mai, bạn nhắn \"gửi tiếp\" để Kael đưa lại thẻ xác nhận.",
+        "worker_paused" => "Chưa thực hiện được vì bạn đang tạm dừng nhận việc do điểm vi phạm. Chưa có gì thay đổi.",
+        "worker_at_capacity" => "Chưa nhận được việc này vì bạn đã nhận đủ số việc hoặc bị trùng lịch. Chưa có gì thay đổi; bạn nhắn \"xem lịch của tôi\" để Kael tìm giờ trống.",
+        "quote_expired" => "Báo giá này đã hết hạn nên chưa có gì thay đổi. Bạn nhắn \"báo giá lại\" để có mức giá mới.",
+        "invitation_expired" => "Lời mời này đã hết hạn nên chưa có gì thay đổi. Bạn nhắn \"có việc mới không\" để Kael xem lời mời khác.",
+        "free_revision_used" => "Bạn đã dùng lượt sửa lại miễn phí của việc này nên chưa có gì thay đổi. Bạn có thể nghiệm thu, hoặc khiếu nại để NestScout xử lý; nhắn cho Kael lựa chọn của bạn.",
+        "warranty_expired" => "Việc này đã hết hạn bảo hành nên chưa có yêu cầu nào được tạo. Bạn nhắn \"tạo yêu cầu mới\" nếu cần thợ quay lại.",
+        _ => return None,
+    })
+}
+
 fn applied(effect: &Effect, completion: &Value, kind: &str) -> &'static str {
     if !matches!(completion["status"].as_str(), Some("ok" | "final")) { return "uncertain"; }
     match completion["outcome"].as_str() {
@@ -264,7 +279,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
             if let Some(work) = granted["details"]["Yêu cầu"].as_str().filter(|_| tool == "service_request_cancel") {
                 done = done.replacen("Đã hủy yêu cầu.", &format!("Đã hủy yêu cầu \"{}\".", clip(work.lines().next().unwrap_or_default(), 80)), 1);
             }
-            let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận{code}. Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.") }
+            let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận{code}. Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; muốn hủy, bạn nhắn \"hủy yêu cầu\".") }
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
             answer.say(&mut outcome, &text);
             if submit && !reconciling { answer.schedule(text_or(&args["preferred_time"], ""), resource).await; }
@@ -272,9 +287,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
             if tool == "worker_job_advance" || (tool == "worker_offer_decision" && args["other_time"].is_string()) || (tool == "work_submission_decision" && args["decision"] == "accepted") || (tool == "job_change_decision" && args["decision"] == "declined") { *answer.advanced.borrow_mut() = Some(args.clone()); }
         }
         "failed" => {
-            answer.say(&mut outcome, if closed && submit { "Hệ thống chưa nhận yêu cầu này nên chưa có yêu cầu nào được gửi. Việc Kael theo dõi yêu cầu này đã được đóng trước đó." } else { copy.refused });
-            outcome.status = "failed";
-            outcome.error = Some("internal");
+            answer.say(&mut outcome, if closed && submit { "Hệ thống chưa nhận yêu cầu này nên chưa có yêu cầu nào được gửi. Việc Kael theo dõi yêu cầu này đã được đóng trước đó." } else { because(&effect).unwrap_or(copy.refused) });
         }
         "not_applied" => answer.say(&mut outcome, NOT_APPLIED),
         _ => {

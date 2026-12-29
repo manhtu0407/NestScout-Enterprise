@@ -893,6 +893,18 @@ const unsafeOnSend = await sendJob([], dripJob, { photo_danger: 'scorch' });
 assert.equal(unsafeOnSend.queries.length, 0);
 assert.match(unsafeOnSend.card, /Thợ cần kiểm tra trực tiếp nên Kael không tra giá\. Gửi xong, nhân viên NestScout sẽ báo giá/);
 assert.match(unsafeOnSend.sent.text, /Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ xem yêu cầu này và báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ\.$/);
+const openOrders = Array.from({ length: 5 }, (_, index) => ({ id: crypto.randomUUID(), description: `Việc đang chờ ${index + 1}`, order_reference: `NS-AAAA-BBBB-CCC${index + 2}`, created_at: '2026-12-01T02:00:00Z', cancelled_at: null }));
+const crowdedOut = await openChat({ features: null, draft: { location: 'Quận 7' }, rest: path => Response.json(path === 'service_requests' ? openOrders : []) });
+const heldForRoom = await crowdedOut.send({ type: 'message', text: 'Gửi yêu cầu này giúp mình' }, [crowdedOut.submit, 'Bạn đang có 5 yêu cầu chưa xong, bạn muốn hủy việc nào?']);
+assert.equal(heldForRoom.approval, undefined);
+assert.match(JSON.stringify(crowdedOut.seen.at(-1).messages), /open_request_limit[^]+NS-AAAA-BBBB-CCC2[^]+NS-AAAA-BBBB-CCC6/);
+const roomAgain = await openChat({ features: null, draft: { location: 'Quận 7' }, rest: path => Response.json(path === 'service_requests' ? openOrders : path === 'service_jobs' ? [{ request_id: openOrders[0].id, stage: 'completed' }] : []) });
+assert.ok((await roomAgain.send({ type: 'message', text: 'Gửi yêu cầu này giúp mình' }, [roomAgain.submit, 'Bạn trượt thẻ để gửi nhé.'])).approval);
+const lateLimit = await openChat({ features: null, draft: { location: 'Quận 7' }, rest: path => path === 'rpc/submit_service_request' ? Response.json({ code: '22023', message: 'open request limit' }, { status: 400 }) : Response.json([]) });
+const lateCard = (await lateLimit.send({ type: 'message', text: 'Gửi yêu cầu này giúp mình' }, [lateLimit.submit, 'Bạn trượt thẻ để gửi nhé.'])).approval;
+const toldWhy = await lateLimit.send({ type: 'approve', approval_id: lateCard.id, fingerprint: lateCard.fingerprint }, []);
+assert.deepEqual([toldWhy.last.type, toldWhy.events.find(event => event.type === 'tool_completed').outcome], ['run_completed', 'failed']);
+assert.match(toldWhy.text, /^Yêu cầu này chưa gửi được vì bạn đang có 5 yêu cầu chưa xong[^]+Bản nháp vẫn được giữ[^]+"gửi tiếp"/);
 console.log('A sent request is priced in the same step, and a job without a price says what to do next');
 const unlisted = fields => openChat({ features: null, now: december, draft: null, opening: null, judge: (role, body) => role === 'admission'
   ? JSON.stringify({ scope: 'service', service: 'minor-repair', danger: 'none', price: 'after', ask: [], search: [], ...fields }) : role === 'audit' && fields.audited ? fields.audited(JSON.parse(body.messages.at(-1).content)) : undefined });

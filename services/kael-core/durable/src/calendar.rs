@@ -21,6 +21,13 @@ fn named(now: i64) -> String {
     format!("{} {}", WEEKDAYS[day.rem_euclid(7) as usize], parts.join("/"))
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn request_limit(requests: &[(Option<i64>, bool)], now: i64) -> Option<&'static str> {
+    let midnight = now - (now + OFFSET_MS).rem_euclid(DAY_MS);
+    if requests.iter().filter(|(_, open)| *open).count() >= 5 { return Some("open_request_limit"); }
+    (requests.iter().filter(|(sent, _)| sent.is_some_and(|sent| sent >= midnight)).count() >= 10).then_some("daily_request_limit")
+}
+
 pub(crate) fn today(now: i64) -> String {
     let clock = (now + OFFSET_MS).rem_euclid(DAY_MS) / 60_000;
     let ahead: Vec<String> = (1..=7).map(|days| named(now + days * DAY_MS)).collect();
@@ -149,6 +156,16 @@ mod tests {
     use crate::util::vietnam_time;
 
     const NOW: i64 = 1_798_419_600_000;
+
+    #[test]
+    fn a_sixth_open_request_or_an_eleventh_of_the_vietnamese_day_is_known_before_a_card_is_shown() {
+        let (midnight, earlier) = (NOW - 8 * 3_600_000, NOW - 8 * 3_600_000 - 1);
+        assert_eq!(request_limit(&[(Some(earlier), true); 4], NOW), None);
+        assert_eq!(request_limit(&[(Some(earlier), true); 5], NOW), Some("open_request_limit"));
+        assert_eq!(request_limit(&[(Some(midnight), false); 9], NOW), None);
+        assert_eq!(request_limit(&[(Some(midnight), false); 10], NOW), Some("daily_request_limit"));
+        assert_eq!(request_limit(&[(Some(earlier), false); 40], NOW), None);
+    }
 
     #[test]
     fn near_days_become_dates_and_days_behind_today_are_refused() {

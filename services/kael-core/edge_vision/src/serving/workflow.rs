@@ -493,8 +493,22 @@ async fn observe(evidence: &Evidence<'_>, rest: &Rest, signal: Signal) -> Option
     if row.is_object() { (evidence.observed)(&row) } else { None }
 }
 
-async fn database_refused(response: Response, signal: Signal) -> bool {
-    response.json(signal).await.is_ok_and(|body| body["code"].as_str().is_some_and(|code| code.len() == 5 && code.bytes().all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())))
+fn database_refused(body: &Value) -> bool {
+    body["code"].as_str().is_some_and(|code| code.len() == 5 && code.bytes().all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase()))
+}
+
+fn stated_reason(body: &Value) -> Option<&'static str> {
+    Some(match body["message"].as_str()? {
+        "open request limit" => "open_request_limit",
+        "daily request limit" => "daily_request_limit",
+        "worker paused" => "worker_paused",
+        "worker at capacity" | "schedule conflict" => "worker_at_capacity",
+        "quote expired" => "quote_expired",
+        "invitation expired" => "invitation_expired",
+        "free revision used" => "free_revision_used",
+        "warranty expired" => "warranty_expired",
+        _ => return None,
+    })
 }
 
 pub async fn record_visit(rest: &Rest, request: &str, said: &str, signal: Signal) -> Option<bool> {
@@ -514,8 +528,9 @@ pub async fn perform(approval: &str, granted: &Value, rest: &Rest, signal: Signa
         if let Some(evidence) = call.evidence.as_ref().filter(|_| granted["status"] == "reconcile") {
             return observe(evidence, rest, signal).await.map_or(Effect::Uncertain(reason), Effect::Succeeded);
         }
-        let refused = if call.submits { matches!(status, 400 | 422) } else { matches!(status, 400 | 403 | 409 | 422) || database_refused(response, signal).await };
-        return if refused { Effect::Failed(reason) } else { Effect::Uncertain(reason) };
+        let body = response.json(signal).await.unwrap_or_default();
+        let refused = if call.submits { matches!(status, 400 | 422) } else { matches!(status, 400 | 403 | 409 | 422) || database_refused(&body) };
+        return if refused { Effect::Failed(stated_reason(&body).map_or(reason, str::to_owned)) } else { Effect::Uncertain(reason) };
     }
     let invalid = || Effect::Uncertain("invalid_backend_response".to_owned());
     let Ok(body) = response.json(signal).await else { return invalid() };
