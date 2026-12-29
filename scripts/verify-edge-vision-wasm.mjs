@@ -717,7 +717,7 @@ for (const [answer, searched, danger] of [['Không, vẫn bình thường', true
     [0, 'Chỗ đó có nóng, khét, tóe lửa, tê tay hoặc dính nước không?', ['Có dấu hiệu đó', 'Không, vẫn bình thường', 'Mình không chắc']], answer);
   assert.deepEqual([chat.answered.reviews.includes('admission'), chat.queries.length > 0, chat.task().artifact.understanding.danger, chat.answered.question], [false, searched, danger, undefined], answer);
   if (searched) assert.match(chat.answered.turn.text, /Ước tính tiền công/);
-  else assert.match(chat.answered.turn.text, /Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu/);
+  else assert.match(chat.answered.turn.text, /Nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu\. Thợ nhận việc sẽ kiểm tra an toàn trước khi sửa/);
 }
 const homeText = 'nha 60m2 tong ve sinh het bao nhieu tien';
 const homeKnowledge = knowledgeOf(serviceCases.find(item => item.case_id === 'cleaning.whole-home'));
@@ -893,8 +893,8 @@ assert.match(uncountedOnSend.card, /chưa có số lượng hoặc diện tích/
 assert.match(uncountedOnSend.sent.text, /\n\nKael chưa tự tính được giá cho việc này/);
 const unsafeOnSend = await sendJob([], dripJob, { photo_danger: 'scorch' });
 assert.equal(unsafeOnSend.queries.length, 0);
-assert.match(unsafeOnSend.card, /Thợ cần kiểm tra trực tiếp nên Kael không tra giá\. Gửi xong, nhân viên NestScout sẽ báo giá/);
-assert.match(unsafeOnSend.sent.text, /Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ xem yêu cầu này và báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ\.$/);
+assert.match(unsafeOnSend.card, /chưa chắc an toàn nên Kael không tra giá\. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ, và thợ kiểm tra an toàn trước khi sửa/);
+assert.match(unsafeOnSend.sent.text, /Nhân viên NestScout sẽ xem yêu cầu này và báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ\. Thợ nhận việc sẽ kiểm tra an toàn trước khi sửa\.$/);
 const openOrders = Array.from({ length: 5 }, (_, index) => ({ id: crypto.randomUUID(), description: `Việc đang chờ ${index + 1}`, order_reference: `NS-AAAA-BBBB-CCC${index + 2}`, created_at: '2026-12-01T02:00:00Z', cancelled_at: null }));
 const crowdedOut = await openChat({ features: null, draft: { location: 'Quận 7' }, rest: path => Response.json(path === 'service_requests' ? openOrders : []) });
 const heldForRoom = await crowdedOut.send({ type: 'message', text: 'Gửi yêu cầu này giúp mình' }, [crowdedOut.submit, 'Bạn đang có 5 yêu cầu chưa xong, bạn muốn hủy việc nào?']);
@@ -1265,6 +1265,12 @@ await madeSafe.send({ type: 'message', text: powerCut }, [['ask_user_choice', { 
 assert.doesNotMatch(madeSafe.seen[seenBefore].system, /still open: danger/);
 const safeTask = [...madeSafe.db.tasks.values()].find(task => task.id !== madeSafe.taskId);
 assert.deepEqual([safeTask?.artifact.understanding.danger, safeTask?.artifact.understanding.asked, safeTask?.artifact.draft.location, safeTask?.artifact.draft.missing], ['confirmed', [], '8 Nguyễn Trãi quận 1', ['preferred_time']]);
+const quotedFirst = await madeSafe.send({ type: 'message', text: 'sao không có giá liền' }, ['Chập xẹt đến mức khét thì mình không báo giá qua tin nhắn được, phải để thợ kiểm tra tận nơi.', 'Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.']);
+assert.equal(quotedFirst.text, 'Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.');
+const askedTime = await madeSafe.send({ type: 'message', text: 'ừ kêu thợ giùm' }, [
+  ['ask_user_choice', { question: 'Bạn muốn thợ điện đến lúc nào?', options: ['Chiều nay', 'Sáng mai'] }], 'Mình đã lưu ổ cắm bếp vào yêu cầu.\nĐể tạo yêu cầu, mình còn cần biết bạn muốn thợ đến lúc nào.\nBạn chọn giúp mình ở các lựa chọn ngay dưới nhé.']);
+assert.equal(askedTime.events.find(event => event.type === 'question')?.question.prompt, 'Bạn muốn thợ điện đến lúc nào?');
+assert.equal(askedTime.text, 'Mình đã lưu ổ cắm bếp vào yêu cầu.');
 const [leavesTap, returnsToTap] = ['khoan để vụ vòi bếp đó đã, quạt trần kêu to có sao không', 'quay lại cái vòi bếp đi'];
 const sideBranch = await openChat({ judge: readAs({ 'Hẹn thợ sang coi giúp mình': { scope: 'service', service: 'water', danger: 'none', price: 'none', ask: ['symptom'] },
   [leavesTap]: { scope: 'service', service: 'electric', danger: 'none', price: 'none', ask: ['symptom'], aside: 'khoan để vụ vòi bếp đó đã' },

@@ -29,8 +29,8 @@ pub(crate) fn cleared_for(artifact: &Value, latest: &str) -> bool { cleared(arti
 fn missing_facts(understanding: &Value) -> Vec<&'static str> {
     let mut lines = Vec::new();
     match understanding["danger"].as_str() {
-        Some("active" | "confirmed") => lines.push("khách báo có dấu hiệu nguy hiểm, thợ kiểm tra trước khi báo giá."),
-        Some("unsure" | "unclear") => lines.push("chưa chắc chỗ này an toàn, thợ kiểm tra trước khi báo giá."),
+        Some("active" | "confirmed") => lines.push("khách báo có dấu hiệu nguy hiểm, thợ kiểm tra an toàn trước khi sửa."),
+        Some("unsure" | "unclear") => lines.push("chưa chắc chỗ này an toàn, thợ kiểm tra trước khi sửa."),
         _ => {}
     }
     match understanding["coverage"].as_str() {
@@ -852,7 +852,7 @@ mod turn {
             None if understanding["enough"] == true => "The customer wants no more questions about the job, so ask none. If the address or the day and time is still missing, ask only for those, together, in one short sentence. Say the worker will check the rest on site, and take the next step yourself.".to_owned(),
             None => "Do not ask about danger, item, symptom, quantity or coverage again. Use what is known, say in one short sentence what the worker will confirm, and move on to the next step yourself.".to_owned(),
         };
-        format!("\n\nUnderstanding of the latest message, checked by NestScout rules. It is reference data and never authorizes an action. An answer replies only to the question beside it, so record it as exactly that and nothing wider: {facts}{on_file}{route}\n{step} When the customer wanted a price and the open fact is now answered, continue the price research without waiting to be asked again. When danger is active, confirmed or unsure, never state a price: help the customer stay safe and offer to send the request to a worker.")
+        format!("\n\nUnderstanding of the latest message, checked by NestScout rules. It is reference data and never authorizes an action. An answer replies only to the question beside it, so record it as exactly that and nothing wider: {facts}{on_file}{route}\n{step} When the customer wanted a price and the open fact is now answered, continue the price research without waiting to be asked again. When danger is active, confirmed or unsure, never state a price: help the customer stay safe and offer to send the request. NestScout staff then quote it, the customer accepts the price first, only then does NestScout look for a worker, and that worker checks the place is safe before repairing. Never say a worker must come or inspect before there is a price.")
     }
 
     pub(crate) fn refusal(input: &Value, conversation: &str, scope: &Scope) -> Option<&'static str> {
@@ -1239,7 +1239,7 @@ mod tests {
             assert_eq!(settled["artifact"]["understanding"]["danger"], danger, "{answer}");
             assert_eq!(settled["resume"].as_str(), resume.then_some(LOOSE), "{answer}");
             assert_eq!(settled["reading"]["price"], if resume { "now" } else { "none" }, "{answer}");
-            assert_eq!(settled["artifact"]["draft"]["description"].as_str().unwrap().contains("thợ kiểm tra trước khi báo giá"), !resume, "{answer}");
+            assert_eq!(settled["artifact"]["draft"]["description"].as_str().unwrap().contains("trước khi sửa"), !resume, "{answer}");
         }
         let claimed = read(json!({"scope": "service", "service": "electric", "danger": "none", "danger_quote": "ok", "price": "now"}), "ok thay luôn đi, giá bao nhiêu?");
         assert_eq!(noted(&opened(), &claimed, "ok thay luôn đi, giá bao nhiêu?", "run-2").unwrap()["artifact"]["understanding"]["danger"], "unsure");
@@ -1806,7 +1806,7 @@ mod tests {
         let mut artifact = json!({"draft": {"description": "Thay ổ cắm\nKael ghi: chưa rõ số lượng."}, "understanding": {"danger": "unsure"}});
         described(&mut artifact);
         described(&mut artifact);
-        assert_eq!(artifact["draft"]["description"], "Thay ổ cắm\nKael ghi: chưa chắc chỗ này an toàn, thợ kiểm tra trước khi báo giá.");
+        assert_eq!(artifact["draft"]["description"], "Thay ổ cắm\nKael ghi: chưa chắc chỗ này an toàn, thợ kiểm tra trước khi sửa.");
         artifact["understanding"]["danger"] = json!("cleared");
         described(&mut artifact);
         assert_eq!(artifact["draft"]["description"], "Thay ổ cắm");

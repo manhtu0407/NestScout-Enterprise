@@ -332,7 +332,7 @@ pub fn registry() -> Vec<Tool> {
         }),
         tool(Spec {
             id: "price_proposal_prepare",
-            description: "Prepare a nonbinding Kael price proposal on the current draft or pricing recovery task after real market research. Supply a specific total only when two or more selected comparables support it for the same scope, quantity, standard complexity and exclusions; choose it inside one supported_totals interval and cite that interval's comparable_urls. Otherwise retain the market range and ask for clarification or Worker assessment. A validated recovery proposal appears under Báo giá on the existing request: the customer accepts the price first, then NestScout looks for a Worker and the Worker confirms.",
+            description: "Prepare a nonbinding Kael price proposal on the current draft or pricing recovery task after real market research. Supply a specific total only when two or more selected comparables support it for the same scope, quantity, standard complexity and exclusions; choose it inside one supported_totals interval and cite that interval's comparable_urls. Otherwise retain the market range and ask for clarification or say NestScout staff will quote it. A validated recovery proposal appears under Báo giá on the existing request: the customer accepts the price first, then NestScout looks for a Worker and the Worker confirms.",
             schema: schema(vec![
                 ("task_id", uuid()),
                 ("amount_minor", json!({"type":"integer","minimum":10000,"maximum":100000000})),

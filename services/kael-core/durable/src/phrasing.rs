@@ -84,6 +84,49 @@ pub(crate) fn said_once(earlier: &str, later: &str) -> String {
     if kept.is_empty() { later.to_owned() } else { format!("{kept}\n\n{later}") }
 }
 
+fn clauses(sentence: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut letters = sentence.char_indices().peekable();
+    while let Some((at, letter)) = letters.next() {
+        let after = at + letter.len_utf8();
+        if matches!(letter, '—' | '–') || matches!(letter, ',' | ';' | ':') && letters.peek().is_some_and(|(_, next)| next.is_whitespace()) {
+            found.push(&sentence[start..after]);
+            start = after;
+        }
+    }
+    if start < sentence.len() { found.push(&sentence[start..]); }
+    found
+}
+
+pub(crate) fn beside_the_question(text: &str, question: &str) -> String {
+    static POINTS: OnceLock<Regex> = OnceLock::new();
+    static LEADS: OnceLock<Regex> = OnceLock::new();
+    let points = POINTS.get_or_init(|| Regex::new(r"\b(?:chọn|trả lời|cho (?:mình|kael|em) biết|bấm)\b.*\b(?:dưới|dưới đây)\b").expect("a clause that points at the question below"));
+    let leads = LEADS.get_or_init(|| Regex::new(r"^[^\p{L}\p{N}]*(?:để|khi|nếu|trước khi|muốn|giờ|còn|và|rồi|nhưng|thì|sau đó)\b").expect("a clause that needs the one after it"));
+    let asked = spoken(question);
+    let asks = |clause: &str| {
+        let said = spoken(clause);
+        points.is_match(&written(clause)) || said.len() <= asked.len() + 8 && repeated(question, &said)
+    };
+    let kept: String = sentences(text).into_iter().filter_map(|sentence| {
+        let parts = clauses(sentence);
+        let left: Vec<&str> = parts.iter().copied().filter(|clause| !asks(clause)).collect();
+        if left.len() == parts.len() { return Some(sentence.to_owned()); }
+        let rest = left.concat();
+        let bare = spoken(&rest);
+        if bare.iter().any(|word| word.chars().any(|ch| ch.is_ascii_digit())) && leads.is_match(&written(&rest)) { return Some(sentence.to_owned()); }
+        if bare.len() < 4 || leads.is_match(&written(&rest)) { return sentence.ends_with('\n').then(|| "\n".to_owned()); }
+        Some(format!("{}.", rest.trim_end_matches(|ch: char| !ch.is_alphanumeric() && !matches!(ch, ')' | '"' | '”' | '*'))))
+    }).collect();
+    let kept = kept.trim().split('\n').fold(String::new(), |mut joined, line| {
+        if !(line.trim().is_empty() && joined.ends_with("\n\n")) { joined.push_str(line); joined.push('\n'); }
+        joined
+    });
+    let kept = kept.trim();
+    if kept.is_empty() { text.to_owned() } else { kept.to_owned() }
+}
+
 pub(crate) fn promises_a_free_slot(text: &str) -> bool {
     static WORKER: OnceLock<Regex> = OnceLock::new();
     static SLOT: OnceLock<Regex> = OnceLock::new();
@@ -121,6 +164,17 @@ mod tests {
         assert_eq!(said_once(other, "Mình đã gửi yêu cầu sửa máy giặt."), format!("{other}\n\nMình đã gửi yêu cầu sửa máy giặt."));
         assert_eq!(said_once("Máy lạnh 1 đã có giá 350.000 VND. Mình soạn yêu cầu nhé.", "Máy lạnh đã có giá. Mình soạn yêu cầu nhé."), "Máy lạnh 1 đã có giá 350.000 VND.\n\nMáy lạnh đã có giá. Mình soạn yêu cầu nhé.");
         assert_eq!(said_once("Xem thêm tại https://a.vn/khoa-ket.", "Bạn xem thêm tại https://a.vn/khoa-ket nhé."), "Xem thêm tại https://a.vn/khoa-ket.\n\nBạn xem thêm tại https://a.vn/khoa-ket nhé.");
+    }
+
+    #[test]
+    fn the_question_on_screen_is_not_asked_again_in_the_reply_above_it() {
+        let question = "Bạn muốn thợ điện đến lúc nào?";
+        let text = "Mình đã lưu yêu cầu sửa ổ cắm bếp tại 8 Nguyễn Trãi, quận 1, ghi rõ tình trạng mùi khét.\n\nĐể tạo yêu cầu, mình còn cần biết bạn muốn thợ đến lúc nào.\nMình chỉ còn thiếu thời gian bạn muốn thợ đến — bạn chọn giúp mình ở các lựa chọn ngay dưới nhé.";
+        assert_eq!(beside_the_question(text, question), "Mình đã lưu yêu cầu sửa ổ cắm bếp tại 8 Nguyễn Trãi, quận 1, ghi rõ tình trạng mùi khét.\n\nMình chỉ còn thiếu thời gian bạn muốn thợ đến.");
+        assert_eq!(beside_the_question("Mình đã ghi địa chỉ 8 Nguyễn Trãi, quận 1 vào yêu cầu, bạn trả lời câu hỏi ngay dưới đây giúp mình nhé.", question), "Mình đã ghi địa chỉ 8 Nguyễn Trãi, quận 1 vào yêu cầu.");
+        for kept in ["Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.", "Bạn chọn giúp mình ở bên dưới nhé.", "Thợ sẽ xác nhận giờ đến sau khi bạn chấp nhận giá.", "Ổ này nằm dưới gầm bếp, đừng chạm vào."] {
+            assert_eq!(beside_the_question(kept, question), kept, "{kept}");
+        }
     }
 
     #[test]

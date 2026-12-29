@@ -1484,9 +1484,9 @@ fn worker_sets_the_price(text: &str) -> bool {
     static INSPECTS: OnceLock<Regex> = OnceLock::new();
     static UNSURE: OnceLock<Regex> = OnceLock::new();
     static LOOKS: OnceLock<Regex> = OnceLock::new();
-    const APART: [&str; 13] = ["khong", "chua", "ban", "khach", "kael", "nestscout", "minh", "truoc khi", "theo", "neu", "dung", "sau khi", "chap nhan"];
+    const APART: [&str; 12] = ["khong", "chua", "ban", "khach", "kael", "nestscout", "minh", "theo", "neu", "dung", "sau khi", "chap nhan"];
     let quotes = QUOTES.get_or_init(|| Regex::new(r"\btho((?: \w+){0,9}?) (?:bao gia|bao lai gia|chot gia|ra gia|dua gia|dua ra gia|dinh gia|chot duoc gia|bao muc gia|moi chot duoc|(?:bao|chot|tinh|quyet dinh|xac nhan)(?: \w+){0,3} chi phi)\b").expect("a worker who names the price"));
-    let inspects = INSPECTS.get_or_init(|| Regex::new(r"\bbao gia((?: \w+){0,8}?) (?:(?:can|phai|cho|doi|nho) tho|tho (?:can|phai))(?: \w+){0,2} (?:xem|kiem tra|khao sat)\b").expect("a fixed pattern"));
+    let inspects = INSPECTS.get_or_init(|| Regex::new(r"\bbao gia((?: \w+){0,8}?) (?:(?:can|phai|cho|doi|nho)(?: de)? tho|tho (?:can|phai))(?: \w+){0,2} (?:xem|kiem tra|khao sat)\b").expect("a fixed pattern"));
     let unsure = UNSURE.get_or_init(|| Regex::new(r"\b(?:khong|chua) co(?: \w+){0,6} (?:chac chan|co dinh)(?: \w+){0,3} truoc khi (?:tho|lam|xem|toi|den|bat dau)\b|\b(?:khong|chua)(?: \w+){0,4} (?:gia|so tien|chi phi)(?: \w+){0,6} (?:truoc khi|cho den khi|cho toi khi|neu chua co) tho(?: \w+){0,2} (?:xem|kiem tra|khao sat)\b").expect("a fixed pattern"));
     let looks = LOOKS.get_or_init(|| Regex::new(r"\b(?:gia|tong tien|so tien|chi phi|bao nhieu tien)\b((?: \w+)*?) (?:can|phai|cho|doi|nho) tho(?: \w+){0,6}? (?:xem|kiem tra|khao sat|coi)(?: \w+){0,6}? (?:moi|de)(?: \w+){0,2} (?:ro|biet|ra|tinh|chot|bao)\b").expect("a price that waits for a worker's look"));
     normalize(text).split(['.', '!', '?', '\n', ';']).any(|sentence| {
@@ -1578,7 +1578,7 @@ pub(crate) fn submission_price_summary(artifact: &Value) -> String {
 pub(crate) fn sending_price_summary(artifact: &Value) -> String {
     let unsafe_job = crate::photo_evidence::hazardous(artifact) || stated_danger(artifact).is_some();
     let next = match recovery_scope(artifact) {
-        _ if unsafe_job => "Thợ cần kiểm tra trực tiếp nên Kael không tra giá. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
+        _ if unsafe_job => "Chỗ này có dấu hiệu nguy hiểm hoặc chưa chắc an toàn nên Kael không tra giá. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ, và thợ kiểm tra an toàn trước khi sửa.",
         Err(ELECTRICAL_DOUBT) => "Chỗ điện này từng có dấu hiệu lạ hoặc chưa rõ tình trạng nên Kael không tra giá trước. Gửi xong, nhân viên NestScout sẽ xem mô tả và báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
         Ok(_) => "Gửi xong Kael tra giá ngay, bạn chấp nhận giá trước rồi NestScout mới tìm thợ.",
         Err("unsupported_service_scope") => "Kael chưa có bảng giá cho loại việc này. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
@@ -1759,11 +1759,11 @@ pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
     if estimate["kind"] != "market_estimate" {
         return Some(match estimate["reason"].as_str() {
             Some("assess_immediate_safety") => "Kael cần làm rõ dấu hiệu nguy hiểm trước khi xem xét giá. Nếu nguy hiểm đang xảy ra, hãy rời vị trí không an toàn và gọi hỗ trợ khẩn cấp từ nơi an toàn.",
-            Some("photo_hazard_requires_inspection") => "Ảnh bạn gửi có dấu hiệu nguy hiểm nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu.",
-            Some(ELECTRICAL_DOUBT) => "Kael chưa chắc tình trạng điện ở chỗ này nên không tra giá. Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu. Nếu chỗ đó nóng, khét, tóe lửa, giật hoặc dính nước, hãy ngừng dùng.",
+            Some("photo_hazard_requires_inspection") => "Ảnh bạn gửi có dấu hiệu nguy hiểm nên Kael không tra giá cho việc này. Nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu. Thợ nhận việc sẽ kiểm tra an toàn trước khi sửa.",
+            Some(ELECTRICAL_DOUBT) => "Kael chưa chắc tình trạng điện ở chỗ này nên không tra giá. Nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu. Thợ nhận việc sẽ kiểm tra an toàn trước khi sửa. Nếu chỗ đó nóng, khét, tóe lửa, giật hoặc dính nước, hãy ngừng dùng.",
             Some(DANGER_ANSWER) => "Kael cần biết chỗ đó có an toàn không trước khi tra giá.",
             Some(COVERAGE_ANSWER) => "Kael cần biết diện tích bạn nêu là cả nhà hay một phần trước khi tra giá.",
-            Some(STATED_DANGER) => "Bạn cho biết có dấu hiệu nguy hiểm hoặc chưa chắc là an toàn, nên Kael không tra giá cho việc này. Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu.",
+            Some(STATED_DANGER) => "Bạn cho biết có dấu hiệu nguy hiểm hoặc chưa chắc là an toàn, nên Kael không tra giá cho việc này. Nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu. Thợ nhận việc sẽ kiểm tra an toàn trước khi sửa.",
             Some("professional_assessment_required") => "Hạng mục này cần xem điều kiện thực tế nên Kael chưa báo giá được. Bạn có thể gửi yêu cầu kèm vài ảnh và mô tả ngắn để nhân viên NestScout báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ.",
             Some("scope_details_required" | "bounded_scope_or_quantity_required" | "explicit_current_price_request_and_quantity_required") =>
                 "Kael chưa tra giá vì chưa rõ phạm vi hoặc số lượng. Bạn nhắn cụ thể cần làm gì và làm mấy cái, Kael tra giá ngay. Bạn cũng có thể gửi yêu cầu trước; khi có giá, bạn chấp nhận trong mục Báo giá rồi NestScout mới tìm thợ.",
@@ -2095,13 +2095,13 @@ mod tests {
         assert_eq!(unsupported_claim("Việc này cần xem thực tế nên Kael chưa tra giá.", &refused), None);
         let priced_first = json!({"price_comes_first": true});
         for text in ["Bạn muốn mình mở phiếu xác nhận, rồi khi thợ nhận việc và báo giá thì mình theo tiếp không?", "Chi phí tùy loại vòi, nên thợ sẽ phải xem tại chỗ mới chốt được.",
-            "Gửi xong thợ sẽ kiểm tra rồi báo giá cho bạn.", "Thợ sẽ kiểm tra tại chỗ và xác nhận nguyên nhân cùng chi phí.",
-            "Muốn báo giá chắc chắn hơn thì vẫn cần thợ xem thực tế.", "Để có báo giá chính xác, thợ phải tới xem.", "Không có giá nào \"chắc chắn\" trước khi thợ xem máy đâu bạn.",
+            "Gửi xong thợ sẽ kiểm tra rồi báo giá cho bạn.", "Thợ kiểm tra trực tiếp trước khi báo giá.", "Thợ sẽ kiểm tra tại chỗ và xác nhận nguyên nhân cùng chi phí.",
+            "Muốn báo giá chắc chắn hơn thì vẫn cần thợ xem thực tế.", "Chập xẹt đến mức khét thì mình không báo giá qua tin nhắn được, phải để thợ kiểm tra tận nơi.", "Để có báo giá chính xác, thợ phải tới xem.", "Không có giá nào \"chắc chắn\" trước khi thợ xem máy đâu bạn.",
             "Nói rõ luôn: không có con số \"chắc chắn\" nào trước khi làm.", "Hiện mình chưa báo được tổng tiền vì hai việc này chưa có bảng giá, cần thợ xem mới rõ."] {
             assert_eq!((unsupported_claim(text, &priced_first), unsupported_claim(text, &none)), (Some("order"), None), "{text}");
         }
         for text in ["Bạn chấp nhận giá trước, sau đó NestScout tìm thợ nhận làm đúng mức này.", "NestScout chỉ tìm thợ sau khi bạn chốt giá trong mục Báo giá.", "Thợ không báo giá, giá do Kael tra.",
-            "Thợ kiểm tra trực tiếp trước khi báo giá.", "Thợ nhận việc theo đúng giá bạn đã chốt.",
+            "Thợ kiểm tra an toàn trước khi sửa.", "Thợ nhận việc theo đúng giá bạn đã chốt.",
             "Bạn chấp nhận báo giá rồi chờ thợ kiểm tra máy.", "Báo giá chưa gồm nạp gas, phần đó cần thợ xem.",
             "Chưa có giá chắc chắn trước khi bạn gửi yêu cầu.", "Bạn không trả chi phí nào trước khi thợ tới.",
             "Chưa rõ nguyên nhân, cần thợ xem mới biết.", "Nhân viên sẽ báo giá, còn hư ga hay không thì phải thợ xem mới rõ."] {
@@ -2572,7 +2572,7 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert_eq!(unrelated, None);
         assert_eq!(described("aircon", "Máy lạnh thổi hơi nóng", "electric"), None);
         for reason in ["photo_hazard_requires_inspection", "electrical_condition_requires_inspection"] {
-            assert!(render_market_estimate(&json!({"kind":"insufficient","reason":reason})).unwrap().contains("kiểm tra trực tiếp"), "{reason}");
+            assert!(render_market_estimate(&json!({"kind":"insufficient","reason":reason})).unwrap().contains("Nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu. Thợ nhận việc sẽ kiểm tra an toàn trước khi sửa."), "{reason}");
         }
     }
 

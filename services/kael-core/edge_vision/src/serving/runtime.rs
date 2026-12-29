@@ -183,6 +183,7 @@ pub struct Session {
     pub terms: Cell<bool>,
     pub photos: RefCell<Option<String>>,
     pub asked: RefCell<Option<String>>,
+    pub prompt: RefCell<Option<String>>,
 }
 
 struct Talk {
@@ -277,7 +278,7 @@ fn open(turn: Turn) -> (Session, Vec<Provider>, Option<PhotoAnswer>) {
         tally: RefCell::new(Outcome { error: None, ..Outcome::failed("internal") }), message: RefCell::default(), reading: RefCell::default(), lead: RefCell::default(), kept: RefCell::default(),
         hidden: RefCell::default(), rescued: Cell::default(), recalls: RefCell::default(), executed: RefCell::default(), used: Cell::default(), focus: RefCell::default(),
         estimate: RefCell::default(), refusal: RefCell::default(), researched: Cell::default(), priced: RefCell::default(), proposal: RefCell::default(), repricing: RefCell::default(), items: RefCell::default(), claims: RefCell::default(),
-        question: Cell::default(), parted: Cell::default(), terms: Cell::default(), photos: RefCell::default(), asked: RefCell::default(),
+        question: Cell::default(), parted: Cell::default(), terms: Cell::default(), photos: RefCell::default(), asked: RefCell::default(), prompt: RefCell::default(),
     };
     (session, providers, answer)
 }
@@ -933,7 +934,8 @@ impl Session {
             }
         }
         if sovereign && asking {
-            for operation in ["question_below", "without_steps"] { if let Some(placed) = self.line(operation, json!({"text": self.written()})) { self.write(&placed); } }
+            let question = self.prompt.borrow().clone().unwrap_or_default();
+            for operation in ["question_below", "without_steps", "beside_the_question"] { if let Some(placed) = self.line(operation, json!({"text": self.written(), "question": question})) { self.write(&placed); } }
             if self.desk.actor.is_customer() && self.estimate().is_none() && self.refusal.borrow().is_none() && let Some(line) = self.price_beside(talk) { self.write(&format!("{}\n\n{line}", self.written())); }
         }
         let said = self.written();
@@ -976,7 +978,10 @@ impl Session {
                     None => {
                         self.used.set(self.used.get() + 1);
                         let execution = self.act(tool, input).await?;
-                        if name == "ask_user_choice" && execution.succeeded() { self.question.set(true); }
+                        if name == "ask_user_choice" && execution.succeeded() {
+                            self.question.set(true);
+                            *self.prompt.borrow_mut() = execution.content["question"].as_str().or(input["question"].as_str()).map(str::to_owned);
+                        }
                         self.executed.borrow_mut().push((key.clone(), execution.clone()));
                         if self.sovereign.is_some() && execution.succeeded() && name == if desk.actor.is_customer() { "customer_requests" } else { "worker_jobs" } { self.desk.bookings.borrow_mut().push(execution.content.clone()); }
                         execution
@@ -1041,10 +1046,8 @@ impl Session {
         let reads = self.succeeded_reads();
         let job_state = reads.iter().any(|content| BOOKED.is_match(&content.to_string()));
         let submitted = self.desk.tasks.all().iter().any(|task| task["artifact"]["effect_result"]["status"] == "succeeded" && task["artifact"]["effect_result"]["resource_kind"] == "service_request");
-        let doubted = self.desk.tasks.all().iter().any(|task| task["conversation_id"] == self.desk.conversation && matches!(task["artifact"]["understanding"]["danger"].as_str(), Some("active" | "confirmed" | "unsure" | "unclear")));
-        let inspected = self.refusal.borrow().as_ref().and_then(|refusal| refusal["reason"].as_str()).is_some_and(|reason| reason.contains("inspection") || reason.contains("danger") || reason.contains("safety") || reason.contains("professional"));
         let short = units(reply) <= AUDIT_UNITS;
-        let claim = if short { self.line("unsupported_claim", json!({"text": reply, "facts": {"job_state_read": job_state, "request_submitted": submitted, "price_comes_first": self.desk.actor.is_customer() && !doubted && !inspected, "no_calendar": self.desk.actor.is_customer(), "terms_unread": self.desk.actor.is_customer() && !self.terms.get(), "price_lookup_refused": self.refusal.borrow().is_some() && !self.researched.get()}})) } else { None };
+        let claim = if short { self.line("unsupported_claim", json!({"text": reply, "facts": {"job_state_read": job_state, "request_submitted": submitted, "price_comes_first": self.desk.actor.is_customer(), "no_calendar": self.desk.actor.is_customer(), "terms_unread": self.desk.actor.is_customer() && !self.terms.get(), "price_lookup_refused": self.refusal.borrow().is_some() && !self.researched.get()}})) } else { None };
         let source = if claim.is_some() { "deterministic" } else { "model" };
         let verdict = match claim {
             Some(claim) => format!("deny {claim}"),
