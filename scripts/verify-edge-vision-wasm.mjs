@@ -1256,6 +1256,15 @@ assert.deepEqual([outletTask?.artifact.draft.service_id, outletTask?.artifact.un
 await besideWater.send({ type: 'message', text: 'Có dấu hiệu đó' }, ['Mình gửi thợ xem giúp bạn nhé.']);
 assert.equal(besideWater.db.tasks.get(outletTask.id).artifact.understanding.danger, 'confirmed');
 assert.deepEqual(besideWater.task().artifact, waterBefore);
+const powerCut = 'mình cúp cầu dao rồi, hết mùi rồi. giờ sao bạn, giá bao nhiêu. nhà 8 Nguyễn Trãi quận 1';
+const madeSafe = await openChat({ judge: readAs({ [powerCut]: { ...calmOutlet, quantity: null, quantity_quote: null, ask: ['symptom'] } }) });
+await madeSafe.send({ type: 'message', text: 'ổ điện chỗ bếp có mùi khét, cắm nồi cơm vô là nổ lẹt đẹt sợ quá. sửa nhiêu vậy' }, []);
+const seenBefore = madeSafe.seen.length;
+await madeSafe.send({ type: 'message', text: powerCut }, [['ask_user_choice', { question: 'Chỗ đó có nóng, khét, tóe lửa không?', options: [], topic: 'danger', job: 'Sửa ổ cắm bếp bị khét' }],
+  ['task_create', { title: 'Sửa ổ cắm bếp bị nổ lẹt đẹt và có mùi khét', kind: 'service_request', status: 'running', note: '' }], 'Bạn muốn thợ tới lúc nào?']);
+assert.doesNotMatch(madeSafe.seen[seenBefore].system, /still open: danger/);
+const safeTask = [...madeSafe.db.tasks.values()].find(task => task.id !== madeSafe.taskId);
+assert.deepEqual([safeTask?.artifact.understanding.danger, safeTask?.artifact.understanding.asked, safeTask?.artifact.draft.location, safeTask?.artifact.draft.missing], ['confirmed', [], '8 Nguyễn Trãi quận 1', ['preferred_time']]);
 const [leavesTap, returnsToTap] = ['khoan để vụ vòi bếp đó đã, quạt trần kêu to có sao không', 'quay lại cái vòi bếp đi'];
 const sideBranch = await openChat({ judge: readAs({ 'Hẹn thợ sang coi giúp mình': { scope: 'service', service: 'water', danger: 'none', price: 'none', ask: ['symptom'] },
   [leavesTap]: { scope: 'service', service: 'electric', danger: 'none', price: 'none', ask: ['symptom'], aside: 'khoan để vụ vòi bếp đó đã' },
