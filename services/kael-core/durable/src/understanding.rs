@@ -622,7 +622,7 @@ mod turn {
     pub(crate) fn first_draft(title: &str, reading: &Value) -> Value {
         let trades: std::collections::HashSet<&str> = subjects(title).into_iter().map(|(_, service)| service).collect();
         let service = match trades.len() { 0 => reading["service"].as_str().unwrap_or_default(), 1 => trades.into_iter().next().unwrap_or_default(), _ => "" };
-        json!({"description": title.trim(), "location": "", "preferred_time": "", "service_id": service, "missing": ["location"]})
+        json!({"description": title.trim(), "location": "", "preferred_time": "", "service_id": service, "missing": ["location", "preferred_time"]})
     }
 
     fn without_question(artifact: &Value, understanding: &Value) -> Value {
@@ -647,7 +647,7 @@ mod turn {
                 if trades.len() > 1 && input["parted"] != true { return Err("different_jobs_in_one_line"); }
                 let service = about(reading, latest).or(input["service"].as_str()).unwrap_or_default();
                 (Value::Null, seeded(&given(&json!({"effect_required": true, "draft": {"description": job.chars().take(600).collect::<String>(), "location": "",
-                    "preferred_time": "", "service_id": service, "missing": ["location"]}}), args), reading, latest))
+                    "preferred_time": "", "service_id": service, "missing": ["location", "preferred_time"]}}), args), reading, latest))
             }
             Some(task) => (task["id"].clone(), seeded(&given(&task["artifact"], args), reading, latest)),
         };
@@ -970,7 +970,7 @@ mod tests {
     fn a_new_task_opens_with_a_draft_so_the_next_address_or_time_has_a_place() {
         let latest = "vẫn nhà đó, sơn lại phòng ngủ giúp mình";
         let paint = lock(latest);
-        assert_eq!(first_draft("Sơn lại phòng ngủ", &paint), json!({"description": "Sơn lại phòng ngủ", "location": "", "preferred_time": "", "service_id": "minor-repair", "missing": ["location"]}));
+        assert_eq!(first_draft("Sơn lại phòng ngủ", &paint), json!({"description": "Sơn lại phòng ngủ", "location": "", "preferred_time": "", "service_id": "minor-repair", "missing": ["location", "preferred_time"]}));
         assert_eq!(first_draft("Vệ sinh máy lạnh phòng khách", &paint)["service_id"], "aircon");
         assert_eq!(first_draft("Sửa vòi nước và vệ sinh máy lạnh", &paint)["service_id"], "");
     }

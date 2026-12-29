@@ -563,7 +563,7 @@ impl Desk {
         let route = self.guided.then(|| evaluate(&json!({"operation": "submission_price_summary", "artifact": artifact}))).flatten().filter(Value::is_string);
         let status = if !left.is_empty() || task["status"] == "waiting_for_approval" { "waiting_for_input" } else { "running" };
         let reopened = task["status"] == "waiting_for_approval";
-        let mut saved = kept(self.save(Some(&task), retitled(&task, &draft), task["kind"].clone(), status, &missing_summary(&left), artifact, "draft_prepared").await?, id);
+        let mut saved = kept(self.save(Some(&task), retitled(&task, &draft), task["kind"].clone(), status, &missing_summary(&artifact["draft"]), artifact, "draft_prepared").await?, id);
         if reopened && saved.succeeded() { saved.content["notice"] = json!("The corrected draft is saved and the earlier confirmation card no longer applies. When nothing is missing, call service_request_submit now so the customer gets a new card with the corrected details."); }
         if !reopened && !left.is_empty() && saved.succeeded() { saved.content["notice"] = json!(EARLIER); }
         if passed && saved.succeeded() { saved.content["notice"] = json!(calendar::PASSED); }
@@ -717,15 +717,16 @@ fn kept(saved: Result<Value, String>, id: Option<String>) -> Execution {
     }
 }
 
-pub fn missing_summary(missing: &[Value]) -> String {
-    if missing.is_empty() { return "Bản nháp đã đủ thông tin, chưa gửi".to_owned(); }
-    format!("Bản nháp còn thiếu: {}", missing.iter().map(words).collect::<Vec<_>>().join(", "))
+pub fn missing_summary(draft: &Value) -> String {
+    let absent = |field: &str| draft["missing"].as_array().is_some_and(|missing| missing.iter().any(|name| name == field)) || draft[field].as_str().is_none_or(|said| said.trim().is_empty());
+    let left: Vec<&str> = ["description", "location", "preferred_time"].into_iter().filter(|field| absent(field)).collect();
+    if left.is_empty() { "Bản nháp đã đủ thông tin, chưa gửi".to_owned() } else { format!("Bản nháp còn thiếu: {}", left.join(", ")) }
 }
 
 pub fn draft_progress(task: &Value, artifact: &Value) -> (String, String) {
     let count = |artifact: &Value| artifact["draft"]["missing"].as_array().map_or(0, Vec::len);
     match artifact["draft"]["missing"].as_array() {
-        Some(missing) if missing.len() != count(&task["artifact"]) => (if missing.is_empty() { "running" } else { "waiting_for_input" }.to_owned(), missing_summary(missing)),
+        Some(missing) if missing.len() != count(&task["artifact"]) => (if missing.is_empty() { "running" } else { "waiting_for_input" }.to_owned(), missing_summary(&artifact["draft"])),
         _ => (words(&task["status"]), words(&task["summary"])),
     }
 }

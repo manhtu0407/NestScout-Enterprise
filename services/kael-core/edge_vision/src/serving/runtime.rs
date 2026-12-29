@@ -643,9 +643,8 @@ impl Session {
                 }
                 let back = self.rule("understanding_back", fields.clone()).unwrap_or_default();
                 if let Some(task) = desk.tasks.get(&back["task_id"]) {
-                    let missing = back["artifact"]["draft"]["missing"].as_array().cloned().unwrap_or_default();
-                    let status = if missing.is_empty() { "running" } else { "waiting_for_input" };
-                    if desk.revise(&task, status, &missing_summary(&missing), back["artifact"].clone(), "resumed").await?.is_err() { return Ok(self.fail("internal")); }
+                    let status = if back["artifact"]["draft"]["missing"].as_array().is_none_or(Vec::is_empty) { "running" } else { "waiting_for_input" };
+                    if desk.revise(&task, status, &missing_summary(&back["artifact"]["draft"]), back["artifact"].clone(), "resumed").await?.is_err() { return Ok(self.fail("internal")); }
                     follows |= back["missed"].is_string();
                     fields["tasks"] = json!(desk.tasks.all());
                 }

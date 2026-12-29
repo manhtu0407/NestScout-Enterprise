@@ -917,7 +917,10 @@ const lockOpened = await stuckLock.send({ type: 'message', text: 'Khóa cửa ch
   'Mình đã ghi nhận 1 khóa cửa chính bị kẹt cần thợ. Thợ sẽ xem trực tiếp mới xác nhận được nguyên nhân, còn giá thì chưa có ngay. Bạn nhắn mình địa chỉ nhà nhé.']);
 assert.equal(lockOpened.text, 'Mình đã ghi nhận 1 khóa cửa chính bị kẹt cần thợ. Thợ sẽ xem trực tiếp mới xác nhận được nguyên nhân, còn giá thì chưa có ngay. Bạn nhắn mình địa chỉ nhà nhé.');
 const [lockTask] = stuckLock.db.tasks.values();
-assert.deepEqual([lockTask.artifact.draft.description, lockTask.artifact.draft.service_id, lockTask.artifact.draft.missing], ['Sửa 1 khóa cửa chính bị kẹt', 'minor-repair', ['location']]);
+assert.deepEqual([lockTask.artifact.draft.description, lockTask.artifact.draft.service_id, lockTask.artifact.draft.missing], ['Sửa 1 khóa cửa chính bị kẹt', 'minor-repair', ['location', 'preferred_time']]);
+await stuckLock.send({ type: 'message', text: 'nhà 25 Lý Thường Kiệt quận 10 nha' }, [
+  ['service_request_draft', { task_id: lockTask.id, description: 'Sửa 1 khóa cửa chính bị kẹt', location: '25 Lý Thường Kiệt, quận 10', preferred_time: '', service_id: 'minor-repair', missing: [] }], 'Mình đã lưu địa chỉ nhé.']);
+assert.equal(stuckLock.db.tasks.get(lockTask.id).summary, 'Bản nháp còn thiếu: preferred_time');
 const peeling = 'mà sơn xong mấy bữa bong lại thì có bảo hành ko? cuối tuần làm đc không';
 const repaint = await unlisted({ audited: input => /90 ngày với sơn/.test(input.verified_terms) ? 'allow' : 'deny commitment' });
 const promised = await repaint.send({ type: 'message', text: peeling }, ['Sơn được bảo hành 90 ngày. Cuối tuần Thứ Bảy hoặc Chủ Nhật đều còn chỗ.',
