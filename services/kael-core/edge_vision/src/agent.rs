@@ -182,6 +182,12 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "market_has_disjoint_prices" => Some(json!(input["evidence"]["kind"] == "market_estimate"
             && input["evidence"]["observed_bands"].as_array().is_some_and(|bands| bands.len() > 1))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
+        "market_summary_after" => Some(json!(crate::phrasing::price_line(&render_market_summary(&input["evidence"])?, input["evidence"]["reason"].as_str().unwrap_or_default(), input["reply"].as_str()?)?)),
+        "said_once" => Some(json!(crate::phrasing::said_once(input["earlier"].as_str()?, input["later"].as_str()?))),
+        "customer_terms" => Some(json!(crate::customer_terms::asked_about(input["latest"].as_str()?)?)),
+        "customer_terms_guidance" => Some(json!(crate::customer_terms::guidance(input["latest"].as_str()?)?)),
+        "open_draft" => Some(understanding::redrafted(&crate::market_evidence::revise_draft_artifact(&json!({"effect_required": true}), &understanding::first_draft(input["title"].as_str()?, &input["reading"])),
+            &input["tasks"], input["conversation"].as_str().unwrap_or_default(), &input["reading"], input["latest"].as_str().unwrap_or_default())),
         "single_source" => Some(json!(render_single_source(&input["evidence"])?)),
         "offer_summary" => Some(json!(render_offer(&input["evidence"], &input["offer"])?)),
         "answers_open_draft" => Some(json!(answers_open_draft(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?))),

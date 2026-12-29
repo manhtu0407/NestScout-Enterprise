@@ -1331,6 +1331,21 @@ fn recovery_scope(artifact: &Value) -> Result<(&'static Scope, u64), &'static st
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn price_waits_for(artifact: &Value) -> Option<&'static str> {
+    match recovery_scope(artifact) {
+        Err("quantity_not_confirmed_in_request") if !artifact["understanding"]["price_job"]["quantity"].is_u64() => Some("quantity"),
+        Ok((scope, _)) if scope.measures_a_home() && artifact["understanding"]["coverage"].is_null() => Some("coverage"),
+        _ => None,
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn counts_already(artifact: &Value) -> bool {
+    let description = normalize(artifact["draft"]["description"].as_str().unwrap_or_default());
+    crate::job_measure::counted(&description).iter().any(|(units, _)| *units > 0) && price_waits_for(artifact) != Some("quantity")
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 fn price_refused(request: &str) -> bool {
     static REFUSAL: OnceLock<Regex> = OnceLock::new();
     REFUSAL.get_or_init(|| Regex::new(
@@ -1488,6 +1503,7 @@ pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static st
     let state = facts["job_state_read"] == true;
     let submitted = facts["request_submitted"] == true;
     if facts["price_comes_first"] == true && worker_sets_the_price(text) { return Some("order"); }
+    if facts["no_calendar"] == true && crate::phrasing::promises_a_free_slot(text) { return Some("availability"); }
     if facts["price_lookup_refused"] == true && LOOKED_UP.iter().any(|words| has_phrase(&normalize(text), words)) { return Some("research"); }
     for sentence in normalize(&text.replace(" nhưng ", ", ")).split(['.', '!', '?', '\n', ';']) {
         let mut conditional = false;

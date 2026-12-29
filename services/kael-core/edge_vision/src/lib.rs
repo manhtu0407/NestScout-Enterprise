@@ -16,8 +16,17 @@ mod domain_contract;
 #[path = "../../durable/src/order_reference.rs"]
 mod order_reference;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/customer_terms.rs"]
+mod customer_terms;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/phrasing.rs"]
+mod phrasing;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/denials.rs"]
 mod denials;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../durable/src/impatience.rs"]
+mod impatience;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../durable/src/job_measure.rs"]
 mod job_measure;

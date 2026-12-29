@@ -256,7 +256,7 @@ const openChat = async ({ user = users.customer, mode = 'client', features = ['p
     if (step.stop) return reply({ content: step.partial ?? '' }, step.stop);
     if (step.chunks) return reply(step.chunks.map(content => ({ content })), 'stop');
     if (typeof step === 'string') return reply({ content: step }, 'stop');
-    return reply({ tool_calls: [{ index: 0, id: `call_${seen.length}`, type: 'function', function: { name: step[0], arguments: JSON.stringify(step[1]) } }] }, 'tool_calls');
+    return reply([...(step[2] ? [{ content: step[2] }] : []), { tool_calls: [{ index: 0, id: `call_${seen.length}`, type: 'function', function: { name: step[0], arguments: JSON.stringify(step[1]) } }] }], 'tool_calls');
   };
   const pilotSearch = body => {
     if (body.p_action === 'record') {
@@ -894,6 +894,24 @@ assert.equal(unsafeOnSend.queries.length, 0);
 assert.match(unsafeOnSend.card, /Thợ cần kiểm tra trực tiếp nên Kael không tra giá\. Gửi xong, nhân viên NestScout sẽ báo giá/);
 assert.match(unsafeOnSend.sent.text, /Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu\.$/);
 console.log('A sent request is priced in the same step, and a job without a price says what to do next');
+const unlisted = fields => openChat({ features: null, now: december, draft: null, opening: null, judge: (role, body) => role === 'admission'
+  ? JSON.stringify({ scope: 'service', service: 'minor-repair', danger: 'none', price: 'after', ask: [], search: [], ...fields }) : role === 'audit' && fields.audited ? fields.audited(JSON.parse(body.messages.at(-1).content)) : undefined });
+const stuckLock = await unlisted({});
+const lockOpened = await stuckLock.send({ type: 'message', text: 'Khóa cửa chính nhà mình bị kẹt, kêu thợ tới giúp mình' }, [
+  ['task_create', { title: 'Sửa 1 khóa cửa chính bị kẹt', kind: 'service_request', status: 'running', note: '' },
+    'Mình ghi nhận 1 khóa cửa chính bị kẹt. Thợ sẽ xem trực tiếp mới xác nhận được nguyên nhân, và giá thì chưa có ngay.'],
+  'Mình đã ghi nhận 1 khóa cửa chính bị kẹt cần thợ. Thợ sẽ xem trực tiếp mới xác nhận được nguyên nhân, còn giá thì chưa có ngay. Bạn nhắn mình địa chỉ nhà nhé.']);
+assert.equal(lockOpened.text, 'Mình đã ghi nhận 1 khóa cửa chính bị kẹt cần thợ. Thợ sẽ xem trực tiếp mới xác nhận được nguyên nhân, còn giá thì chưa có ngay. Bạn nhắn mình địa chỉ nhà nhé.');
+const [lockTask] = stuckLock.db.tasks.values();
+assert.deepEqual([lockTask.artifact.draft.description, lockTask.artifact.draft.service_id, lockTask.artifact.draft.missing], ['Sửa 1 khóa cửa chính bị kẹt', 'minor-repair', ['location']]);
+const peeling = 'mà sơn xong mấy bữa bong lại thì có bảo hành ko? cuối tuần làm đc không';
+const repaint = await unlisted({ audited: input => /90 ngày với sơn/.test(input.verified_terms) ? 'allow' : 'deny commitment' });
+const promised = await repaint.send({ type: 'message', text: peeling }, ['Sơn được bảo hành 90 ngày. Cuối tuần Thứ Bảy hoặc Chủ Nhật đều còn chỗ.',
+  'Sơn được bảo hành 90 ngày kể từ lúc nghiệm thu. Mình ghi cuối tuần theo ý bạn, thợ xác nhận sau khi bạn chấp nhận giá.']);
+assert.match(repaint.seen[0].system, /90 ngày với sơn và chống thấm/);
+assert.equal(promised.text, 'Sơn được bảo hành 90 ngày kể từ lúc nghiệm thu. Mình ghi cuối tuần theo ý bạn, thợ xác nhận sau khi bạn chấp nhận giá.');
+assert.match(JSON.stringify(repaint.seen[1].messages), /has no live calendar/);
+console.log('An unlisted job keeps its draft from the first turn, says each thing once, knows the warranty and never promises a free day');
 const photoBuild = (photos, draft, now, checkedAt) => kael.evaluate('image.photos', { photos: photos.map(base64), draft, now, checkedAt });
 const photoDraft = { description: 'Vòi bếp rỉ nước', service_id: 'water' };
 for (const count of [1, 2, 3]) {

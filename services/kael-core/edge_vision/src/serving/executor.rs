@@ -538,6 +538,10 @@ impl Desk {
         Execution::ok(json!({"status": "shown_to_user", "notice": "The question is shown with tappable answers right below your reply, so never call it the question above. End this reply now and wait for the answer in the next user message."}), None)
     }
 
+    pub async fn open(&self, args: &Value, artifact: Value) -> Result<Execution, Fault> {
+        Ok(kept(self.save(None, json!(words(&args["title"]).trim()), args["kind"].clone(), &words(&args["status"]), &words(&args["note"]), artifact, "created").await?, None))
+    }
+
     async fn draft(&self, args: &Value, revise: &dyn Fn(&Value, &Value) -> Option<Value>) -> Result<Execution, Trouble> {
         let Some(task) = self.tasks.get(&args["task_id"]) else { return Ok(Execution::failed("unknown_task", None)) };
         let id = id_of(&task);
@@ -550,12 +554,14 @@ impl Desk {
         let passed = calendar::settle(&mut draft, wall_ms());
         let Some(artifact) = revise(&task["artifact"], &draft) else { return Ok(Execution::error("unavailable", "pricing_draft_validation_unavailable", id)) };
         let left = artifact["draft"]["missing"].as_array().cloned().unwrap_or_default();
+        let route = self.guided.then(|| evaluate(&json!({"operation": "submission_price_summary", "artifact": artifact}))).flatten().filter(Value::is_string);
         let status = if !left.is_empty() || task["status"] == "waiting_for_approval" { "waiting_for_input" } else { "running" };
         let reopened = task["status"] == "waiting_for_approval";
         let mut saved = kept(self.save(Some(&task), retitled(&task, &draft), task["kind"].clone(), status, &missing_summary(&left), artifact, "draft_prepared").await?, id);
         if reopened && saved.succeeded() { saved.content["notice"] = json!("The corrected draft is saved and the earlier confirmation card no longer applies. When nothing is missing, call service_request_submit now so the customer gets a new card with the corrected details."); }
         if !reopened && !left.is_empty() && saved.succeeded() { saved.content["notice"] = json!(EARLIER); }
         if passed && saved.succeeded() { saved.content["notice"] = json!(calendar::PASSED); }
+        if let Some(route) = route.filter(|_| saved.succeeded()) { saved.content["price_route"] = route; }
         Ok(saved)
     }
 
@@ -624,7 +630,7 @@ impl Desk {
         Ok(match tool {
             "task_create" => {
                 let artifact = if args["kind"] == "service_request" { json!({"effect_required": true}) } else { json!({}) };
-                kept(self.save(None, json!(words(&args["title"]).trim()), args["kind"].clone(), &words(&args["status"]), &words(&args["note"]), artifact, "created").await?, None)
+                self.open(args, artifact).await?
             }
             "task_update" => self.update(args).await?,
             "service_request_draft" => self.draft(args, revise).await?,

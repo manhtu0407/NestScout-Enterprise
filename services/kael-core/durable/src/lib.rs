@@ -5,10 +5,14 @@ pub mod community_moderation;
 pub mod community_screen;
 pub mod config;
 pub mod context;
+#[cfg(test)]
+mod customer_terms;
 pub mod domain;
 mod domain_contract;
 pub mod events;
 mod denials;
+#[cfg(test)]
+mod impatience;
 mod job_measure;
 pub mod journal;
 pub mod knowledge;
@@ -18,6 +22,8 @@ mod memory;
 pub mod models;
 mod order_reference;
 mod photo_evidence;
+#[cfg(test)]
+mod phrasing;
 #[cfg(test)]
 mod photo_step;
 pub mod policy;

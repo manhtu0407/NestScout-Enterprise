@@ -1,0 +1,119 @@
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
+use regex::Regex;
+
+use crate::job_measure::written;
+use crate::market_evidence::normalize;
+
+const STAFF_QUOTES: [&str; 2] = ["professional_assessment_required", "unsupported_capacity_or_equipment"];
+
+fn sentences(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut letters = text.char_indices().peekable();
+    while let Some((at, letter)) = letters.next() {
+        let after = at + letter.len_utf8();
+        let ends = letter == '\n' || matches!(letter, '.' | '!' | '?' | '…') && letters.peek().is_none_or(|(_, next)| next.is_whitespace());
+        if ends {
+            found.push(&text[start..after]);
+            start = after;
+        }
+    }
+    if start < text.len() { found.push(&text[start..]); }
+    found
+}
+
+fn spoken(text: &str) -> Vec<String> {
+    normalize(text).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_owned).collect()
+}
+
+fn pairs(words: &[String]) -> HashSet<(&str, &str)> { words.windows(2).map(|pair| (pair[0].as_str(), pair[1].as_str())).collect() }
+
+fn repeated(sentence: &str, later: &[String]) -> bool {
+    let said = spoken(sentence);
+    if said.is_empty() || sentence.contains("http") { return false; }
+    let known: HashSet<&str> = later.iter().map(String::as_str).collect();
+    let distinct: HashSet<&str> = said.iter().map(String::as_str).collect();
+    if distinct.iter().any(|word| word.chars().any(|ch| ch.is_ascii_digit()) && !known.contains(word)) { return false; }
+    let shared = distinct.iter().filter(|word| known.contains(**word)).count();
+    let (own, theirs) = (pairs(&said), pairs(later));
+    let close = own.iter().filter(|pair| theirs.contains(*pair)).count();
+    shared * 100 >= distinct.len() * 85 && close * 100 >= own.len() * 45
+}
+
+pub(crate) fn said_once(earlier: &str, later: &str) -> String {
+    let later = later.trim();
+    if later.is_empty() { return earlier.to_owned(); }
+    let known = spoken(later);
+    let kept: String = sentences(earlier).into_iter().filter(|sentence| !repeated(sentence, &known)).collect();
+    let kept = kept.trim();
+    if kept.is_empty() { later.to_owned() } else { format!("{kept}\n\n{later}") }
+}
+
+pub(crate) fn promises_a_free_slot(text: &str) -> bool {
+    static WORKER: OnceLock<Regex> = OnceLock::new();
+    static SLOT: OnceLock<Regex> = OnceLock::new();
+    static OPEN: OnceLock<Regex> = OnceLock::new();
+    let worker = WORKER.get_or_init(|| Regex::new(r"\bthợ((?: [^\s,;:]+){0,5}?) (?:rảnh|trống lịch|còn trống|còn lịch|có lịch trống|kín lịch|hết lịch)|\bworkers? (?:is|are) (?:free|available)\b").expect("a worker said to be free"));
+    let slot = SLOT.get_or_init(|| Regex::new(r"\b(?:thứ (?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ nhật|cuối tuần|ngày|hôm|sáng|trưa|chiều|tối|lịch|khung giờ|giờ|slot|[0-9]{1,2}/[0-9]{1,2}|[0-9]{1,2}h)\b(?:[ ,/][^\s;:]+){0,8}? (?:còn (?:chỗ|trống|slot|lịch|giờ)|(?:đã )?(?:kín|full|hết) (?:chỗ|lịch|slot))|\bcòn (?:slot|lịch trống|khung giờ trống|chỗ trống|giờ trống)\b|\b(?:slots?|times?) (?:is|are) (?:still )?(?:free|open|available)\b").expect("a day said to be free"));
+    let open = OPEN.get_or_init(|| Regex::new(r"\b(?:không|chưa|nếu|khi|sẽ|hay|hoặc là|not|if|when|whether)\b").expect("not said as a fact"));
+    sentences(&written(text)).into_iter().filter(|sentence| !sentence.trim_end().ends_with('?') && !open.is_match(sentence)).any(|sentence| {
+        slot.is_match(sentence) || worker.captures_iter(sentence).any(|found| !["bạn", "anh", "chị", "khách", "nhà"].iter().any(|word| found.get(1).is_some_and(|gap| gap.as_str().split(' ').any(|said| said == *word))))
+    })
+}
+
+pub(crate) fn price_line(summary: &str, reason: &str, reply: &str) -> Option<String> {
+    static REFUSED: OnceLock<Regex> = OnceLock::new();
+    if !STAFF_QUOTES.contains(&reason) { return Some(summary.to_owned()); }
+    let refused = REFUSED.get_or_init(|| Regex::new(r"\b(?:chua|khong)(?: \w+){0,3} (?:gia|bang gia|bao gia|tra gia)\b").expect("no price yet"));
+    let said: Vec<String> = sentences(reply).into_iter().map(|sentence| spoken(sentence).join(" ")).collect();
+    if !said.iter().any(|sentence| refused.is_match(sentence)) { return Some(summary.to_owned()); }
+    if said.iter().any(|sentence| sentence.contains("nhan vien") && sentence.contains("gia")) { return None; }
+    Some(sentences(summary).into_iter().skip(1).collect::<String>().trim().to_owned()).filter(|rest| !rest.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIRST: &str = "Mình ghi nhận 1 khóa cửa chính bị kẹt. Thợ sẽ xem trực tiếp mới xác nhận được nguyên nhân, và giá thì chưa có ngay — bạn gửi yêu cầu trước, sau đó mình tra giá cho bạn, bạn duyệt giá thì mới bắt đầu tìm thợ.\n\nĐể gửi được yêu cầu, mình cần thêm địa chỉ nhà bạn (càng cụ thể càng tốt).";
+    const AGAIN: &str = "Mình đã ghi nhận 1 khóa cửa chính bị kẹt cần thợ. Thợ sẽ xem trực tiếp mới xác nhận được nguyên nhân, còn giá thì chưa có ngay: bạn gửi yêu cầu trước, mình tra giá sau, bạn duyệt giá rồi mới bắt đầu tìm thợ.\n\nBạn chọn giúp mình thời gian thợ tới ở ngay dưới nhé, và nhắn thêm địa chỉ nhà càng cụ thể càng tốt để mình hoàn tất yêu cầu.";
+
+    #[test]
+    fn a_thought_the_same_reply_says_again_is_kept_once() {
+        assert_eq!(said_once(FIRST, AGAIN), AGAIN);
+        assert_eq!(said_once(FIRST, "  "), FIRST);
+        let other = "Mình đã hủy yêu cầu sửa khóa.";
+        assert_eq!(said_once(other, "Mình đã gửi yêu cầu sửa máy giặt."), format!("{other}\n\nMình đã gửi yêu cầu sửa máy giặt."));
+        assert_eq!(said_once("Máy lạnh 1 đã có giá 350.000 VND. Mình soạn yêu cầu nhé.", "Máy lạnh đã có giá. Mình soạn yêu cầu nhé."), "Máy lạnh 1 đã có giá 350.000 VND.\n\nMáy lạnh đã có giá. Mình soạn yêu cầu nhé.");
+        assert_eq!(said_once("Xem thêm tại https://a.vn/khoa-ket.", "Bạn xem thêm tại https://a.vn/khoa-ket nhé."), "Xem thêm tại https://a.vn/khoa-ket.\n\nBạn xem thêm tại https://a.vn/khoa-ket nhé.");
+    }
+
+    #[test]
+    fn a_free_day_or_worker_is_never_stated_as_a_fact() {
+        for text in [
+            "Về cuối tuần thì Thứ Bảy 02/01 hoặc Chủ Nhật 03/01 đều còn chỗ để ghi vào yêu cầu.", "Sáng mai vẫn còn trống nhé.", "Thợ bên mình đang rảnh chiều nay.", "Chiều thứ 7 đã kín lịch rồi.",
+            "Còn slot 9h sáng mai cho bạn.", "Workers are available this weekend.",
+        ] {
+            assert!(promises_a_free_slot(text), "{text}");
+        }
+        for text in [
+            "Bạn rảnh lúc nào thì nhắn mình giờ đó nhé.", "Mình ghi sáng Chủ Nhật 03/01, thợ xác nhận sau khi bạn chấp nhận giá.", "Mình chưa biết thợ nào còn trống lịch cuối tuần.", "Yêu cầu ngày 02/01 vẫn còn chờ bạn xác nhận.",
+            "Bạn muốn thợ tới khi còn trống buổi sáng hay buổi chiều?", "Để thợ biết lúc nào bạn rảnh, bạn nhắn giờ giúp mình.", "Phòng ngủ còn trống nên dễ sơn.",
+        ] {
+            assert!(!promises_a_free_slot(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_price_refusal_already_in_the_reply_is_not_said_again() {
+        let summary = "Hạng mục này cần xem điều kiện thực tế nên Kael chưa báo giá được. Bạn có thể gửi yêu cầu kèm vài ảnh và mô tả ngắn để nhân viên NestScout báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ.";
+        let rest = "Bạn có thể gửi yêu cầu kèm vài ảnh và mô tả ngắn để nhân viên NestScout báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ.";
+        let reason = "professional_assessment_required";
+        assert_eq!(price_line(summary, reason, "Mình chưa có giá cho việc sơn lại tường phòng ngủ 15m² bị bong tróc nên chưa thể báo giá ngay.\n\nBạn cho mình biết địa chỉ nhà để mình soạn yêu cầu này nhé."), Some(rest.into()));
+        assert_eq!(price_line(summary, reason, "Việc này mình chưa có bảng giá, nhân viên NestScout sẽ xem và báo giá sau khi bạn gửi."), None);
+        assert_eq!(price_line(summary, reason, "Bạn cho mình địa chỉ nhé."), Some(summary.into()));
+        assert_eq!(price_line(summary, "danger_requires_inspection", "Mình chưa có giá, nhân viên sẽ báo giá."), Some(summary.into()));
+    }
+}

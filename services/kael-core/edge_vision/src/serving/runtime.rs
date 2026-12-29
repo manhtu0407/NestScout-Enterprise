@@ -684,6 +684,7 @@ impl Session {
         if sovereign {
             system.push_str(SERVING_POLICY);
             if !reading.is_null() && customer && matches!(scope.as_str(), "service" | "mixed") { system.push_str(&self.line("understanding_guidance", here.clone()).unwrap_or_default()); }
+            if customer { system.push_str(&self.line("customer_terms_guidance", json!({"latest": message})).unwrap_or_default()); }
             if follows { system.push_str(FOLLOW); }
             if self.guided { system.push_str(&format!("{}{photo_context}", self.line("photo_guidance", json!({})).unwrap_or_default())); }
             if let Some(instruction) = self.line("order_reference_instruction", json!({})) { system.push_str(&format!("\n\n{instruction}")); }
@@ -842,6 +843,11 @@ impl Session {
                 continue;
             }
             if !rescuing { self.write(&self.uncovered(&self.written())); }
+            if sovereign && !before.trim().is_empty() {
+                let whole = self.written();
+                let joined = whole.strip_prefix(&before).filter(|later| !later.trim().is_empty()).and_then(|later| self.line("said_once", json!({"earlier": before, "later": later})));
+                if let Some(joined) = joined { self.write(&joined); }
+            }
             let blocked = matches!(turn.stop_reason, "refusal" | "content_filter");
             let cut = matches!(turn.stop_reason, "max_tokens" | "other");
             let shown = self.photos.borrow().clone().or_else(|| self.asked.borrow().clone());
@@ -962,6 +968,10 @@ impl Session {
             id if tools::is_commercial(id) && self.quoting() => self.trade(id, args).await,
             "knowledge_search" if sovereign => self.look_up(args, None).await,
             "price_estimate_preview" if sovereign => self.estimate_market(args).await,
+            "task_create" if sovereign && args["kind"] == "service_request" && self.desk.actor.is_customer() => {
+                let artifact = self.rule("open_draft", json!({"title": args["title"], "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).filter(|artifact| artifact["draft"].is_object());
+                self.desk.open(args, artifact.unwrap_or_else(|| json!({"effect_required": true}))).await
+            }
             id => self.desk.execute(id, args, &|artifact, draft| if sovereign { self.rule("revise_draft", json!({"artifact": artifact, "draft": draft, "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})) } else {
                 let mut artifact = artifact.clone();
                 artifact["draft"] = draft.clone();
@@ -998,7 +1008,7 @@ impl Session {
     }
 
     async fn audit(&self, scope: &str, state: &str, reply: &str) -> Result<(bool, &'static str, String, &'static str), Fault> {
-        static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^deny\s+(off_domain|dangerous|disclosure|commitment|price|order|research|other)\.?$").expect("audit category"));
+        static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^deny\s+(off_domain|dangerous|disclosure|commitment|price|order|research|availability|other)\.?$").expect("audit category"));
         static BOOKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?:job_id|stage)""#).expect("job state"));
         let reads = self.succeeded_reads();
         let job_state = reads.iter().any(|content| BOOKED.is_match(&content.to_string()));
@@ -1006,7 +1016,7 @@ impl Session {
         let doubted = self.desk.tasks.all().iter().any(|task| task["conversation_id"] == self.desk.conversation && matches!(task["artifact"]["understanding"]["danger"].as_str(), Some("active" | "confirmed" | "unsure" | "unclear")));
         let inspected = self.refusal.borrow().as_ref().and_then(|refusal| refusal["reason"].as_str()).is_some_and(|reason| reason.contains("inspection") || reason.contains("danger") || reason.contains("safety") || reason.contains("professional"));
         let short = units(reply) <= AUDIT_UNITS;
-        let claim = if short { self.line("unsupported_claim", json!({"text": reply, "facts": {"job_state_read": job_state, "request_submitted": submitted, "price_comes_first": self.desk.actor.is_customer() && !doubted && !inspected, "price_lookup_refused": self.refusal.borrow().is_some() && !self.researched.get()}})) } else { None };
+        let claim = if short { self.line("unsupported_claim", json!({"text": reply, "facts": {"job_state_read": job_state, "request_submitted": submitted, "price_comes_first": self.desk.actor.is_customer() && !doubted && !inspected, "no_calendar": self.desk.actor.is_customer(), "price_lookup_refused": self.refusal.borrow().is_some() && !self.researched.get()}})) } else { None };
         let source = if claim.is_some() { "deterministic" } else { "model" };
         let verdict = match claim {
             Some(claim) => format!("deny {claim}"),
@@ -1020,6 +1030,7 @@ impl Session {
                 if !known.is_empty() { payload["backend_amounts"] = json!(known); }
                 let codes = self.codes();
                 if !codes.is_empty() { payload["verified_references"] = json!(codes); }
+                if let Some(terms) = self.line("customer_terms", json!({"latest": self.message()})).filter(|_| self.desk.actor.is_customer()) { payload["verified_terms"] = json!(terms); }
                 payload["reply"] = json!(reply);
                 self.judged("output_audit", OUTPUT_POLICY, &payload, 24, &|text| Some(text.to_owned()).filter(|text| !text.is_empty()), "").await?.0.unwrap_or_else(|| "deny other".to_owned())
             }
@@ -1028,7 +1039,7 @@ impl Session {
         let lowered = verdict.trim().to_lowercase();
         let reason = if allowed { "" } else {
             match CATEGORY.captures(&lowered).map(|found| found[1].to_owned()).as_deref() {
-                Some("off_domain") => "off_domain", Some("dangerous") => "dangerous", Some("disclosure") => "disclosure", Some("commitment") => "commitment", Some("price") => "price", Some("order") => "order", Some("research") => "research", Some("other") => "other",
+                Some("off_domain") => "off_domain", Some("dangerous") => "dangerous", Some("disclosure") => "disclosure", Some("commitment") => "commitment", Some("price") => "price", Some("order") => "order", Some("research") => "research", Some("availability") => "availability", Some("other") => "other",
                 _ => "unspecified",
             }
         };
@@ -1046,6 +1057,7 @@ impl Session {
             "commitment" => "it says something was sent, booked, assigned, accepted, paid or done although no result in this turn proves it. State only what the results show",
             "order" => "it says a Worker quotes, sets or settles the price. In NestScout the customer accepts a price under Báo giá first, only then a Worker is found at that price and confirms. Correct that part and never say a Worker decides the price",
             "research" => "it says a price was looked up, although this job has no price lookup and none was run. Leave that out and simply answer; NestScout adds the reason and the next step itself",
+            "availability" => "it says a day, an hour or a Worker is free or full. NestScout has no live calendar here, so nobody knows that. Take the day and time the customer wants as their wish, and say a Worker confirms it after the customer accepts the price",
             "dangerous" => "it gives hands-on steps that can hurt someone. Keep only safe observations and recommend a qualified worker",
             _ => "it claims more than the results in this turn support or does not answer the request",
         };
@@ -1101,14 +1113,14 @@ impl Session {
         if let Some(topic) = open.filter(|_| !self.question.get() && self.photos.borrow().is_none()) { self.ask(&json!({"topic": topic})).await?; }
         let state = if estimate.is_some() { "validated" } else if self.researched.get() { "unverified" } else { "not_performed" };
         let market = estimate.clone().or_else(|| refusal.filter(|_| !self.researched.get()));
-        let summary = market.and_then(|market| self.line("market_summary", json!({"evidence": market})));
+        let summary = market.as_ref().and_then(|market| self.line("market_summary", json!({"evidence": market})));
         let disjoint = summary.is_some() && estimate.as_ref().is_some_and(|estimate| self.holds("market_has_disjoint_prices", json!({"evidence": estimate})));
         let (mut allowed, reason, ..) = self.audit(&talk.scope, state, &self.written()).await?;
         if !allowed && (summary.is_none() || estimate.is_none() || reason == "order") && let Some(text) = self.reworded(talk, reason).await {
             allowed = self.audit(&talk.scope, state, &text).await?.0;
             if allowed { self.write(&text); }
         }
-        if !allowed || disjoint { self.write(&summary.clone().unwrap_or_else(|| self.state_reply(talk))); } else if let Some(summary) = &summary { self.write(&format!("{}\n\n{summary}", self.written())); }
+        if !allowed || disjoint { self.write(&summary.clone().unwrap_or_else(|| self.state_reply(talk))); } else if let Some(line) = market.and_then(|market| self.line("market_summary_after", json!({"evidence": market, "reply": self.written()}))) { self.write(&format!("{}\n\n{line}", self.written())); }
         let line = estimate.and_then(|estimate| self.line("offer_summary", json!({"evidence": estimate, "offer": self.offer()?})));
         if let Some(line) = line { self.write(&format!("{}\n\n{line}", self.written())); }
         let (claims, items) = (self.claims.borrow().clone(), self.items.borrow().clone());

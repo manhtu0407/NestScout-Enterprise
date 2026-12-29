@@ -355,7 +355,13 @@ pub(crate) fn evidence(claims: &Value) -> Value {
 
 fn explains(reply: &str) -> bool {
     static ADVICE: OnceLock<Regex> = OnceLock::new();
-    ADVICE.get_or_init(|| Regex::new(r"(?i)có thể (?:là )?do|thường (?:là|do)|nguyên nhân|khả năng|dấu hiệu (?:của|cho)|thử (?:tắt|vệ sinh|kiểm tra|mở|rút|lau|thay)|nên (?:tắt|vệ sinh|kiểm tra|mở|rút|lau|thay|tránh)").expect("advice wording")).is_match(&reply.nfc().collect::<String>())
+    static CAUSE: OnceLock<Regex> = OnceLock::new();
+    static OPEN: OnceLock<Regex> = OnceLock::new();
+    let advice = ADVICE.get_or_init(|| Regex::new(r"(?i)có thể (?:là )?do|thường (?:là|do)|có khả năng|khả năng (?:cao|lớn|nhiều|là|do|bị)|dấu hiệu (?:của|cho)|thử (?:tắt|vệ sinh|kiểm tra|mở|rút|lau|thay)|nên (?:tắt|vệ sinh|kiểm tra|mở|rút|lau|thay|tránh)").expect("advice wording"));
+    let cause = CAUSE.get_or_init(|| Regex::new(r"(?i)nguyên nhân[^.!?\n]*? (?:là|do|từ|vì|nằm)\b|\blà nguyên nhân\b").expect("a named cause"));
+    let open = OPEN.get_or_init(|| Regex::new(r"(?i)\b(?:chưa|không|mới|để|sẽ) [^.!?\n]*?(?:biết|rõ|chắc|xác định|xác nhận|tìm|kết luận)[^.!?\n]*?nguyên nhân|nguyên nhân[^.!?\n]*?(?:do đâu|là gì|từ đâu|chưa|không) ?").expect("a cause still unknown"));
+    let worker = |sentence: &str| sentence.to_lowercase().trim_start().starts_with("thợ");
+    reply.nfc().collect::<String>().split_inclusive(['.', '!', '?', '\n']).any(|sentence| advice.is_match(sentence) && !worker(sentence) || cause.is_match(sentence) && !open.is_match(sentence))
 }
 
 pub(crate) fn footer(claims: &Value, items: &Value, reply: &str, reading: &Value, english: bool) -> Option<Value> {
@@ -557,6 +563,10 @@ mod tests {
         let mixed = footer(&found, &rule, "Ống thoát nước ngưng cần có độ dốc. Ống thoát nước ngưng bị nghẹt làm máy lạnh chảy nước.", &Value::Null, false).unwrap();
         assert_eq!((mixed["sources"].as_array().unwrap().len(), mixed["line"].as_str().unwrap()), (2, "Có ý mới chỉ được một nguồn nói tới, bạn xem là tham khảo."));
         assert_eq!(footer(&json!([]), &json!([]), "Máy chảy nước ở dàn lạnh trong phòng hay ngoài trời vậy bạn?", &Value::Null, false), None);
+        for plain in ["Thợ qua xem trực tiếp mới xác nhận được nguyên nhân.", "Mình chưa biết nguyên nhân là gì, thợ sẽ xem khóa tại chỗ.", "Thợ nên kiểm tra trực tiếp ổ khóa."] {
+            assert_eq!(footer(&json!([]), &json!([]), plain, &Value::Null, false), None, "{plain}");
+        }
+        assert_eq!(footer(&json!([]), &json!([]), "Nguyên nhân thường gặp là chìa bị mòn.", &Value::Null, false).unwrap()["certainty"], "unverified");
         assert_eq!(footer(&json!([]), &json!([]), "Có thể do chập điện.", &json!({"danger": "active"}), false), None);
         let own = json!([{"source_kind": "product_fact", "excerpt": "Bản nháp chưa gửi thì chưa phải là đơn đặt thợ."}]);
         assert_eq!(footer(&json!([]), &own, "Thường là bản nháp chưa gửi thì chưa phải đơn đặt thợ.", &Value::Null, false), None);

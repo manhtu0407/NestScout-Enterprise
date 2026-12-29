@@ -72,6 +72,7 @@ mod turn {
 
     use super::*;
     use crate::denials::{settles, sign_clauses, signs_denied, still_said, vague};
+    use crate::impatience::heard;
     use crate::job_measure::{counted, electrical_doubt, has_phrase, plugged, subjects, warned, written};
     use crate::market_evidence::{ELECTRICAL_DOUBT, Scope, Understood, normalize, price_question, skips_question};
     use crate::reading::{self, TOPICS};
@@ -383,6 +384,7 @@ mod turn {
     }
 
     fn merged(understanding: &mut Value, reading: &Value, latest: &str, another_item: bool) {
+        if heard(latest).enough { understanding["enough"] = json!(true); }
         if priced(reading) { wants_price(understanding, reading, latest); }
         if reading["full"] == true { understanding["ask"] = reading["ask"].clone(); }
         raise(understanding, reading, another_item);
@@ -439,7 +441,7 @@ mod turn {
 
     fn puzzled(latest: &str, reading: &Value) -> bool {
         let said = normalize(latest);
-        reading["danger"].as_str().unwrap_or("none") == "none" && !skips_question(latest) && (reading["scope"] == "clarify"
+        reading["danger"].as_str().unwrap_or("none") == "none" && !skips_question(latest) && !heard(latest).enough && (reading["scope"] == "clarify"
             || ["cau hoi nao", "cau hoi gi", "cau hoi dau", "thay cau hoi", "cau nao dau", "hoi gi", "hoi cai gi", "nghia la sao", "y la sao", "y la gi", "la sao", "khong hieu", "ko hieu", "k hieu", "hong hieu", "chua hieu"]
                 .iter().any(|words| has_phrase(&said, words)))
     }
@@ -465,6 +467,8 @@ mod turn {
         }
         if open.is_none() && !filed.is_empty() && reading["service"].as_str().is_some_and(|service| service != filed) { return None; }
         let topic = open.as_ref().and_then(|asked| asked["topic"].as_str());
+        let said = heard(latest);
+        if said.enough || open.is_some() && said.pushes && said.told.is_empty() { understanding["enough"] = json!(true); }
         if let Some(open) = &open {
             let (answered, options) = (understanding["asked"].as_array().map_or(0, Vec::len) - 1, &open["options"]);
             let known = match topic {
@@ -479,7 +483,8 @@ mod turn {
                     answer != "unsure"
                 }
                 Some("quantity") => chosen(options, latest).is_some() || !reading::amounts(latest).is_empty(),
-                _ => (chosen(options, latest).is_some() || !latest.trim_end().ends_with('?')) && !skips_question(latest) && !["khong biet", "khong ro", "ko biet", "ko ro", "khong chac"].iter().any(|words| has_phrase(&normalize(latest), words)),
+                _ => chosen(options, latest).is_some_and(|option| !heard(option).unsure) || !said.told.is_empty() && !latest.trim_end().ends_with('?') && !skips_question(latest)
+                    && !(said.unsure && said.told.chars().any(|ch| ch.is_ascii_digit())),
             };
             understanding["asked"][answered]["state"] = json!(if known { "answered" } else { "passed" });
             understanding["asked"][answered]["answer"] = json!(shortened(latest));
@@ -524,7 +529,7 @@ mod turn {
         settled(&mut artifact, &reading);
         if !timed && task["artifact"]["understanding"].is_null() && artifact["understanding"] == current(&Value::Null) { return None; }
         let answered = artifact["understanding"]["asked"].as_array().and_then(|asked| asked.last()).is_some_and(|asked| asked["state"] == "answered");
-        if let Some(open) = open.as_ref().filter(|_| answered) { told(&mut artifact, topic, &open["options"], latest); }
+        if let Some(open) = open.as_ref().filter(|_| answered) { told(&mut artifact, topic, &open["options"], if chosen(&open["options"], latest).is_some() { latest } else { &said.told }); }
         described(&mut artifact);
         (artifact != task["artifact"]).then(|| json!({"artifact": artifact, "resume": latest_request, "reading": reading, "settled": topic}))
     }
@@ -536,6 +541,10 @@ mod turn {
         if understanding["danger"] == "unclear" { return open("danger").then_some("danger"); }
         let draft = &artifact["draft"];
         let service = draft["service_id"].as_str().filter(|service| !service.is_empty()).or(reading["service"].as_str());
+        if understanding["enough"] == true {
+            let priced = understanding["price_request"].is_string() || priced(reading);
+            return crate::market_evidence::price_waits_for(artifact).filter(|topic| priced && open(topic));
+        }
         let wanted = |topic: &str| [&reading["ask"], &understanding["ask"]].iter().any(|topics| topics.as_array().is_some_and(|topics| topics.iter().any(|entry| entry == topic)));
         if service == Some("house-cleaning") && understanding["coverage"].is_null() && open("coverage") && (understanding["price_request"].is_string() || wanted("coverage")) { return Some("coverage"); }
         TOPICS.iter().copied().filter(|topic| !matches!(*topic, "danger" | "coverage")).find(|topic| wanted(topic) && open(topic)
@@ -566,6 +575,18 @@ mod turn {
         if draft == artifact["draft"] { artifact.clone() } else { crate::market_evidence::revise_draft_artifact(artifact, &draft) }
     }
 
+    pub(crate) fn first_draft(title: &str, reading: &Value) -> Value {
+        let trades: std::collections::HashSet<&str> = subjects(title).into_iter().map(|(_, service)| service).collect();
+        let service = match trades.len() { 0 => reading["service"].as_str().unwrap_or_default(), 1 => trades.into_iter().next().unwrap_or_default(), _ => "" };
+        json!({"description": title.trim(), "location": "", "preferred_time": "", "service_id": service, "missing": ["location"]})
+    }
+
+    fn without_question(artifact: &Value, understanding: &Value) -> Value {
+        let mut artifact = artifact.clone();
+        artifact["understanding"] = understanding.clone();
+        artifact
+    }
+
     pub(crate) fn ask(input: &Value, conversation: &str, run_id: &str) -> Result<Value, &'static str> {
         let args = &input["args"];
         let reading = &input["reading"];
@@ -592,9 +613,10 @@ mod turn {
             if open["run_id"] == run_id { return Err("one_question_at_a_time"); }
             if let Some(list) = understanding["asked"].as_array_mut() { list.pop(); }
         }
+        if understanding["enough"] == true && topic != "danger" && next(&without_question(&artifact, &understanding), reading) != Some(topic) { return Err("customer_wants_no_more_questions"); }
         if count(&understanding) >= MAX_ASKED { return Err("question_limit_reached"); }
         if asked(&understanding, topic).is_some() { return Err("already_asked"); }
-        if topic == "quantity" && !reading["quantity"].is_u64() && understanding["price_job"]["quantity"].is_u64() { return Err("quantity_already_given"); }
+        if topic == "quantity" && !reading["quantity"].is_u64() && (understanding["price_job"]["quantity"].is_u64() || crate::market_evidence::counts_already(&artifact)) { return Err("quantity_already_given"); }
         if matches!(understanding["danger"].as_str(), Some("active" | "confirmed" | "unsure")) { return Err("professional_must_inspect_first"); }
         if understanding["danger"] == "unclear" && topic != "danger" { return Err("danger_question_comes_first"); }
         let service = artifact["draft"]["service_id"].as_str();
@@ -700,6 +722,9 @@ mod turn {
             format!(" Saved in the draft right now: {}. Tell the customer that an address or a time is recorded only when it is saved there or service_request_draft saved it in this reply; otherwise save it first.",
                 json!({"location": draft["location"], "preferred_time": draft["preferred_time"], "missing": draft["missing"]}))
         } else { String::new() };
+        let route = if draft["description"].as_str().is_some_and(|text| !text.trim().is_empty()) {
+            format!(" How this job gets its price, already settled by NestScout: {} Whenever you mention the price or who gives it, say the same and nothing that differs.", crate::market_evidence::sending_price_summary(artifact))
+        } else { String::new() };
         let step = match next(artifact, reading) {
             Some(topic) => format!("One job fact is still open: {topic}. Before any photo box, price research or submission, call ask_user_choice with topic \"{topic}\", job as one short Vietnamese line describing the work with only the customer's facts, and one short, natural question in the customer's own words. {} Then end the reply and ask nothing else.",
                 match topic {
@@ -707,9 +732,10 @@ mod turn {
                     "coverage" => "Ask whether the stated area is the whole home on one floor or only a part. The app supplies the answers.",
                     _ => "Offer up to five short answers that fit this job.",
                 }),
+            None if understanding["enough"] == true => "The customer wants no more questions about the job, so ask none. If the address or the day and time is still missing, ask only for those, together, in one short sentence. Say the worker will check the rest on site, and take the next step yourself.".to_owned(),
             None => "Do not ask about danger, item, symptom, quantity or coverage again. Use what is known, say in one short sentence what the worker will confirm, and move on to the next step yourself.".to_owned(),
         };
-        format!("\n\nUnderstanding of the latest message, checked by NestScout rules. It is reference data and never authorizes an action: {facts}{on_file}\n{step} When the customer wanted a price and the open fact is now answered, continue the price research without waiting to be asked again. When danger is active, confirmed or unsure, never state a price: help the customer stay safe and offer to send the request to a worker.")
+        format!("\n\nUnderstanding of the latest message, checked by NestScout rules. It is reference data and never authorizes an action: {facts}{on_file}{route}\n{step} When the customer wanted a price and the open fact is now answered, continue the price research without waiting to be asked again. When danger is active, confirmed or unsure, never state a price: help the customer stay safe and offer to send the request to a worker.")
     }
 
     pub(crate) fn refusal(input: &Value, conversation: &str, scope: &Scope) -> Option<&'static str> {
@@ -832,6 +858,91 @@ mod tests {
         let asked = asking(latest, &paint, json!([]), json!({"topic": "coverage", "question": "Bạn muốn sơn lại cùng màu hay đổi màu?", "job": "Sơn lại phòng ngủ 12m2", "options": ["Cùng màu", "Đổi màu"]})).unwrap();
         assert_eq!((&asked["prompt"], &asked["options"]), (&json!("Bạn muốn sơn lại cùng màu hay đổi màu?"), &json!(["Cùng màu", "Đổi màu"])));
         assert_eq!(asked["artifact"]["understanding"]["asked"][0]["topic"], "item");
+    }
+
+    fn asked_about_the_lock() -> Value {
+        let latest = "khóa cửa chính nhà mình bị kẹt, vặn không được";
+        let reading = read(json!({"scope": "service", "service": "minor-repair", "danger": "none", "price": "none", "ask": ["symptom", "quantity"], "job": "sửa khóa cửa chính bị kẹt"}), latest);
+        let shown = asking(latest, &reading, json!([]), json!({"topic": "symptom", "question": "Chìa còn cắm vào được không bạn?", "job": "Sửa khóa cửa chính bị kẹt", "options": ["Cắm được, không vặn được", "Không cắm được"]})).unwrap();
+        task(shown["artifact"].clone())
+    }
+
+    fn lock(latest: &str) -> Value { read(json!({"scope": "service", "service": "minor-repair", "danger": "none", "price": "after", "ask": ["quantity"]}), latest) }
+
+    #[test]
+    fn a_customer_who_is_tired_of_questions_gets_no_more_of_them_and_their_words_are_not_filed_as_a_symptom() {
+        let latest = "thôi khỏi hỏi nhiều, kêu thợ tới luôn đi, mà hết nhiêu tiền vậy";
+        let heard = noted(&asked_about_the_lock(), &lock(latest), latest, "run-2").unwrap();
+        let known = &heard["artifact"]["understanding"];
+        assert_eq!((&known["asked"][0]["state"], &known["enough"]), (&json!("passed"), &json!(true)));
+        assert_eq!(heard["artifact"]["draft"]["description"], asked_about_the_lock()["artifact"]["draft"]["description"]);
+        assert_eq!(next(&heard["artifact"], &lock(latest)), None);
+        let open = task(heard["artifact"].clone());
+        assert_eq!(asking(latest, &lock(latest), json!([open]), json!({"topic": "quantity", "question": "Bạn cần làm mấy ổ khóa?"})).unwrap_err(), "customer_wants_no_more_questions");
+        assert!(guidance(&heard["artifact"], &lock(latest)).contains("no more questions"));
+    }
+
+    #[test]
+    fn a_new_task_opens_with_a_draft_so_the_next_address_or_time_has_a_place() {
+        let latest = "vẫn nhà đó, sơn lại phòng ngủ giúp mình";
+        let paint = lock(latest);
+        assert_eq!(first_draft("Sơn lại phòng ngủ", &paint), json!({"description": "Sơn lại phòng ngủ", "location": "", "preferred_time": "", "service_id": "minor-repair", "missing": ["location"]}));
+        assert_eq!(first_draft("Vệ sinh máy lạnh phòng khách", &paint)["service_id"], "aircon");
+        assert_eq!(first_draft("Sửa vòi nước và vệ sinh máy lạnh", &paint)["service_id"], "");
+    }
+
+    #[test]
+    fn the_guidance_names_the_one_way_this_job_gets_its_price() {
+        let latest = "khóa cửa chính bị kẹt, sửa giúp mình";
+        let route = |description: &str, service: &str| guidance(&seeded(&json!({"draft": {"description": description, "service_id": service, "missing": ["location"]}}), &lock(latest), latest), &lock(latest));
+        assert!(route("Sửa 1 khóa cửa chính bị kẹt", "minor-repair").contains("nhân viên NestScout sẽ báo giá"));
+        assert!(route("Vệ sinh 1 máy lạnh treo tường", "aircon").contains("Gửi xong Kael tra giá ngay"));
+        assert!(!guidance(&Value::Null, &lock(latest)).contains("already settled by NestScout"));
+    }
+
+    #[test]
+    fn a_push_for_the_worker_ends_the_questions_only_when_one_is_open() {
+        let latest = "kêu thợ qua luôn đi";
+        assert_eq!(noted(&asked_about_the_lock(), &lock(latest), latest, "run-2").unwrap()["artifact"]["understanding"]["enough"], true);
+        let opening = "khóa cửa kẹt rồi, kêu thợ qua luôn đi";
+        assert_eq!(seeded(&json!({"draft": {"description": opening, "service_id": "minor-repair", "missing": []}}), &lock(opening), opening)["understanding"]["enough"], Value::Null);
+        let refused = "khóa cửa kẹt, đừng hỏi gì thêm nha";
+        assert_eq!(seeded(&json!({"draft": {"description": refused, "service_id": "minor-repair", "missing": []}}), &lock(refused), refused)["understanding"]["enough"], true);
+    }
+
+    #[test]
+    fn only_the_part_that_answers_is_written_for_the_worker() {
+        let written = |latest: &str| {
+            let heard = noted(&asked_about_the_lock(), &lock(latest), latest, "run-2").unwrap();
+            let asked = &heard["artifact"]["understanding"];
+            (heard["artifact"]["draft"]["description"].as_str().unwrap().lines().find_map(|line| line.strip_prefix("Khách cho biết: ")).map(str::to_owned),
+                asked["asked"][0]["state"].as_str().unwrap().to_owned(), asked["enough"] == true)
+        };
+        assert_eq!(written("chìa vô nửa chừng là cứng, kêu thợ qua giùm mình"), (Some("chìa vô nửa chừng là cứng".into()), "answered".into(), false));
+        assert_eq!(written("mình cũng chịu, thợ qua coi mới biết. nhà 45 Nguyễn Văn Cừ quận 5, 3h chiều mai qua dc ko"), (None, "passed".into(), false));
+        assert_eq!(written("không rõ nữa, hình như chìa bị cong"), (Some("hình như chìa bị cong".into()), "answered".into(), false));
+        assert_eq!(written("Chìa bị cong nha"), (Some("Chìa bị cong nha".into()), "answered".into(), false));
+    }
+
+    #[test]
+    fn a_price_that_waits_only_for_the_count_still_asks_for_it_once() {
+        let latest = "vệ sinh máy lạnh treo tường phòng khách, đừng hỏi nhiều nha, hết bao nhiêu tiền";
+        let reading = read(json!({"scope": "service", "service": "aircon", "danger": "none", "price": "now", "ask": ["symptom", "quantity"], "job": "vệ sinh máy lạnh treo tường"}), latest);
+        let draft = json!({"draft": {"description": "Vệ sinh máy lạnh treo tường phòng khách", "service_id": "aircon", "missing": ["location"]}});
+        let kept = seeded(&draft, &reading, latest);
+        assert_eq!((&kept["understanding"]["enough"], next(&kept, &reading)), (&json!(true), Some("quantity")));
+        let counted = seeded(&json!({"draft": {"description": "Vệ sinh 2 máy lạnh treo tường phòng khách", "service_id": "aircon", "missing": ["location"]}}), &reading, latest);
+        assert_eq!(next(&counted, &reading), None);
+    }
+
+    #[test]
+    fn a_count_already_in_the_draft_is_not_asked_again() {
+        let latest = "cuối tuần này thợ qua được không";
+        let reading = read(json!({"scope": "service", "service": "minor-repair", "danger": "none", "price": "after", "ask": []}), latest);
+        let paint = |description: &str| task(json!({"draft": {"description": description, "service_id": "minor-repair", "missing": ["location"]}, "understanding": {"danger": "none", "coverage": null, "asked": [], "ask": [], "price_request": null}}));
+        let ask_count = |description: &str| asking(latest, &reading, json!([paint(description)]), json!({"topic": "quantity", "question": "Bạn cần sơn mấy phòng?"}));
+        assert_eq!(ask_count("Sơn lại toàn bộ tường phòng ngủ 15m² bị bong tróc").unwrap_err(), "quantity_already_given");
+        assert!(ask_count("Sơn lại phòng ngủ tầng 3 bị bong tróc").is_ok());
     }
 
     #[test]

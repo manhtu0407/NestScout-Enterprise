@@ -395,6 +395,9 @@ impl Session {
         if asked["error"] == "quantity_already_given" {
             return Ok(Execution { outcome: "denied", content: json!({"error": "quantity_already_given", "notice": "The customer already gave this quantity and it is saved with the job. Do not ask again. If they want a price, call knowledge_search and price_estimate_preview now with that quantity."}), task: None });
         }
+        if asked["error"] == "customer_wants_no_more_questions" {
+            return Ok(Execution { outcome: "denied", content: json!({"error": "customer_wants_no_more_questions", "notice": "The customer said they want no more questions about the job. Never ask one again. Save what is known with service_request_draft, ask only for an address or a day and time that is still missing, both in one short sentence, and say the worker will check the rest on site."}), task: None });
+        }
         let mut asked = asked;
         if asked["artifact"]["draft"].is_object() { crate::calendar::settle(&mut asked["artifact"]["draft"], wall_ms()); }
         if asked["error"].is_string() || !asked["artifact"].is_object() { return Ok(unrepeated(asked["error"].as_str().unwrap_or("question_unavailable"))); }
@@ -411,7 +414,7 @@ impl Session {
         self.question.set(true);
         *self.asked.borrow_mut() = asked["prompt"].as_str().map(str::to_owned);
         let draft = &asked["artifact"]["draft"];
-        Ok(Execution::ok(json!({"status": "shown_to_user", "question": asked["prompt"], "saved": {"location": text_or(&draft["location"], ""), "preferred_time": text_or(&draft["preferred_time"], "")},
+        Ok(Execution::ok(json!({"status": "shown_to_user", "question": asked["prompt"], "price_route": self.line("submission_price_summary", json!({"artifact": asked["artifact"]})), "saved": {"location": text_or(&draft["location"], ""), "preferred_time": text_or(&draft["preferred_time"], "")},
             "notice": "The question is on screen right below your reply, so never call it the question above. End this reply now with at most one short sentence and wait for the answer. Say an address or a time is recorded only when it is under saved."}), id_of(&saved)))
     }
 
