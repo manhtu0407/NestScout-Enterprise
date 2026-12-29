@@ -6,6 +6,10 @@ use regex::Regex;
 use crate::job_measure::written;
 use crate::market_evidence::normalize;
 
+const STRAY_ENGLISH: [(&str, &str); 29] = [("and", "và"), ("or", "hoặc"), ("but", "nhưng"), ("before", "trước khi"), ("after", "sau khi"), ("at", "tại"), ("with", "với"), ("for", "cho"),
+    ("from", "từ"), ("of", "của"), ("when", "khi"), ("if", "nếu"), ("then", "rồi"), ("until", "đến khi"), ("while", "trong khi"), ("because", "vì"), ("not", "không"), ("will", "sẽ"),
+    ("is", "là"), ("are", "là"), ("also", "cũng"), ("only", "chỉ"), ("you", "bạn"), ("your", "của bạn"), ("the", ""), ("that", ""), ("this", ""), ("these", ""), ("those", "")];
+const STRAY_TERMS: [(&str, &str, &str); 6] = [("worker", "thợ", "Thợ"), ("workers", "thợ", "Thợ"), ("staff", "nhân viên", "Nhân viên"), ("customer", "khách", "Khách"), ("request", "yêu cầu", "Yêu cầu"), ("quote", "báo giá", "Báo giá")];
 const STAFF_QUOTES: [&str; 2] = ["professional_assessment_required", "unsupported_capacity_or_equipment"];
 
 fn sentences(text: &str) -> Vec<&str> {
@@ -82,6 +86,38 @@ pub(crate) fn said_once(earlier: &str, later: &str) -> String {
     let kept: String = sentences(earlier).into_iter().filter(|sentence| !repeated(sentence, &known) && !announces_a_step(sentence)).collect();
     let kept = kept.trim();
     if kept.is_empty() { later.to_owned() } else { format!("{kept}\n\n{later}") }
+}
+
+pub(crate) fn in_vietnamese(text: &str) -> String {
+    static WORD: OnceLock<Regex> = OnceLock::new();
+    static MARKED: OnceLock<Regex> = OnceLock::new();
+    static SPACES: OnceLock<Regex> = OnceLock::new();
+    let word = WORD.get_or_init(|| Regex::new(r"[\p{L}\p{M}\p{N}]+").expect("a word"));
+    let marked = MARKED.get_or_init(|| Regex::new(r#"`[^`]*`|"[^"]*"|“[^”]*”|\]\([^)]*\)|\S*(?:://|@|\.com|\.vn)\S*"#).expect("text that is kept as written"));
+    let spaces = SPACES.get_or_init(|| Regex::new(r" +([.,;:!?])| {2,}").expect("the gap a removed word leaves"));
+    let accented = |said: &str| !said.is_ascii();
+    sentences(text).into_iter().map(|sentence| {
+        let kept: Vec<_> = marked.find_iter(sentence).map(|found| found.range()).collect();
+        let said: Vec<_> = word.find_iter(sentence).collect();
+        let term = |at: usize| STRAY_TERMS.iter().find(|(english, _, _)| said[at].as_str().eq_ignore_ascii_case(english)).map(|(_, inside, first)| if at == 0 { *first } else { *inside });
+        let stray = |at: usize| term(at).or_else(|| STRAY_ENGLISH.iter().find(|(english, _)| *english == said[at].as_str()).map(|(_, meant)| *meant)).filter(|_| !kept.iter().any(|range| range.contains(&said[at].start())));
+        if said.iter().filter(|found| accented(found.as_str())).count() * 3 < said.len() || !(0..said.len()).any(|at| stray(at).is_some()) { return sentence.to_owned(); }
+        let named = |at: Option<usize>| at.and_then(|at| said.get(at)).is_some_and(|found| found.as_str().is_ascii() && found.as_str().starts_with(|ch: char| ch.is_ascii_uppercase()));
+        let plain = |at: Option<usize>| at.and_then(|at| said.get(at)).is_none_or(|found| found.as_str().is_ascii());
+        let mut written = String::new();
+        let mut from = 0;
+        for at in 0..said.len() {
+            let (before, after) = (at.checked_sub(1), Some(at + 1));
+            let title = term(at).is_none() && (named(before) || named(after)) && plain(before) && plain(after);
+            let Some(meant) = stray(at).filter(|_| !title) else { continue; };
+            written.push_str(&sentence[from..said[at].start()]);
+            written.push_str(meant);
+            from = said[at].end();
+        }
+        if from == 0 { return sentence.to_owned(); }
+        written.push_str(&sentence[from..]);
+        spaces.replace_all(&written, |gap: &regex::Captures| gap.get(1).map_or(" ".to_owned(), |mark| mark.as_str().to_owned())).into_owned()
+    }).collect()
 }
 
 fn clauses(sentence: &str) -> Vec<&str> {
@@ -164,6 +200,19 @@ mod tests {
         assert_eq!(said_once(other, "Mình đã gửi yêu cầu sửa máy giặt."), format!("{other}\n\nMình đã gửi yêu cầu sửa máy giặt."));
         assert_eq!(said_once("Máy lạnh 1 đã có giá 350.000 VND. Mình soạn yêu cầu nhé.", "Máy lạnh đã có giá. Mình soạn yêu cầu nhé."), "Máy lạnh 1 đã có giá 350.000 VND.\n\nMáy lạnh đã có giá. Mình soạn yêu cầu nhé.");
         assert_eq!(said_once("Xem thêm tại https://a.vn/khoa-ket.", "Bạn xem thêm tại https://a.vn/khoa-ket nhé."), "Xem thêm tại https://a.vn/khoa-ket.\n\nBạn xem thêm tại https://a.vn/khoa-ket nhé.");
+    }
+
+    #[test]
+    fn an_english_word_left_in_a_vietnamese_sentence_is_said_in_vietnamese() {
+        for (written, said) in [
+            ("Đừng cắm lại nhé; thợ sẽ kiểm tra an toàn at that ổ and dây dẫn before sửa.", "Đừng cắm lại nhé; thợ sẽ kiểm tra an toàn tại ổ và dây dẫn trước khi sửa."),
+            ("Bạn chấp nhận giá trước.\nWorker sẽ đến sau, còn staff NestScout báo giá.", "Bạn chấp nhận giá trước.\nThợ sẽ đến sau, còn nhân viên NestScout báo giá."),
+            ("Giờ này do Worker xác nhận with bạn.", "Giờ này do thợ xác nhận với bạn."),
+        ] { assert_eq!(in_vietnamese(written), said); }
+        for kept in ["Bạn mở mục Báo giá rồi bấm \"Accept and pay\" nhé.", "Máy khoan Black and Decker nhà bạn vẫn sửa được.", "Open Báo giá and accept the price before you send it.",
+            "Điều hòa inverter, wifi, sofa và laptop đều có thợ.", "Xem thêm tại https://nestscout.com/before-and-after nhé bạn.", "Mình in hóa đơn, can nước đo to nhỏ gì cũng ghi được."] {
+            assert_eq!(in_vietnamese(kept), kept);
+        }
     }
 
     #[test]

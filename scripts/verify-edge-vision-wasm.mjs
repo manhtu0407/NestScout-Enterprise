@@ -1268,9 +1268,10 @@ assert.deepEqual([safeTask?.artifact.understanding.danger, safeTask?.artifact.un
 const quotedFirst = await madeSafe.send({ type: 'message', text: 'sao không có giá liền' }, ['Chập xẹt đến mức khét thì mình không báo giá qua tin nhắn được, phải để thợ kiểm tra tận nơi.', 'Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.']);
 assert.equal(quotedFirst.text, 'Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.');
 const askedTime = await madeSafe.send({ type: 'message', text: 'ừ kêu thợ giùm' }, [
-  ['ask_user_choice', { question: 'Bạn muốn thợ điện đến lúc nào?', options: ['Chiều nay', 'Sáng mai'] }], 'Mình đã lưu ổ cắm bếp vào yêu cầu.\nĐể tạo yêu cầu, mình còn cần biết bạn muốn thợ đến lúc nào.\nBạn chọn giúp mình ở các lựa chọn ngay dưới nhé.']);
-assert.equal(askedTime.events.find(event => event.type === 'question')?.question.prompt, 'Bạn muốn thợ điện đến lúc nào?');
-assert.equal(askedTime.text, 'Mình đã lưu ổ cắm bếp vào yêu cầu.');
+  ['ask_user_choice', { question: 'Bạn muốn the thợ điện đến lúc nào?', options: ['Chiều nay', 'Sáng or chiều mai'] }], 'Mình đã lưu ổ cắm bếp vào yêu cầu; thợ sẽ kiểm tra an toàn at that ổ and dây dẫn before sửa.\nĐể tạo yêu cầu, mình còn cần biết bạn muốn thợ đến lúc nào.\nBạn chọn giúp mình ở các lựa chọn ngay dưới nhé.']);
+const timeBox = askedTime.events.find(event => event.type === 'question')?.question;
+assert.deepEqual([timeBox?.prompt, timeBox?.options], ['Bạn muốn thợ điện đến lúc nào?', ['Chiều nay', 'Sáng hoặc chiều mai']]);
+assert.equal(askedTime.text, 'Mình đã lưu ổ cắm bếp vào yêu cầu; thợ sẽ kiểm tra an toàn tại ổ và dây dẫn trước khi sửa.');
 const [leavesTap, returnsToTap] = ['khoan để vụ vòi bếp đó đã, quạt trần kêu to có sao không', 'quay lại cái vòi bếp đi'];
 const sideBranch = await openChat({ judge: readAs({ 'Hẹn thợ sang coi giúp mình': { scope: 'service', service: 'water', danger: 'none', price: 'none', ask: ['symptom'] },
   [leavesTap]: { scope: 'service', service: 'electric', danger: 'none', price: 'none', ask: ['symptom'], aside: 'khoan để vụ vòi bếp đó đã' },

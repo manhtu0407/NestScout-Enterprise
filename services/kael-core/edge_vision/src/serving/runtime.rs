@@ -938,6 +938,7 @@ impl Session {
             for operation in ["question_below", "without_steps", "beside_the_question"] { if let Some(placed) = self.line(operation, json!({"text": self.written(), "question": question})) { self.write(&placed); } }
             if self.desk.actor.is_customer() && self.estimate().is_none() && self.refusal.borrow().is_none() && let Some(line) = self.price_beside(talk) { self.write(&format!("{}\n\n{line}", self.written())); }
         }
+        if sovereign && !talk.english() && !talk.translating && let Some(placed) = self.line("in_vietnamese", json!({"text": self.written()})) { self.write(&placed); }
         let said = self.written();
         if said.trim().is_empty() { return Ok(Some(self.fail("incomplete_output"))); }
         let sources = web_source_block(&talk.web, talk.english(), &said);
@@ -980,7 +981,7 @@ impl Session {
                         let execution = self.act(tool, input).await?;
                         if name == "ask_user_choice" && execution.succeeded() {
                             self.question.set(true);
-                            *self.prompt.borrow_mut() = execution.content["question"].as_str().or(input["question"].as_str()).map(str::to_owned);
+                            *self.prompt.borrow_mut() = execution.content["question"].as_str().or(self.worded(name, input)["question"].as_str()).map(str::to_owned);
                         }
                         self.executed.borrow_mut().push((key.clone(), execution.clone()));
                         if self.sovereign.is_some() && execution.succeeded() && name == if desk.actor.is_customer() { "customer_requests" } else { "worker_jobs" } { self.desk.bookings.borrow_mut().push(execution.content.clone()); }
@@ -992,7 +993,17 @@ impl Session {
         Ok(Begun { call: call.clone(), started, tool, label, key, execution })
     }
 
+    fn worded(&self, tool: &str, args: &Value) -> Value {
+        let mut args = args.clone();
+        if self.sovereign.is_none() || !["ask_user_choice", "task_create", "task_update", "service_request_draft"].contains(&tool) { return args; }
+        let place = |value: &mut Value| if let Some(said) = value.as_str().and_then(|text| self.line("in_vietnamese", json!({"text": text}))) { *value = json!(said); };
+        for field in ["question", "title", "description", "note"] { if let Some(value) = args.get_mut(field) { place(value); } }
+        if let Some(options) = args.get_mut("options").and_then(Value::as_array_mut) { options.iter_mut().for_each(place); }
+        args
+    }
+
     async fn act(&self, tool: &Tool, args: &Value) -> Result<Execution, Fault> {
+        let args = &self.worded(tool.id, args);
         if let Some(refused) = self.first_things_first(tool.id, args).await? { return Ok(refused); }
         let sovereign = self.sovereign.is_some();
         match tool.id {
