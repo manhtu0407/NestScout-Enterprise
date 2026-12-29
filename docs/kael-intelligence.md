@@ -208,7 +208,7 @@ are unchanged; new tool activity travels through the existing tool event contrac
 
 ## Data and provenance
 
-Corpus version: `kael-vi-2026-12-24-v5`. There are **261 sources**: **184 synthetic
+Corpus version: `kael-vi-2026-12-29-v6`. There are **261 sources**: **184 synthetic
 cases**, **10 repository-derived product facts**, **58 owner-approved public pages**
 (8 government rules and 50 Vietnamese articles, each a short summary with its link,
 date and one-year expiry), and **9 unpublished policy
@@ -637,7 +637,9 @@ alias. It incorrectly matched an unsupported fee-code query in the original
 benchmark. Revision 3 replaces that alias with the generated-source concept;
 no benchmark labels, expected orders or thresholds were altered. Revision 1 and
 the locally ingested revision 2 retain their original hashes and corpus tags;
-only revision 3 is current, under `kael-vi-2026-11-05-v3`. Other sources retain
+only revision 3 is current, under `kael-vi-2026-11-05-v3`. `product.transparency`
+is at revision 2 under `kael-vi-2026-12-29-v6`, because revision 1 denied the
+warranty that the Terms of Service state. Other sources retain
 revision 1 and their original corpus tag. Seeding validates each historical
 revision separately and bootstraps 1, 2, then 3, supporting both fresh stacks and
 idempotent upgrades without overwriting or resurrecting history.

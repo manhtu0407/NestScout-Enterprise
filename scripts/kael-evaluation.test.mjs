@@ -1593,9 +1593,11 @@ test('evaluation preserves historical upstream scope without freezing later code
   assert.deepEqual(changed.trim().split(/\r?\n/).sort(), ['scripts/kael-knowledge-registry.json', 'scripts/supabase-mcp.integration.test.mjs', 'services/kael-core/src/knowledge-sources.ts']);
   const original = JSON.parse(execFileSync('git', ['show', '2d700c1695e04feea4e7fe3396b70fe16977d700:scripts/kael-knowledge-registry.json'], { encoding: 'utf8', windowsHide: true }));
   const current = loadFixture('kael-knowledge-registry');
-  const unchanged = registry => registry.sources.filter(source => source.source_id !== 'product.provenance');
+  const revised = { 'product.provenance': 3, 'product.transparency': 2 };
+  const unchanged = registry => registry.sources.filter(source => !(source.source_id in revised));
   const originalIds = new Set(original.sources.map(source => source.source_id));
-  assert.equal(unchanged(original).length, 198);
+  assert.equal(unchanged(original).length, 197);
+  assert.deepEqual(Object.fromEntries(current.sources.filter(source => source.revision > 1).map(source => [source.source_id, source.revision])), revised);
   assert.deepEqual(unchanged(current).filter(source => originalIds.has(source.source_id)), unchanged(original));
   assert.ok(original.sources.every(source => source.provenance !== 'public_source'));
   assert.deepEqual(current.sources.filter(source => source.provenance !== 'public_source').map(source => source.source_id).filter(id => !originalIds.has(id)).sort(),

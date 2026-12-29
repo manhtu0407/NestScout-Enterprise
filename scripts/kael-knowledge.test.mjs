@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { kael, knowledgeSeedSnapshot, knowledgeSnapshot, knowledgeSources, normalizeKnowledge, serviceCases, sourceRegistry } from '../services/kael-core/src/local.ts';
+import { agent, kael, knowledgeSeedSnapshot, knowledgeSnapshot, knowledgeSources, normalizeKnowledge, serviceCases, sourceRegistry } from '../services/kael-core/src/local.ts';
 import { baseEnv, call, confirmableTools, effectsCount, evaluateCall, harness, knowledgeTerms, knowledgeToolResult, lastToolResults, localEstimateEvidence, previewEstimate, readKaelConfig,
   retrieveKnowledge, scriptedProvider, selectTools, terminal, users, validateCases, validateSources } from './kael-test-harness.mjs';
 import { chooseWeights, learnMemory, passages, scoreRetrieval } from './kael-knowledge.mjs';
@@ -95,7 +95,7 @@ test('provenance vocabulary covers Vietnamese paraphrases without changing lexic
 test('provenance alias revision retains the immutable original and bootstraps it before the new revision', async () => {
   const history = kael.evaluate('knowledge.history');
   const previous = history[0];
-  assert.equal(history.length, 2);
+  assert.equal(history.length, 3);
   const original = (await knowledgeSnapshot([previous]))[0];
   assert.equal(original.content_hash, '6e3c847e488b2884d7727e5100f5d54425981de4c743f4b2c8544ffd80dfb1ab');
   assert.equal(original.corpus_version, 'kael-vi-2026-11-04-v1');
@@ -107,14 +107,26 @@ test('provenance alias revision retains the immutable original and bootstraps it
   assert.deepEqual({ ...revised, revision: previous.revision, supersedes_revision: previous.supersedes_revision, aliases: previous.aliases }, previous);
   assert.ok(previous.aliases.every(alias => revised.aliases.includes(alias)));
   const seed = await knowledgeSeedSnapshot();
-  assert.equal(seed.length, snapshot.length + 2);
+  assert.equal(seed.length, snapshot.length + 3);
   const revisions = seed.filter(source => source.source_id === previous.source_id);
   assert.deepEqual(revisions.map(source => source.revision), [1, 2, 3]);
   assert.equal(revisions[1].content_hash, 'a6e99e42ac94736158350b78bd50a167d09954dd36425b0108d281e8bb756159');
   assert.equal(revisions[1].corpus_version, 'kael-vi-2026-11-05-v2');
   const added = ['electrical.outlet-replace', 'electrical.switch-replace', 'cleaning.whole-home', 'minor_repairs.lock-replace'];
   const version = source => source.provenance === 'public_source' ? 'kael-vi-2026-12-24-v5' : added.includes(source.source_id) ? 'kael-vi-2026-12-23-v4' : original.corpus_version;
-  assert.ok(snapshot.filter(source => source.source_id !== previous.source_id).every(source => source.revision === 1 && source.corpus_version === version(source)));
+  assert.ok(snapshot.filter(source => ![previous.source_id, 'product.transparency'].includes(source.source_id)).every(source => source.revision === 1 && source.corpus_version === version(source)));
+});
+
+test('no published fact denies the warranty and what Kael is told about the terms matches the Terms in the app', async () => {
+  const [first, current] = (await knowledgeSeedSnapshot()).filter(source => source.source_id === 'product.transparency');
+  assert.equal(first.content_hash, '866347296bb463b2927b460f9ea4986a00091bd6170427e93e1cec7ebb413e1b');
+  assert.deepEqual([first.revision, current.revision, current.supersedes_revision, current.corpus_version], [1, 2, 1, 'kael-vi-2026-12-29-v6']);
+  assert.ok(knowledgeSources.filter(source => source.publication === 'published').every(source => !source.content.includes('Chưa có cam kết bảo hành')));
+  const terms = readFileSync(new URL('../apps/mobile/src/features/horizon/terms-vi.ts', import.meta.url), 'utf8');
+  const told = agent({ operation: 'customer_terms', latest: 'có bảo hành không, hủy có mất phí không, làm lại có tốn tiền không' });
+  for (const promise of ['90 ngày với sơn và chống thấm', '48 giờ với vệ sinh nhà và vệ sinh sofa', '30 ngày với điện, nước, máy lạnh, sửa nhỏ và dịch vụ khác', '1 lượt làm lại miễn phí cho phần chưa đạt', 'phí hủy hoặc phí vắng mặt']) {
+    assert.ok(terms.includes(promise) && told.includes(promise), promise);
+  }
 });
 
 test('source validator rejects ambiguous scope and fabricated policy approval', () => {

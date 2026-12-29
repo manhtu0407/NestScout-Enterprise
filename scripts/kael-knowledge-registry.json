@@ -1,5 +1,5 @@
 {
-  "corpus_version": "kael-vi-2026-12-24-v5",
+  "corpus_version": "kael-vi-2026-12-29-v6",
   "source_count": 261,
   "synthetic_cases": 184,
   "family_counts": {
@@ -16,7 +16,7 @@
   "unpublished_slots": 9,
   "numeric_priors": 18,
   "review": "cases_and_facts_agent_validated_public_pages_owner_approved",
-  "content_hash": "5c29b02c74fbd4b84c49032b910d5b71fc3211783b4ecfcb9a169a20b36b35bb",
+  "content_hash": "eed887b1755b7d204f52ac3d72cacd549f0e01b04acd5060aaea7db7ada71d09",
   "sources": [
     {
       "source_id": "air_conditioning.burning",
@@ -1609,8 +1609,8 @@
     },
     {
       "source_id": "product.transparency",
-      "revision": 1,
-      "content_hash": "866347296bb463b2927b460f9ea4986a00091bd6170427e93e1cec7ebb413e1b",
+      "revision": 2,
+      "content_hash": "bfcd1c86fcd36a92a7463221b8d10c9ab5ad88704853d5b5357025905a9cee09",
       "publication": "published",
       "provenance": "repository_contract"
     },

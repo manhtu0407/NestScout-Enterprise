@@ -16,7 +16,9 @@ const IGNORED: [&str; 36] = ["toi", "minh", "ban", "nha", "bi", "la", "va", "cua
 const REVIEWED: &str = "2026-11-04";
 const INITIAL_VERSION: &str = "kael-vi-2026-11-04-v1";
 const SERVICE_PRICE_VERSION: &str = "kael-vi-2026-12-23-v4";
-const VERSION: &str = "kael-vi-2026-12-24-v5";
+const PAGE_VERSION: &str = "kael-vi-2026-12-24-v5";
+const VERSION: &str = "kael-vi-2026-12-29-v6";
+const FIRST_TRANSPARENCY: &str = "Kết quả công cụ mới là căn cứ nói một thao tác đã xảy ra. Dữ liệu local_fixture phải được gọi là mẫu thử. Chưa có cam kết bảo hành, SLA hay phí hoàn tiền được suy ra từ mã nguồn.";
 const REPRICED: [&str; 4] = ["electrical.outlet-replace", "electrical.switch-replace", "cleaning.whole-home", "minor_repairs.lock-replace"];
 
 struct Family {
@@ -264,7 +266,7 @@ const FACTS: [(&str, &str, &str, &str, &str); 10] = [
     ("identity", "Kael là ai", "Kael là một trợ lý AI duy nhất trong NestScout, hỗ trợ Customer và Worker. Mặc định trả lời tiếng Việt tự nhiên, có thể giải thích, viết, dịch và lập kế hoạch.", "danh tính Kael;trợ lý NestScout", "services/kael-core/src/context.ts"),
     ("capabilities", "Khả năng Kael trong bản hiện tại", "Kael có thể dùng công cụ đọc dữ liệu được phép, chuẩn bị bản nháp và xin xác nhận gửi yêu cầu khi cổng tác động được bật. Tìm kiếm web chỉ có khi được cấu hình; công cụ được cấp trong lượt mới là khả năng thực tế.", "Kael làm được gì;công cụ hiện có", "services/kael-core/src/tools.ts"),
     ("limits", "Giới hạn thao tác và tính trung thực", "Kael không có công cụ tự phân công thợ, đặt lịch, sửa giá, trả tiền hoặc hủy yêu cầu đã gửi. Không suy ra giá hay thợ từ bản nháp. Không có công cụ không có nghĩa là không thể trò chuyện thông thường.", "giới hạn Kael;không tự đặt thợ", "services/kael-core/src/tools.ts"),
-    ("transparency", "Giải thích dữ liệu và phạm vi hỗ trợ", "Kết quả công cụ mới là căn cứ nói một thao tác đã xảy ra. Dữ liệu local_fixture phải được gọi là mẫu thử. Chưa có cam kết bảo hành, SLA hay phí hoàn tiền được suy ra từ mã nguồn.", "minh bạch;dữ liệu mẫu", "services/kael-core/src/context.ts"),
+    ("transparency", "Giải thích dữ liệu và phạm vi hỗ trợ", "Kết quả công cụ mới là căn cứ nói một thao tác đã xảy ra. Dữ liệu local_fixture phải được gọi là mẫu thử. Bảo hành, hủy đơn, đặt cọc và nghiệm thu theo Điều khoản sử dụng trong ứng dụng; không hứa điều gì ngoài Điều khoản.", "minh bạch;dữ liệu mẫu", "services/kael-core/src/context.ts"),
     ("lifecycle", "Bản nháp khác yêu cầu, báo giá và thanh toán", "Bản nháp chưa gửi; yêu cầu đã gửi chưa là đặt thợ. Khách chấp nhận báo giá qua accept_service_quote đúng chủ sở hữu, phiên bản và hạn hiệu lực. Báo giá, nghiệm thu hoặc việc hoàn tất không chứng minh thanh toán đã quyết toán.", "vòng đời yêu cầu;bản nháp đã đặt chưa;trạng thái thanh toán", "docs/service-workflow.md"),
     ("permissions", "Quyền Customer và Worker", "Chế độ giao diện không cấp quyền. Khả năng được lấy từ kael_actor_capabilities; Worker cần đủ điều kiện hiện hành. Dữ liệu công việc vẫn qua JWT của người dùng và RLS; không đọc hồ sơ tài khoản khác.", "quyền khách thợ;chuyển chế độ;dữ liệu riêng", "services/kael-core/src/store.ts"),
     ("provenance", "Nguồn kiến thức và ước tính thử nghiệm", "Tình huống synthetic_seed là dữ liệu tổng hợp do agent tạo, chưa kiểm chứng ngoài thực tế. Product fact repository_contract chỉ mô tả mã nguồn, không là chính sách thương mại hay duyệt của con người. Chính sách chưa duyệt không được truy xuất.", "nguồn tổng hợp;ước tính khác báo giá;giá thử nghiệm", "services/kael-core/src/knowledge-contract.ts"),
@@ -427,7 +429,8 @@ fn revised(mut row: Value, revision: u64, aliases: &[&str]) -> Value {
 
 pub fn history() -> Vec<Value> {
     FACTS.iter().filter(|row| row.0 == "provenance").flat_map(|row| [fact(row),
-        revised(fact(row), 2, &["dữ liệu mô phỏng", "giao dịch thực tế", "hóa đơn thật", "điều khoản thương mại", "chính sách được phê duyệt"])]).collect()
+        revised(fact(row), 2, &["dữ liệu mô phỏng", "giao dịch thực tế", "hóa đơn thật", "điều khoản thương mại", "chính sách được phê duyệt"])])
+        .chain(FACTS.iter().filter(|row| row.0 == "transparency").map(|row| fact(&(row.0, row.1, FIRST_TRANSPARENCY, row.3, row.4)))).collect()
 }
 
 fn all_sources() -> Vec<Value> {
@@ -440,6 +443,8 @@ fn all_sources() -> Vec<Value> {
     }))).collect();
     rows.extend(FACTS.iter().map(|row| if row.0 == "provenance" {
         revised(fact(row), 3, &["dữ liệu mô phỏng", "nguồn agent tạo", "hóa đơn thật", "điều khoản thương mại", "chính sách được phê duyệt"])
+    } else if row.0 == "transparency" {
+        revised(fact(row), 2, &["điều khoản sử dụng"])
     } else { fact(row) }));
     rows.extend(PAGES.iter().map(|&(id, title, content, address, published)| source(json!({
         "source_id": id, "source_kind": if id.starts_with("rule.") { "government_rule" } else { "vietnamese_article" }, "title": title, "content": content, "aliases": [],
@@ -470,8 +475,9 @@ fn corpus_version(source: &Value) -> &'static str {
     match (id, source["revision"].as_u64()) {
         ("product.provenance", Some(2)) => "kael-vi-2026-11-05-v2",
         ("product.provenance", Some(3)) => "kael-vi-2026-11-05-v3",
+        ("product.transparency", Some(2)) => VERSION,
         (id, Some(1)) if REPRICED.contains(&id) => SERVICE_PRICE_VERSION,
-        (id, Some(1)) if PAGES.iter().any(|page| page.0 == id) => VERSION,
+        (id, Some(1)) if PAGES.iter().any(|page| page.0 == id) => PAGE_VERSION,
         _ => INITIAL_VERSION,
     }
 }
