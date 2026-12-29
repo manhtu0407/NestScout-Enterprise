@@ -61,6 +61,14 @@ test('the progress bar names the current step and opens the full step list on it
   expect(screen.queryByText('Ghép thợ')).toBeNull();
 });
 
+test('an order without a worker already shows its one order code, once', async () => {
+  await render(<RequestsScreen onBack={jest.fn()} requests={[{ ...stuck, orderReference: 'NS-7K4M-9Q2D-3C5F' }]} />);
+  expect(screen.queryByText('NS-7K4M-9Q2D-3C5F')).toBeNull();
+  await fireEvent.press(screen.getByLabelText(`${stuck.title}, ${stuck.meta}, ${stuck.status}`));
+  expect(screen.getAllByText('NS-7K4M-9Q2D-3C5F')).toHaveLength(1);
+  expect(screen.getByText('Mã đơn')).toBeTruthy();
+});
+
 test('the current-status row of a request with no quotes yet shows the progress clock art', async () => {
   await render(<RequestsScreen onBack={jest.fn()} requests={[stuck]} />);
   await fireEvent.press(screen.getByLabelText(`${stuck.title}, ${stuck.meta}, ${stuck.status}`));

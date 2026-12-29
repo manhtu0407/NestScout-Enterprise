@@ -889,14 +889,14 @@ isOneToOne: false
                   ]
                 },"service_requests": {
                   Row: {
-                    "area_code": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"owner_id": string,"photo_note": string,"photos_locked": boolean,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
+                    "area_code": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"order_reference": string,"owner_id": string,"photo_note": string,"photos_locked": boolean,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"order_reference": string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
                   }
                   Update: {
-                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"order_reference"?: string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
                   }
                   Relationships: [
                     {

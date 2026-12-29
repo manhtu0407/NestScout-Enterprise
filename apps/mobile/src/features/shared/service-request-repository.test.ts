@@ -1,4 +1,4 @@
-import { readQuotes, readRequests, submitRequest } from './service-request-repository';
+import { readOrderReference, readQuotes, readRequests, submitRequest } from './service-request-repository';
 
 const mockGetSession = jest.fn();
 jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: { getSession: mockGetSession } }) }));
@@ -55,6 +55,14 @@ test('a submission carries the dispatch service when one is given', async () => 
   expect(global.fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
     body: JSON.stringify({ p_submission_key: 'operation-key', p_description: 'Repair', p_location: '12 Nguyễn Huệ', p_service_id: 'water' }),
   }));
+});
+
+test('the order code of a sent request is read by its id, and a missing row is an error', async () => {
+  jest.mocked(global.fetch).mockResolvedValueOnce({ ok: true, json: async () => [{ order_reference: 'NS-7K4M-9Q2D-3C5F' }] } as Response);
+  await expect(readOrderReference('customer-a', 'request-id', new AbortController().signal)).resolves.toBe('NS-7K4M-9Q2D-3C5F');
+  expect(global.fetch).toHaveBeenCalledWith('http://127.0.0.1:54321/rest/v1/service_requests?select=order_reference&id=eq.request-id', expect.anything());
+  jest.mocked(global.fetch).mockResolvedValueOnce({ ok: true, json: async () => [] } as unknown as Response);
+  await expect(readOrderReference('customer-a', 'request-id', new AbortController().signal)).rejects.toThrow('Invalid order reference response');
 });
 
 test('a request without a location string is rejected', async () => {

@@ -139,7 +139,7 @@ fn effect_copy(tool: &str, args: &Value) -> Copy {
     }
 }
 
-fn effect_done(tool: &str, args: &Value, resource_id: &str) -> String {
+fn effect_done(tool: &str, args: &Value, code: &str) -> String {
     match tool {
         "service_quote_decision" => {
             if args["decision"] == "accepted" {
@@ -183,20 +183,22 @@ fn effect_done(tool: &str, args: &Value, resource_id: &str) -> String {
             "Đã từ chối đề nghị. Phạm vi và giá hiện tại được giữ nguyên.".to_owned()
         },
         "service_dispute_open" => format!(
-            "Đã ghi nhận khiếu nại (mã {}). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.",
-            resource_id.chars().take(8).collect::<String>()
+            "Đã ghi nhận khiếu nại{code}. Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào."
         ),
         "service_aftercare_open" => format!(
-            "Đã ghi nhận yêu cầu bảo hành (mã {}). Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi.",
-            resource_id.chars().take(8).collect::<String>()
+            "Đã ghi nhận yêu cầu bảo hành{code}. Đây chưa phải cam kết bảo hành, làm lại miễn phí hay hoàn tiền; công việc đã hoàn tất không bị thay đổi."
         ),
         "service_request_redispatch" => "Đã mời thêm thợ cho yêu cầu này. Chưa có thợ nhận việc: yêu cầu chỉ được giao khi một thợ xác nhận.".to_owned(),
         "service_request_cancel" => "Đã hủy yêu cầu. Các lời mời đang mở đã được đóng; thợ đã nhận việc, nếu có, được báo ngay.".to_owned(),
         _ => format!(
-            "Đã gửi yêu cầu dịch vụ (mã {}). Đây mới là bước gửi yêu cầu: chưa có thợ, báo giá hay lịch hẹn nào được xác nhận.",
-            resource_id.chars().take(8).collect::<String>()
+            "Đã gửi yêu cầu dịch vụ{code}. Đây mới là bước gửi yêu cầu: chưa có thợ, báo giá hay lịch hẹn nào được xác nhận."
         ),
     }
+}
+
+fn order_code(ctx: &RunContext, tool: &str, args: &Value, resource: &str) -> String {
+    crate::order_reference::lookup(tool, args, resource).and_then(|path| ctx.get(&path).ok())
+        .map_or_else(String::new, |rows| crate::order_reference::noted(&rows))
 }
 
 #[derive(Debug, PartialEq)]
@@ -704,7 +706,7 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
         let submitted = consumed["result"]["resource_kind"] == "service_request";
         match (consumed["outcome"] == "succeeded", resource, submitted) {
             (true, Some(resource), true) => {
-                let message = format!("Yêu cầu này đã được gửi trước đó (mã {}). Kael không gửi lại lần nữa.", resource.chars().take(8).collect::<String>());
+                let message = format!("Yêu cầu này đã được gửi trước đó{}. Kael không gửi lại lần nữa.", order_code(ctx, "service_request_submit", &Value::Null, resource));
                 say(&mut outcome, &message);
                 if let Some(task) = ctx.known_task(&consumed["task_id"])
                     && crate::pricing::issue_offer(ctx, &task, resource) {
@@ -787,9 +789,10 @@ pub fn resolve_approval(ctx: &RunContext, resolution: &Resolution) -> Outcome {
     let is_closed = !invalid && closed(task_status);
     match verdict {
         Verdict::Succeeded(_) => {
-            let done = effect_done(&tool, &consumed["args"], &resource_id);
+            let code = order_code(ctx, &tool, &consumed["args"], &resource_id);
+            let done = effect_done(&tool, &consumed["args"], &code);
             let message = if is_closed && submit {
-                format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận (mã {}). Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.", resource_id.chars().take(8).collect::<String>())
+                format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận{code}. Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.")
             } else if is_closed {
                 format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.")
             } else {
@@ -895,7 +898,7 @@ mod tests {
         assert_eq!(call.path, "rpc/accept_or_hold_service_invitation");
         assert_eq!(call.body["p_key"], json!(APPROVAL));
         assert_eq!(effect_copy("worker_offer_decision", &args).kind, "service_invitation");
-        assert!(effect_done("worker_offer_decision", &args, APPROVAL).contains("CHƯA được giao"));
+        assert!(effect_done("worker_offer_decision", &args, "").contains("CHƯA được giao"));
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"hold", "id":APPROVAL}) }), Effect::Succeeded(_)));
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"job", "id":APPROVAL}) }), Effect::Succeeded(_)));
         assert!(matches!(settle_success(&call, &Reply { status: 200, body: json!({"kind":"payment", "id":APPROVAL}) }), Effect::Uncertain(_)));
@@ -943,7 +946,7 @@ mod tests {
         let call = effect_call(APPROVAL, "job_change_request", &args).expect("proposal call");
         assert_eq!(call.path, "rpc/request_job_change");
         assert_eq!(call.body, json!({"p_job_id": JOB, "p_kind": "reschedule", "p_proposed_for": "2030-01-02T09:00:00+07:00", "p_reason": "Bận việc", "p_expected_version": 3, "p_operation_key": APPROVAL}));
-        assert!(effect_done("job_change_request", &args, CHANGE).contains("CHƯA có hiệu lực"));
+        assert!(effect_done("job_change_request", &args, "").contains("CHƯA có hiệu lực"));
         let evidence = call.evidence.expect("proposal evidence");
         assert_eq!(evidence.path, "rpc/job_change_outcome");
         assert_eq!(evidence.body, Some(json!({"p_operation_key": APPROVAL})));
@@ -999,7 +1002,7 @@ mod tests {
         let call = effect_call(APPROVAL, "scope_change_decision", &args).expect("scope call");
         assert_eq!(call.path, "rpc/decide_service_scope");
         assert_eq!(call.body, json!({"p_proposal_id": CHANGE, "p_job_version": 5, "p_sequence": 2, "p_decision": "approved"}));
-        assert!(effect_done("scope_change_decision", &args, CHANGE).contains("chưa phải là thanh toán"));
+        assert!(effect_done("scope_change_decision", &args, "").contains("chưa phải là thanh toán"));
         let evidence = call.evidence.expect("scope evidence");
         assert_eq!((evidence.observed)(&json!({"id": CHANGE, "decision": "approved"})), Some(CHANGE.to_owned()));
         assert_eq!((evidence.observed)(&json!({"id": CHANGE, "decision": "rejected"})), None);
@@ -1013,7 +1016,7 @@ mod tests {
         assert_eq!(call.body["p_decision"], json!("disputed"));
         assert_eq!(call.body["p_version"], json!(4));
         assert!(call.readback);
-        assert!(effect_done("service_dispute_open", &args, CHANGE).contains("chưa có kết luận"));
+        assert!(effect_done("service_dispute_open", &args, " (mã đơn NS-7K4M-9Q2D-3C5F)").starts_with("Đã ghi nhận khiếu nại (mã đơn NS-7K4M-9Q2D-3C5F). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận"));
         let evidence = call.evidence.expect("dispute evidence");
         assert!(evidence.path.contains("kind=eq.dispute"));
         assert_eq!((evidence.observed)(&json!({"id": CHANGE})), Some(CHANGE.to_owned()));
@@ -1025,7 +1028,7 @@ mod tests {
         let call = effect_call(APPROVAL, "service_aftercare_open", &args).expect("aftercare call");
         assert_eq!(call.path, "rpc/open_service_aftercare");
         assert_eq!(call.body, json!({"p_job_id": JOB, "p_key": APPROVAL, "p_reason": "Lỗi tái phát"}));
-        assert!(effect_done("service_aftercare_open", &args, CHANGE).contains("công việc đã hoàn tất không bị thay đổi"));
+        assert!(effect_done("service_aftercare_open", &args, "").contains("công việc đã hoàn tất không bị thay đổi"));
         let evidence = call.evidence.expect("aftercare evidence");
         assert!(evidence.path.contains(&format!("operation_key=eq.{APPROVAL}")));
         assert!(evidence.path.contains("kind=eq.aftercare"));

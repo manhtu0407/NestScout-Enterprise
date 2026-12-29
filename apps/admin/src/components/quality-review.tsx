@@ -131,7 +131,7 @@ export function QualityReview({ client, revision, reload, deny }: { client: Admi
             detail={`${numberFormat.format(item.reviews)} đánh giá`} tag={<StatusTag alert>{numberFormat.format(item.average)} sao</StatusTag>} />)}
         </Panel>
         <Panel title="Đơn xong quá 3 ngày chưa chốt tiền" count={review.unsettled.length}>
-          {review.unsettled.map(item => <Row key={item.job_id} title={`${item.reference ?? item.job_id.slice(0, 8)} · ${nameOf(item.display_name, item.worker_id)}`}
+          {review.unsettled.map(item => <Row key={item.job_id} title={`${item.reference ?? 'Chưa có mã đơn'} · ${nameOf(item.display_name, item.worker_id)}`}
             detail={`Xong ${formatDate(item.completed_at)}${item.auto_accepted ? ' · Tự động nghiệm thu' : ''}`} tag={<StatusTag alert={item.state === 'review'}>{paymentLabel[item.state] ?? item.state}</StatusTag>} />)}
         </Panel>
         <Panel title="Khách hủy sát giờ hoặc vắng mặt" note="Trong 30 ngày. Chỉ để theo dõi, chưa thu phí hay đặt cọc." count={review.customers.length}>

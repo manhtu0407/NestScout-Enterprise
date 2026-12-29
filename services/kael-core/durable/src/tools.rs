@@ -167,9 +167,8 @@ fn case_view(row: &Value) -> Value {
 }
 
 fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
-    let requests = rows(ctx.get(&format!(
-        "service_requests?select=id,description,location,created_at,preferred_visit_at&order=created_at.desc&limit={limit}"
-    ))?);
+    let fields = if ctx.config.sovereignty_enabled { "id,description,location,created_at,preferred_visit_at,order_reference" } else { "id,description,location,created_at,preferred_visit_at" };
+    let requests = rows(ctx.get(&format!("service_requests?select={fields}&order=created_at.desc&limit={limit}"))?);
     if requests.is_empty() {
         return Ok(succeeded(json!({"requests": [], "notice": DATA_NOTICE}), None));
     }
@@ -177,8 +176,7 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
     let quotes = rows(ctx.get(&format!(
         "service_quotes?select=id,request_id,version,scope,amount_minor,currency,expires_at,basis,accepted_at,rejected_at&request_id=in.({ids})&order=version.desc"
     ))?);
-    let job_fields = if ctx.config.sovereignty_enabled { "id,request_id,stage,version,order_reference" } else { "id,request_id,stage,version" };
-    let jobs = rows(ctx.get(&format!("service_jobs?select={job_fields}&request_id=in.({ids})"))?);
+    let jobs = rows(ctx.get(&format!("service_jobs?select=id,request_id,stage,version&request_id=in.({ids})"))?);
     let job_ids = jobs.iter().map(|row| text_of(&row["id"])).collect::<Vec<_>>().join(",");
     let submissions = if job_ids.is_empty() {
         Vec::new()
@@ -218,6 +216,7 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
             };
             let mut item = json!({
                 "request_id": request["id"],
+                "order_reference": request.get("order_reference").cloned().unwrap_or(Value::Null),
                 "description": clip(&request["description"], 300),
                 "location": clip(&request["location"], 200),
                 "created_at": request["created_at"],
@@ -227,7 +226,7 @@ fn customer_requests(ctx: &RunContext, limit: i64) -> Result<Execution, Fail> {
                     "quote_id": row["id"], "version": row["version"], "scope": clip(&row["scope"], 300),
                     "amount_minor": row["amount_minor"], "currency": row["currency"], "expires_at": row["expires_at"], "basis": row["basis"],
                 })),
-                "job": job.map(|row| json!({"job_id": row["id"], "stage": row["stage"], "version": row["version"], "order_reference": row["order_reference"]})),
+                "job": job.map(|row| json!({"job_id": row["id"], "stage": row["stage"], "version": row["version"]})),
                 "pending_submission": submission.map(|row| json!({"submission_id": row["id"], "evidence": clip(&row["evidence"], 300)})),
                 "dispatch": summary.map(|row| json!({
                     "state": row["state"], "open_invites": row["open_invites"],

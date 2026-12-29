@@ -29,8 +29,8 @@ test('a job changing while its related projections load is not published as one 
     .rejects.toThrow('Activity changed during refresh');
 });
 
-test('matching job versions permit the persisted order reference and scoped projections to be returned', async () => {
-  const job = { id: jobId, request_id: requestId, stage: 'working', version: 2, order_reference: 'NS-7K4M-9Q2D-3C5F' };
+test('matching job versions permit the job and its scoped projections to be returned', async () => {
+  const job = { id: jobId, request_id: requestId, stage: 'working', version: 2 };
   jest.mocked(authenticatedRequest).mockImplementation(async (_user, path) => {
     const data = path.startsWith('service_jobs?')
       ? [job]

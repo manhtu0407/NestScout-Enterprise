@@ -13,6 +13,7 @@ use super::text::{clip, text_or};
 use super::tools::{Actor, confirmable};
 use super::workflow::{Effect, perform, pricing_allowed, record_visit};
 use crate::agent::evaluate;
+use crate::order_reference::{lookup, noted};
 use crate::tasks::task_view;
 
 pub struct Answer<'a> {
@@ -61,8 +62,7 @@ struct Wording {
     uncertain: &'static str,
 }
 
-fn wording(tool: &str, args: &Value, resource: &str) -> Wording {
-    let code: String = resource.chars().take(8).collect();
+fn wording(tool: &str, args: &Value, code: &str) -> Wording {
     let decision = text_or(&args["decision"], "");
     let priced = if pricing_allowed(tool, args) { REFUSED } else { UNPRICED };
     let say = |label: &'static str, kind: &'static str, refused: &'static str, done: &str| Wording { label, kind, refused, done: done.to_owned(), uncertain: UNCERTAIN };
@@ -95,12 +95,12 @@ fn wording(tool: &str, args: &Value, resource: &str) -> Wording {
         }
         "scope_change_decision" => say("Đang ghi nhận quyết định về phạm vi và giá", "service_scope_change", if decision == "approved" { priced } else { REFUSED },
             if decision == "approved" { "Đã đồng ý thay đổi phạm vi và giá. Việc này chưa phải là thanh toán; thanh toán chỉ được ghi nhận khi hệ thống xác minh." } else { "Đã từ chối đề nghị. Phạm vi và giá hiện tại được giữ nguyên." }),
-        "service_dispute_open" => say("Đang gửi khiếu nại", "service_case", "Hệ thống chưa nhận khiếu nại vì công việc đã thay đổi hoặc không còn chờ nghiệm thu. Chưa có khiếu nại nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận khiếu nại (mã {}). Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.", code)),
-        "service_aftercare_open" => say("Đang gửi yêu cầu bảo hành", "service_case", "Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận yêu cầu bảo hành (mã {}). Bộ phận hỗ trợ sẽ xem xét; bạn theo dõi kết quả trong mục Yêu cầu của tôi. Đây chưa phải cam kết hoàn tiền; công việc đã hoàn tất không bị thay đổi.", code)),
+        "service_dispute_open" => say("Đang gửi khiếu nại", "service_case", "Hệ thống chưa nhận khiếu nại vì công việc đã thay đổi hoặc không còn chờ nghiệm thu. Chưa có khiếu nại nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận khiếu nại{code}. Đây mới là bước gửi: bộ phận hỗ trợ sẽ xem xét, chưa có kết luận, hoàn tiền hay xử lý thợ nào.")),
+        "service_aftercare_open" => say("Đang gửi yêu cầu bảo hành", "service_case", "Hệ thống chưa nhận yêu cầu bảo hành vì công việc chưa hoàn tất, đã có yêu cầu đang xử lý hoặc đã thay đổi. Chưa có yêu cầu nào được tạo; bạn nhắn \"làm lại\" để Kael xem tình hình mới nhất và tìm cách tiếp.", &format!("Đã ghi nhận yêu cầu bảo hành{code}. Bộ phận hỗ trợ sẽ xem xét; bạn theo dõi kết quả trong mục Yêu cầu của tôi. Đây chưa phải cam kết hoàn tiền; công việc đã hoàn tất không bị thay đổi.")),
         _ => Wording {
             label: "Đang gửi yêu cầu dịch vụ", kind: "service_request", refused: "Hệ thống chưa nhận yêu cầu này. Bản nháp vẫn được giữ; chưa có yêu cầu nào được gửi.",
             uncertain: "Chưa xác định được yêu cầu đã được ghi nhận hay chưa, nên Kael chưa báo là đã gửi. Bạn có thể bấm \"Kiểm tra lại\": Kael dùng lại đúng lần gửi bạn đã xác nhận với cùng mã gửi. Nếu yêu cầu đã được ghi nhận, Kael chỉ báo lại kết quả; nếu chưa, lần gửi đó được hoàn tất. Không có yêu cầu thứ hai và không cần xác nhận lại.",
-            done: format!("Đã gửi yêu cầu dịch vụ (mã {}). Chưa có thợ hay lịch hẹn nào được xác nhận. Khi có báo giá, bạn xem và chấp nhận trong mục Báo giá; Kael chỉ tìm thợ sau khi bạn chấp nhận.", code),
+            done: format!("Đã gửi yêu cầu dịch vụ{code}. Chưa có thợ hay lịch hẹn nào được xác nhận. Khi có báo giá, bạn xem và chấp nhận trong mục Báo giá; Kael chỉ tìm thợ sau khi bạn chấp nhận."),
         },
     }
 }
@@ -157,6 +157,17 @@ impl Answer<'_> {
         });
     }
 
+    async fn code(&self, tool: &str, args: &Value, resource: &str) -> String {
+        let Some(path) = lookup(tool, args, resource) else { return String::new() };
+        let rows = match self.store.rest.get(&path, self.signal).await {
+            Ok(response) if response.ok() => response.json(self.signal).await.unwrap_or_default(),
+            _ => Value::Null,
+        };
+        let code = noted(&rows);
+        if code.is_empty() { log(json!({"event": "kael_order_reference_unavailable", "run_id": self.run, "tool": tool})); }
+        code
+    }
+
     async fn schedule(&self, said: &str, request: &str) {
         let Some(saved) = record_visit(&self.store.rest, request, said, self.signal).await else { return };
         log(json!({"event": "kael_visit_recorded", "run_id": self.run, "status": if saved { "saved" } else { "unavailable" }}));
@@ -202,7 +213,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
     if granted["status"] == "consumed" {
         let resource = granted["result"]["resource_id"].as_str().filter(|_| granted["outcome"] == "succeeded" && granted["result"]["resource_kind"] == "service_request");
         let text = match resource {
-            Some(resource) => format!("Yêu cầu này đã được gửi trước đó (mã {}). Kael không gửi lại lần nữa.", resource.chars().take(8).collect::<String>()),
+            Some(resource) => format!("Yêu cầu này đã được gửi trước đó{}. Kael không gửi lại lần nữa.", answer.code("service_request_submit", &Value::Null, resource).await),
             None if granted["outcome"] == "not_applied" => NOT_APPLIED.to_owned(),
             None => "Xác nhận này đã được xử lý trước đó. Kael không thực hiện lại.".to_owned(),
         };
@@ -248,11 +259,12 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
     match verdict {
         "succeeded" => {
             let resource = text_or(&completion["result"]["resource_id"], "");
-            let mut done = answer.landed(tool, args).await.map_or_else(|| wording(tool, args, resource).done, str::to_owned);
+            let code = answer.code(tool, args, resource).await;
+            let mut done = answer.landed(tool, args).await.map_or_else(|| wording(tool, args, &code).done, str::to_owned);
             if let Some(work) = granted["details"]["Yêu cầu"].as_str().filter(|_| tool == "service_request_cancel") {
                 done = done.replacen("Đã hủy yêu cầu.", &format!("Đã hủy yêu cầu \"{}\".", clip(work.lines().next().unwrap_or_default(), 80)), 1);
             }
-            let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận (mã {}). Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.", resource.chars().take(8).collect::<String>()) }
+            let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận{code}. Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; Kael không có thao tác hủy yêu cầu đã gửi.") }
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
             answer.say(&mut outcome, &text);
             if submit && !reconciling { answer.schedule(text_or(&args["preferred_time"], ""), resource).await; }

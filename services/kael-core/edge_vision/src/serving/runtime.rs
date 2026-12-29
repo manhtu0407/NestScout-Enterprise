@@ -418,7 +418,7 @@ impl Session {
         if !codes.is_empty() {
             let rest = &self.desk.store.rest;
             let response = if self.desk.actor.mode == "worker" { rest.post("rpc/worker_jobs_with_references", json!({}), self.signal).await }
-                else { rest.get(&format!("service_jobs?select=order_reference&order_reference=in.({})", codes.join(",")), self.signal).await };
+                else { rest.get(&format!("service_requests?select=order_reference&order_reference=in.({})", codes.join(",")), self.signal).await };
             match response {
                 Ok(response) if response.ok() => match response.json(self.signal).await {
                     Ok(rows) => current = rows,
@@ -999,7 +999,7 @@ impl Session {
 
     async fn audit(&self, scope: &str, state: &str, reply: &str) -> Result<(bool, &'static str, String, &'static str), Fault> {
         static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^deny\s+(off_domain|dangerous|disclosure|commitment|price|order|research|other)\.?$").expect("audit category"));
-        static BOOKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?:job_id|order_reference|stage)""#).expect("job state"));
+        static BOOKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?:job_id|stage)""#).expect("job state"));
         let reads = self.succeeded_reads();
         let job_state = reads.iter().any(|content| BOOKED.is_match(&content.to_string()));
         let submitted = self.desk.tasks.all().iter().any(|task| task["artifact"]["effect_result"]["status"] == "succeeded" && task["artifact"]["effect_result"]["resource_kind"] == "service_request");

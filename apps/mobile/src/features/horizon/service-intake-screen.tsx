@@ -1,7 +1,7 @@
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { PressScale } from '@/features/shared';
+import { OrderReference, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -57,7 +57,7 @@ export function ServiceIntakeScreen({ category, userId, onBack, onOpenRequests, 
       <SupportShell title={localize("Đã ghi nhận yêu cầu", "Request received")} onBack={onBack}>
         <View accessibilityLiveRegion="polite" style={styles.card}>
           <Text style={styles.cardTitle}>{localize(`Yêu cầu ${title} đã được gửi`, `Your request for ${title.toLowerCase()} was sent`)}</Text>
-          <Text style={styles.cardBody}>{localize(`Mã yêu cầu: ${requestId.slice(0, 8).toUpperCase()}`, "Request ID: " + (requestId.slice(0, 8).toUpperCase()))}</Text>
+          {intake.orderReference ? <OrderReference compact reference={intake.orderReference} language={language} /> : null}
           <Text style={styles.cardBody}>{localize("Trạng thái: đã gửi, đang chờ báo giá.", "Status: submitted and waiting for quotes.")}</Text>
           <Text style={styles.cardBody}>{localize("Chưa có thợ, giá, lịch hẹn hay thanh toán được xác nhận. Khi có báo giá, xem ở mục Báo giá.", "A professional, price, appointment, and payment have yet to be confirmed. Quotes will appear under Quotes and My requests.")}</Text>
         </View>

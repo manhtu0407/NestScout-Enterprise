@@ -1,10 +1,10 @@
-import { useLocalizedCopy } from '@/lib/preferences-provider';
+import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { useMemo, useState } from 'react';
 import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
-import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type JobReview, PressScale, useGlassAccessibility, SwipeView } from '@/features/shared';
+import { Chip, CustomerJobActivity, type CustomerActivity, type DispatchServiceId, type EscalationResolution, type EscalationStatus, Icon, type JobReview, OrderReference, PressScale, useGlassAccessibility, SwipeView } from '@/features/shared';
 import { ArrivalPanel } from './arrival-panel';
 import { ActiveCheckout, FinalCheckout } from './final-checkout';
 import { FadeIn } from './earnings-motion';
@@ -49,6 +49,7 @@ export type ServiceRequest = {
   description: string;
   location?: string;
   createdLabel: string;
+  orderReference?: string;
   photoCount?: number;
   photos?: readonly PhotoSource[];
   photoNote?: string;
@@ -103,6 +104,7 @@ type Props = {
 
 function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable, activity }: CardProps) {
   const localize = useLocalizedCopy();
+  const { language } = usePreferences();
   const photos = useMemo(() => (request.photos ?? []).map(photo => ({ uri: photo.uri, headers: { ...photo.headers } })), [request.photos]);
   const finished = request.step >= workflowSteps.length;
   const stepNumber = request.step + 1;
@@ -231,6 +233,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
         {expanded ? (
           <View style={styles.detail}>
             <Text style={styles.detailTitle}>{localize("Thông tin yêu cầu", "Request details")}</Text>
+            {request.orderReference ? <OrderReference reference={request.orderReference} language={language} /> : null}
             <View>
               {request.description.trim() === request.title ? null : <Info label={localize("Mô tả", "Description")} value={request.description} />}
               {request.location ? <Info label={localize("Địa điểm", "Location")} value={request.location} /> : null}

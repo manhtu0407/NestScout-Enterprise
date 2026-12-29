@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { clearPendingRequest, isDefinitiveFailure, loadPendingRequest, savePendingRequest, submitRequest, type PendingRequest, type WorkflowError } from '@/features/shared';
+import { clearPendingRequest, isDefinitiveFailure, loadPendingRequest, readOrderReference, savePendingRequest, submitRequest, type PendingRequest, type WorkflowError } from '@/features/shared';
 import { AuthSessionError } from '@/lib/authenticated-rest';
 
 import { dispatchServiceFor, type ServiceCategory } from './service-catalog';
@@ -14,13 +14,14 @@ export type IntakeStorage = 'loading' | 'ready' | 'unreadable';
 
 export type IntakeDeps = {
   submit: typeof submitRequest;
+  reference: typeof readOrderReference;
   load: typeof loadPendingRequest;
   save: typeof savePendingRequest;
   clear: typeof clearPendingRequest;
   newKey: () => string;
 };
 
-const defaultDeps: IntakeDeps = { submit: submitRequest, load: loadPendingRequest, save: savePendingRequest, clear: clearPendingRequest, newKey: () => Crypto.randomUUID() };
+const defaultDeps: IntakeDeps = { submit: submitRequest, reference: readOrderReference, load: loadPendingRequest, save: savePendingRequest, clear: clearPendingRequest, newKey: () => Crypto.randomUUID() };
 
 export const intakeMessages = {
   uncertain: 'Chưa rõ đã gửi chưa. Kiểm tra để tránh gửi trùng.',
@@ -45,13 +46,14 @@ type State = {
   errors: IntakeErrors;
   message: string | null;
   requestId: string | null;
+  orderReference: string | null;
   pending: PendingRequest | null;
   storage: IntakeStorage;
   clearsDraft: boolean;
 };
 
 export function useServiceIntake(userId: string, category: ServiceCategory, deps: IntakeDeps = defaultDeps) {
-  const [state, setState] = useState<State>(() => ({ phase: 'form', answers: readIntakeDraft(userId, category.id), errors: {}, message: null, requestId: null, pending: null, storage: 'loading', clearsDraft: true }));
+  const [state, setState] = useState<State>(() => ({ phase: 'form', answers: readIntakeDraft(userId, category.id), errors: {}, message: null, requestId: null, orderReference: null, pending: null, storage: 'loading', clearsDraft: true }));
   const [attempt, setAttempt] = useState(0);
   const inFlight = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
@@ -132,7 +134,10 @@ export function useServiceIntake(userId: string, category: ServiceCategory, deps
       await deps.clear(userId).catch(() => undefined);
       const own = composeSubmission(category, snapshot.answers);
       const clearsDraft = snapshot.pending === null || (snapshot.pending.description === own.description && snapshot.pending.location === own.location);
-      if (mounted.current) setState(current => ({ ...current, phase: 'submitted', requestId, pending: null, message: null, clearsDraft }));
+      if (mounted.current) setState(current => ({ ...current, phase: 'submitted', requestId, orderReference: null, pending: null, message: null, clearsDraft }));
+      void deps.reference(userId, requestId, controller.signal).then(orderReference => {
+        if (mounted.current) setState(current => current.requestId === requestId ? { ...current, orderReference } : current);
+      }, () => undefined);
     } catch (error) {
       if (controller.signal.aborted || !mounted.current) return;
       const message = definitiveMessage(error);
@@ -160,7 +165,7 @@ export function useServiceIntake(userId: string, category: ServiceCategory, deps
   }, [deps, userId]);
 
   const startAnother = useCallback(() => {
-    setState({ phase: 'form', answers: readIntakeDraft(userId, category.id), errors: {}, message: null, requestId: null, pending: null, storage: 'ready', clearsDraft: true });
+    setState({ phase: 'form', answers: readIntakeDraft(userId, category.id), errors: {}, message: null, requestId: null, orderReference: null, pending: null, storage: 'ready', clearsDraft: true });
   }, [category.id, userId]);
 
   return { ...state, setAnswer, review, edit, submit, retryStorage, discardUnreadable, startAnother };

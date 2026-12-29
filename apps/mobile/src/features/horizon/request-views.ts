@@ -251,6 +251,7 @@ export function toRequestViews(records: Records, now: Date, language: Language =
       photos: records.photos ? (records.photos.get(request.id) ?? []) : undefined,
       ...(request.photo_note ? { photoNote: request.photo_note } : {}),
       createdLabel: sent,
+      ...(request.order_reference ? { orderReference: request.order_reference } : {}),
       preferredVisitAt: request.preferred_visit_at ?? null,
       worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed, ...(job && (workStarted(job.stage) || records.activity.pauses.some(pause => pause.job_id === job.id && pause.started)) ? { started: true } : {}) } : undefined,
       ...pendingResumeFor(records.activity, job?.id),

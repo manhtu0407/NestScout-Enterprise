@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 
-import { ActionButton, CustomerJobActivity, BasisNotice, BodyText, DraftRecovery, ErrorText, FloatingField, KaelStatus, acceptQuote, clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest, acceptedImageTypes, failureMessage, hasCommercialQuoteTerms, readCustomerActivity, readQuotes, readRequests, maxRequestPhotos, rejectQuote, submitRequest, toPendingPhoto, useDraftRecovery, type CustomerActivity, type MediaFile, type ServiceQuote, type ServiceRequest } from '@/features/shared';
+import { ActionButton, CustomerJobActivity, BasisNotice, BodyText, DraftRecovery, ErrorText, FloatingField, KaelStatus, OrderReference, acceptQuote, clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest, acceptedImageTypes, failureMessage, hasCommercialQuoteTerms, readCustomerActivity, readQuotes, readRequests, maxRequestPhotos, rejectQuote, submitRequest, toPendingPhoto, useDraftRecovery, type CustomerActivity, type MediaFile, type ServiceQuote, type ServiceRequest } from '@/features/shared';
 
 import { flushQueuedPhotos, loadQueuedPhotos, saveQueuedPhotos, type FlushResult, type QueuedPhoto } from './pending-photo-queue';
 
@@ -278,6 +278,7 @@ export function ServiceRequests({ userId, guestDraft = null, clearGuestDraft = (
       {requests.map((request) => (
         <Fragment key={request.id}>
           <BodyText>{request.description}</BodyText>
+          {request.order_reference ? <OrderReference reference={request.order_reference} language="en" /> : null}
           <KaelStatus userId={userId} resourceId={request.id} kind="customer_request" />
           {quotes.filter((quote) => quote.request_id === request.id).map((quote) => (
             <Fragment key={quote.id}>

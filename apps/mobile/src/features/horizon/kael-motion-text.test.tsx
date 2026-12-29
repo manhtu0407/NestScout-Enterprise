@@ -41,7 +41,7 @@ test('a labelled paragraph reads as a heading with its text below, and a short v
 });
 
 test('only the first sentence of a long opening is set large, and nothing is dropped', async () => {
-  const opening = 'Đã gửi yêu cầu dịch vụ ở TP. HCM (mã 4e449d36).';
+  const opening = 'Đã gửi yêu cầu dịch vụ ở TP. HCM (mã đơn NS-7K4M-9Q2D-3C5F).';
   const rest = 'Chưa có thợ hay lịch hẹn nào được xác nhận. Khi có báo giá, bạn xem trong mục **Báo giá**.';
   await render(<KaelStreamingText text={`${opening} ${rest}\n\nChưa có thợ được giao việc.`}/>);
   const size = (text: string | RegExp) => StyleSheet.flatten(screen.getByText(text).props.style).fontSize;

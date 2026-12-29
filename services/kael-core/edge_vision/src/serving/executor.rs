@@ -357,12 +357,12 @@ impl Desk {
     }
 
     async fn customer_requests(&self, limit: i64) -> Result<Execution, Trouble> {
-        let requests = self.rows(&format!("service_requests?select=id,description,location,created_at,preferred_visit_at,cancelled_at&order=created_at.desc&limit={limit}")).await?;
+        let named = if self.references { ",order_reference" } else { "" };
+        let requests = self.rows(&format!("service_requests?select=id,description,location,created_at,preferred_visit_at,cancelled_at{named}&order=created_at.desc&limit={limit}")).await?;
         if requests.is_empty() { return Ok(Execution::ok(json!({"requests": [], "notice": DATA_NOTICE}), None)); }
         let ids = joined(&requests, "id");
         let quotes = self.rows(&format!("service_quotes?select=id,request_id,version,scope,amount_minor,currency,expires_at,basis,accepted_at,rejected_at&request_id=in.({ids})&order=version.desc")).await?;
-        let fields = if self.references { "id,request_id,stage,version,order_reference" } else { "id,request_id,stage,version" };
-        let jobs = self.rows(&format!("service_jobs?select={fields}&request_id=in.({ids})")).await?;
+        let jobs = self.rows(&format!("service_jobs?select=id,request_id,stage,version&request_id=in.({ids})")).await?;
         let job_ids = joined(&jobs, "id");
         let submissions = self.for_jobs(&job_ids, "service_submissions?select=id,job_id,evidence,decision", "&order=submitted_from_version.desc").await?;
         let dispatch = listed(self.call("get_dispatch_summary", json!({"p_request_ids": requests.iter().map(|row| words(&row["id"])).collect::<Vec<_>>()})).await?)?;
@@ -393,6 +393,7 @@ impl Desk {
                     "retries_left": row["retries_left"], "last_outcome": row["last_outcome"]})),
                 "job": null, "pending_submission": null,
             });
+            if self.references { row["order_reference"] = request["order_reference"].clone(); }
             note_visit(&mut row, &request["preferred_visit_at"], &request["description"]);
             let left: Vec<Value> = left.iter().filter(|left| left["request_id"] == request["id"]).take(RECENT).map(left_early).collect();
             if !left.is_empty() { row["earlier_workers"] = json!(left); }
@@ -402,7 +403,6 @@ impl Desk {
             let own = |rows: &'_ [Value]| rows.iter().filter(|row| row["job_id"] == job["id"]).cloned().collect::<Vec<_>>();
             let work = own(&submissions);
             row["job"] = json!({"job_id": job["id"], "stage": job["stage"], "stage_meaning": stage_meaning(&job["stage"]), "version": job["version"], "customer_approved_finished_work": work.iter().any(|row| row["decision"] == "accepted")});
-            if self.references { row["job"]["order_reference"] = job["order_reference"].clone(); }
             if let Some(pause) = pause_step(&pauses, &job["id"], false) { row["job"]["pause"] = pause; }
             if let Some(absent) = absent { row["if_worker_does_not_come"] = json!(absent); }
             if let Some(name) = own(&hired).first().map(|card| cut(&card["display_name"], 60).trim().to_owned()).filter(|name| !name.is_empty()) { row["job"]["worker_name"] = json!(name); }

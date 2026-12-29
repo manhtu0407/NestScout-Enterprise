@@ -34,11 +34,10 @@ export const supportColumns: Column<SupportRow>[] = [
 
 export const journeyColumns: Column<JourneyRow>[] = [
   { name: 'Trạng thái', render: row => label(row.status) },
-  { name: 'Mã yêu cầu', render: row => idCell(row.id) },
   { name: 'Mã đơn', render: row => row.order_reference ?? '—' },
   { name: 'Khách hàng', render: row => idCell(row.customer_id) },
   { name: 'Báo giá', render: row => row.quote_version ?? '—' },
-  { name: 'Công việc', render: row => row.job_id ? idCell(row.job_id) : '—' },
+  { name: 'Công việc', render: row => row.job_id ? label(row.job_stage) : '—' },
   { name: 'Ghi nhận lúc', render: row => formatDate(row.created_at) },
 ];
 
@@ -73,7 +72,7 @@ export function Records<T extends RecordRow>({ rows, columns, onSelect }: { rows
             rows.slice(0, pageSize).map(row => (
               <TableRow key={'source' in row ? row.source + row.id : row.id} className="h-18 cursor-pointer hover:bg-muted" onClick={event => { event.currentTarget.querySelector('button')?.focus(); onSelect(row); }}>
                 {columns.map((column, index) => <TableCell key={column.name} className={index === 0 ? 'px-4 py-4' : 'px-3 py-4 text-sm'}>
-                  {index === 0 ? <button className="admin-feedback inline-flex h-7.5 items-center rounded-full bg-(--sidebar-selected) px-3 text-sm font-medium text-(--action-ink)" type="button" onClick={event => { event.stopPropagation(); onSelect(row); }} aria-label={'Mở chi tiết ' + row.id}>{column.render(row)}</button> : column.render(row)}
+                  {index === 0 ? <button className="admin-feedback inline-flex h-7.5 items-center rounded-full bg-(--sidebar-selected) px-3 text-sm font-medium text-(--action-ink)" type="button" onClick={event => { event.stopPropagation(); onSelect(row); }} aria-label={'Mở chi tiết ' + ('order_reference' in row && row.order_reference ? row.order_reference : row.id)}>{column.render(row)}</button> : column.render(row)}
                 </TableCell>)}
               </TableRow>
             ))}
@@ -103,7 +102,6 @@ function Timeline({ client, id, deny }: { client: AdminClient; id: string; deny:
       {state.value.slice(0, pageSize).map((event: EventRow) => <li key={event.source + event.id + event.state} className="rounded-xl border p-3">
         <p className="font-medium">{label(event.state)}</p>
         <p className="text-sm text-muted-foreground">{label(event.source)} · {formatDate(event.at)}{event.version === null ? '' : ' · Phiên bản ' + event.version}</p>
-        {event.job_id && <p className="break-all text-xs tabular-nums">{event.job_id}</p>}
       </li>)}
     </ol>
     {state.value.length === 0 && <p>Chưa ghi nhận sự kiện.</p>}
@@ -125,16 +123,16 @@ export function RecordDetails({ row, close, client, deny }: { row: RecordRow | n
       ['Mã hồ sơ', row.id], ['Loại', label(row.source)], ['Mã khách hàng', row.customer_id],
       ['Tên hiển thị', row.customer_name], ['Người báo', label(row.reporter_kind)], ['Mã người báo', row.reporter_id],
       ['Chủ đề', row.subject], ['Trạng thái', row.status ? label(row.status) : 'Chưa có trạng thái'],
-      ['Yêu cầu liên kết', row.request_id ? <a className="underline" href={'#quy-trinh/' + row.request_id} onClick={close}>{row.request_id}</a> : 'Chưa có liên kết'],
-      ['Mã công việc', row.job_id], ['Ghi nhận lúc', formatDate(row.created_at)],
+      ['Yêu cầu liên kết', row.request_id ? <a className="underline" href={'#quy-trinh/' + row.request_id} onClick={close}>Mở đơn</a> : 'Chưa có liên kết'],
+      ['Ghi nhận lúc', formatDate(row.created_at)],
     ];
   } else if (row) {
     fields = [
       ...(row.order_reference ? [['Mã đơn', <OrderReference key={row.order_reference} reference={row.order_reference} />] as [string, ReactNode]] : []),
-      ['Mã yêu cầu', row.id], ['Mã khách hàng', row.customer_id], ['Dịch vụ', row.service_id],
+      ['Mã khách hàng', row.customer_id], ['Dịch vụ', row.service_id],
       ['Trạng thái', label(row.status)], ['Ghi nhận lúc', formatDate(row.created_at)], ['Hủy lúc', formatDate(row.cancelled_at)],
       ['Mã báo giá', row.quote_id], ['Phiên bản báo giá', row.quote_version], ['Điều phối', label(row.dispatch_outcome)],
-      ['Giữ lịch', label(row.hold_state)], ['Mã công việc', row.job_id], ['Phiên bản công việc', row.job_version],
+      ['Giữ lịch', label(row.hold_state)], ['Phiên bản công việc', row.job_version],
       ['Mã thợ', row.worker_id], ['Giai đoạn công việc', label(row.job_stage)],
     ];
   }

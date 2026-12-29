@@ -370,6 +370,10 @@ const referenced = await askReference([() => Response.json([jobRow(ownCode, acti
 assert.deepEqual([referenced.read, referenced.text, referenced.said], [2, `Mã đơn ${ownCode}, …, ….`, [`Mã đơn ${ownCode}, …, ….`]]);
 const recheck = await askReference([() => Response.json([jobRow(ownCode, activeJob)]), () => new Response('unavailable', { status: 503 })], [readJobs, { chunks: ['Mã đơn ', ownCode, ', ', inventedCode, '.'] }]);
 assert.deepEqual([recheck.read, recheck.last.type, recheck.text], [2, 'run_completed', 'Mã đơn …, ….']);
+const waiting = await openChat({ draft: null, opening: null, features: null, judge: verified,
+  rest: path => Response.json(path === 'service_requests' ? [{ id: activeJob, description: 'Sơn lại một phòng ngủ', location: 'Quận 5', created_at: '2026-12-08T01:00:00Z', order_reference: ownCode }] : []) });
+const named = await waiting.send({ type: 'message', text: 'Đơn sơn tường của mình mã gì?' }, [['customer_requests', { limit: 5 }], { chunks: ['Mã đơn ', ownCode, ', không phải ', inventedCode, '.'] }]);
+assert.equal(named.text, `Mã đơn ${ownCode}, không phải ….`, 'a request that has no Worker yet is already named by its one order code');
 const fromMemory = `Đơn ${ownCode} vẫn đang tạm dừng.`;
 const readAgain = await askReference([() => Response.json([jobRow(ownCode, activeJob)]), () => Response.json([jobRow(ownCode, activeJob)])], [fromMemory, readJobs, `Đơn ${ownCode} đã nhận.`], { judge: verified });
 assert.deepEqual([readAgain.read, readAgain.text, readAgain.logs.filter(event => event.event === 'kael_order_unread').length], [2, `Đơn ${ownCode} đã nhận.`, 1], 'an answer about an order is written from a read in the same turn');
@@ -851,7 +855,7 @@ const sendJob = async (searches, draft, known = {}) => {
     return sourceRequest;
   };
   const chat = await openChat({ features: null, now: december, effects: 'service_request_submit,service_quote_decision', draft, recovery: recoveryRpc, market: searches,
-    rest: (path, body) => Response.json(path === 'rpc/submit_service_request' ? submit(body) : []),
+    rest: (path, body) => Response.json(path === 'rpc/submit_service_request' ? submit(body) : path === 'service_requests' ? [{ order_reference: ownCode }] : []),
     setup: (db, opening) => {
       ({ requests } = db);
       return { quotes: [], attempts: [], conversation: opening.conversation_id };
@@ -860,7 +864,8 @@ const sendJob = async (searches, draft, known = {}) => {
   const { approval } = await chat.send({ type: 'message', text: 'Gửi yêu cầu này giúp mình' }, [chat.submit, 'Bạn trượt thẻ để gửi nhé.']);
   const sent = await chat.send({ type: 'approve', approval_id: approval.id, fingerprint: approval.fingerprint }, []);
   assert.equal(sent.last.type, 'run_completed');
-  assert.match(sent.text, /^Đã gửi yêu cầu dịch vụ/);
+  assert.ok(sent.text.startsWith(`Đã gửi yêu cầu dịch vụ (mã đơn ${ownCode}). `), sent.text);
+  assert.ok(!sent.text.includes(sourceRequest.slice(0, 8)));
   assert.equal(sent.events.filter(event => event.type === 'message_delta').map(event => event.text).join(''), sent.text);
   return { ...chat, sent, card: approval.details['Báo giá'] };
 };

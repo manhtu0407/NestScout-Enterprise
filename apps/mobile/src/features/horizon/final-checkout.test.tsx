@@ -8,7 +8,7 @@ import { FinalCheckout } from './final-checkout';
 jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedFunctionRequest: jest.fn() }));
 jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), financeRpc: jest.fn() }));
 
-const order = { state: 'settled', reference: 'order-1', method: 'direct', gross: '1000000', payable: '940000', discount: '60000', worker_earnings: null,
+const order = { state: 'settled', reference: 'order-1', order_reference: 'NS-7K4M-9Q2D-3C5F', method: 'direct', gross: '1000000', payable: '940000', discount: '60000', worker_earnings: null,
   confirmed: true, sandbox: false, promotion_bps: 1000 };
 const receipt = { labour: '600000', materials: '400000', reduction: null, commission: null, commission_base: null,
   lines: [{ name: 'Vòi inox', quantity: 2, unit_price: '200000', amount: '400000', evidenced: true }] };
@@ -22,6 +22,8 @@ test('a settled order shows the customer a receipt without the worker commission
   expect(screen.getByLabelText(/^Tiền công 600\.000/)).toBeTruthy();
   expect(screen.getByLabelText(/^Vòi inox · 2 × 200\.000.*Có ảnh hóa đơn 400\.000/)).toBeTruthy();
   expect(screen.getByText(/không phải hóa đơn thuế/)).toBeTruthy();
+  expect(screen.getByText('Mã đơn NS-7K4M-9Q2D-3C5F')).toBeTruthy();
+  expect(screen.queryByText(/order-1/)).toBeNull();
   expect(screen.queryByText(/Hoa hồng/)).toBeNull();
 });
 

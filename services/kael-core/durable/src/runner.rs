@@ -879,7 +879,7 @@ impl Runtime {
             } else if ctx.actor.mode == "worker" {
                 ctx.post("rpc/worker_jobs_with_references", &json!({})).ok().unwrap_or(Value::Null)
             } else {
-                ctx.get(&format!("service_jobs?select=order_reference&order_reference=in.({})", observed.join(",")))
+                ctx.get(&format!("service_requests?select=order_reference&order_reference=in.({})", observed.join(",")))
                     .ok().unwrap_or(Value::Null)
             };
             let verified = order_reference::current(observed, &current);
@@ -1000,7 +1000,7 @@ mod tests {
                     }
                     let mut body = vec![0; length];
                     reader.read_exact(&mut body).expect("body");
-                    let (code, reply) = if first.contains("/rest/v1/service_jobs") {
+                    let (code, reply) = if first.contains("/rest/v1/service_requests") {
                         (recheck_status, json!([{"order_reference": real}]))
                     } else {
                         if first.contains("/rpc/kael_finish_run") {
@@ -1031,7 +1031,7 @@ mod tests {
             overflow: AtomicBool::new(false), budget_hit: AtomicBool::new(false), lease_lost: AtomicBool::new(false), input_tokens: AtomicUsize::new(0),
             output_tokens: AtomicUsize::new(0), served: Mutex::new(None), web_sources: Mutex::default(),
         });
-        lock(&ctx.executed).insert("read".into(), succeeded(json!({"requests": [{"job": {"job_id": "job-1", "order_reference": real}}]}), None));
+        lock(&ctx.executed).insert("read".into(), succeeded(json!({"requests": [{"request_id": "request-1", "order_reference": real}]}), None));
         let runtime = Runtime::new(config, Arc::new(NoModels));
         let live = Arc::new(LiveRun { ctx, cancel: CancelToken::new(), stop: AtomicBool::new(false), lease: Lease { holder: "holder".into(), epoch: 1 } });
         let outcome = Outcome {

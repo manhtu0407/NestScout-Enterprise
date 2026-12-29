@@ -6,7 +6,7 @@ import { readJobTerms, type JobTerms } from './job-terms';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
 import { workflowErrorFrom } from './workflow-error';
 
-export type CustomerJob = { id: string; request_id: string; stage: string; version: number; order_reference?: string | null; terms?: JobTerms };
+export type CustomerJob = { id: string; request_id: string; stage: string; version: number; terms?: JobTerms };
 export type Submission = { id: string; job_id: string; evidence: string; decision: string };
 export type CaseOutcome = 'accepted' | 'revision_requested' | 'resolved' | 'declined';
 export type SupportCase = { id: string; job_id: string; kind: string; reason: string; status?: 'open' | 'resolved'; outcome?: CaseOutcome | null };
@@ -74,7 +74,7 @@ async function readPauses(userId: string, jobs: CustomerJob[], signal: AbortSign
 export async function readCustomerActivity(userId: string, requestIds: string[], signal: AbortSignal): Promise<CustomerActivity> {
   if (!requestIds.length) return { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] };
   if (!requestIds.every(id => uuid.test(id))) throw new Error('Invalid request identifier');
-  const jobsPath = `service_jobs?select=id,request_id,stage,version,order_reference&request_id=in.(${requestIds.join(',')})`;
+  const jobsPath = `service_jobs?select=id,request_id,stage,version&request_id=in.(${requestIds.join(',')})`;
   const jobs = await list(userId, jobsPath, signal);
   if (!jobs.every((value: unknown) => {
     if (typeof value !== 'object' || value === null) return false;
@@ -113,7 +113,7 @@ export async function readCustomerActivity(userId: string, requestIds: string[],
   if (currentJobs.length !== jobs.length || !(jobs as CustomerJob[]).every(job => currentJobs.some((value: unknown) => {
     if (typeof value !== 'object' || value === null) return false;
     const current = value as Record<string, unknown>;
-    return current.id === job.id && current.request_id === job.request_id && current.version === job.version && current.stage === job.stage && current.order_reference === job.order_reference;
+    return current.id === job.id && current.request_id === job.request_id && current.version === job.version && current.stage === job.stage;
   }))) throw new Error('Activity changed during refresh');
   const termed = (jobs as CustomerJob[]).map(job => {
     const known = terms.get(job.id);

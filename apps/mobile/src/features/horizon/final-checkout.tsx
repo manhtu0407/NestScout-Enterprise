@@ -19,6 +19,7 @@ type SignatureWindow = { deadline: number; summary: string; outcome: SignatureOu
 type Order = {
   state: 'awaiting_payment' | 'review' | 'settled';
   reference: string;
+  order_reference?: string;
   method: Method;
   gross: string;
   payable: string;
@@ -58,6 +59,7 @@ function parseCheckout(value: unknown): Checkout {
   }
   if ((row.state === 'awaiting_payment' || row.state === 'review' || row.state === 'settled')
     && (row.method === 'direct' || row.method === 'enterprise_qr') && typeof row.reference === 'string' && isMoney(row.gross)
+    && (row.order_reference === undefined || typeof row.order_reference === 'string')
     && isMoney(row.payable) && isMoney(row.discount) && (row.worker_earnings === null || isMoney(row.worker_earnings))
     && typeof row.confirmed === 'boolean' && typeof row.sandbox === 'boolean'
     && (row.qr_payload == null || (row.sandbox && typeof row.qr_payload === 'string' && row.qr_payload.startsWith('NS-SYNTHETIC:')))
@@ -271,7 +273,7 @@ export function FinalCheckout({ userId, jobId, audience, caseOpen = false, onOpe
     </RulePanel> : null}
     {collecting ? <Text style={styles.copy}>Khách không phản hồi trong 48 giờ. Chỉ ghi nhận khi bạn đã cầm đủ tiền; nếu chưa nhận được, hãy gửi yêu cầu hỗ trợ.</Text> : null}
     {order ? <>
-      <PaymentReceipt settled={order.state === 'settled'} gross={order.gross} saving={saving} earnings={order.worker_earnings} reference={order.reference} {...(order.receipt ? { receipt: order.receipt } : {})} />
+      <PaymentReceipt settled={order.state === 'settled'} gross={order.gross} saving={saving} earnings={order.worker_earnings} {...(order.order_reference ? { orderReference: order.order_reference } : {})} {...(order.receipt ? { receipt: order.receipt } : {})} />
       {order.sandbox ? <Text style={styles.copy}>Giao dịch thử nghiệm</Text> : null}
       {order.refund ? <View accessibilityLiveRegion="polite"><MoneyRow value={vnd(Number(order.refund.amount))}
         label={(order.refund.state === 'posted' ? 'Đã ghi nhận hoàn tiền' : 'Hoàn tiền đang được xem xét') + (order.sandbox ? ' thử nghiệm' : '')} /></View> : null}

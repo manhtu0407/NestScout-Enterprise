@@ -403,14 +403,14 @@ begin
   assert public.accept_service_quote(recovered_quote,1)=recovered_quote
     and public.accept_service_quote(recovered_quote,1)=recovered_quote, 'Customer approval is explicit and idempotent';
   select id into strict invitation from public.service_invitations i where i.request_id=unpriced_request;
-  assert not exists(select 1 from nestscout_private.service_order_references r where r.request_id=unpriced_request),
-    'The invitation does not allocate an Order Reference';
+  assert (select count(*) from nestscout_private.service_order_references r where r.request_id=unpriced_request)=1,
+    'The invitation adds no second Order Reference';
   perform set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub',worker)::text,true);
   job := public.accept_or_hold_service_invitation(invitation,recovered_quote,1,recovered_quote);
   assert job->>'kind'='job' and public.accept_or_hold_service_invitation(invitation,recovered_quote,1,recovered_quote)=job, job::text;
   assert (select count(*) from public.service_jobs j where j.request_id=unpriced_request)=1
-    and (select count(*) from nestscout_private.service_order_references r where r.request_id=unpriced_request)=1,
-    'Only final Worker confirmation assigns one job and one Order Reference';
+    and (select j.order_reference from public.service_jobs j where j.request_id=unpriced_request)=(select r.order_reference from public.service_requests r where r.id=unpriced_request),
+    'Final Worker confirmation assigns one job under the reference the request was sent with';
   perform set_config('request.jwt.claims','{"role":"service_role"}',true);
   assert public.kael_pricing_recovery(customer,continued_run,unpriced_task,'start',1)->>'status'='unavailable'
     and public.kael_pricing_recovery(customer,continued_run,recovery_task,'issue',1)->>'status'='unavailable',

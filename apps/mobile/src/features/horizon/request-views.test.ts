@@ -112,9 +112,9 @@ test('a customer request shows the service of the work it asks for, air-conditio
 });
 
 test('request views carry derived progress and omit unavailable fields', () => {
-  const views = toRequestViews({ requests: [request], quotes: [quote()], activity: emptyActivity }, now);
+  const views = toRequestViews({ requests: [{ ...request, order_reference: 'NS-7K4M-9Q2D-3C5F' }], quotes: [quote()], activity: emptyActivity }, now);
   expect(views).toHaveLength(1);
-  expect(views[0]).toMatchObject({ id: 'r1', title: 'Sửa vòi nước bồn rửa', service: 'plumbing', status: 'Có báo giá mới', quoteCount: 1, step: 1, createdLabel: '3 giờ trước', meta: 'Gửi 3 giờ trước' });
+  expect(views[0]).toMatchObject({ id: 'r1', orderReference: 'NS-7K4M-9Q2D-3C5F', title: 'Sửa vòi nước bồn rửa', service: 'plumbing', status: 'Có báo giá mới', quoteCount: 1, step: 1, createdLabel: '3 giờ trước', meta: 'Gửi 3 giờ trước' });
   expect(views[0]?.location).toBeUndefined();
   expect(views[0]?.photoCount).toBeUndefined();
   expect(views[0]?.worker).toBeUndefined();

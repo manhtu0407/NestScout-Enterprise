@@ -419,6 +419,8 @@ select is(public.admin_finance_refund_review(current_setting('test.refund_job'):
 select throws_ok($$select public.admin_finance_refund_review(current_setting('test.refund_job')::uuid, p_evidence =>
   'SYNTHETIC-REFUND-' || upper(current_setting('test.refund_review')), p_amount => 200000)$$,
   '42501', 'independent refund reconciliation required', 'The first operator cannot verify refund evidence');
+select ok((select bool_and(item ->> 'order_reference' ~ '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$') from jsonb_array_elements(public.admin_finance_refund_reviews()) item),
+  'The refund queue names every order by its order reference');
 select set_config('test.refund_manual', public.admin_finance_refund_review('99500000-0000-4000-8000-000000000002',
   'Worker funds already used')->>'reference', true);
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"99100000-0000-4000-8000-000000000006","session_id":"99100000-0000-4000-8000-000000000016","is_anonymous":false,"aal":"aal2","amr":[{"method":"password"}]}', true);

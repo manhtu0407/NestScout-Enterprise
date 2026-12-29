@@ -32,6 +32,17 @@ insert into public.service_invitations (id, request_id, quote_id, worker_id, exp
 
 select is((select enabled from nestscout_private.booking_v3_settings), false, 'V3 gate is OFF after migration');
 select ok(not has_table_privilege('authenticated', 'nestscout_private.booking_v3_settings', 'select'), 'Clients cannot read booking settings');
+select set_config('test.sent_reference', (select order_reference from public.service_requests where id = '95100000-0000-4000-8000-000000000001'), true);
+select matches(current_setting('test.sent_reference'), '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$', 'A request carries its order reference from the moment it is sent');
+select throws_ok($$update public.service_requests set order_reference = null where id = '95100000-0000-4000-8000-000000000001'$$,
+  '23514', 'order reference cannot change', 'The reference given at submission cannot be cleared');
+select ok(not has_column_privilege('authenticated', 'public.service_requests', 'order_reference', 'insert, update'), 'Clients cannot choose their own order reference');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select is((select order_reference from public.service_requests where id = '95100000-0000-4000-8000-000000000001'), current_setting('test.sent_reference'), 'The Customer who sent the request reads its reference');
+select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+select is_empty($$select order_reference from public.service_requests where order_reference = current_setting('test.sent_reference')$$, 'Another person cannot look a request up by its reference');
+reset role;
 select ok(not has_table_privilege('authenticated', 'public.service_booking_holds', 'insert'), 'Clients cannot insert holds directly');
 select ok(not has_table_privilege('authenticated', 'public.service_booking_holds', 'update'), 'Clients cannot mark a hold confirmed');
 
@@ -114,7 +125,7 @@ select set_config('test.hold_beta', public.create_booking_hold(
 reset role;
 select is((select count(*)::integer from public.service_booking_holds where state = 'held'), 1, 'A new Worker can hold the request after a release');
 select is((select count(*)::integer from public.service_jobs where request_id = '95100000-0000-4000-8000-000000000001'), 0, 'A held request is not an assigned job');
-select is((select count(*)::integer from nestscout_private.service_order_references where request_id = '95100000-0000-4000-8000-000000000001'), 0, 'A hold reserves no order reference');
+select is((select array_agg(reference) from nestscout_private.service_order_references where request_id = '95100000-0000-4000-8000-000000000001'), array[current_setting('test.sent_reference')], 'A hold adds no second order reference');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
@@ -246,7 +257,7 @@ select set_config('test.order_job', public.accept_service_invitation(
   '95400000-0000-4000-8000-000000000009', '95300000-0000-4000-8000-000000000009', 1)::text, true);
 select set_config('test.order_reference',
   (select order_reference from public.worker_jobs_with_references() where job_id = current_setting('test.order_job')::uuid), true);
-select matches(current_setting('test.order_reference'), '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$', 'Successful booking creates a formatted reference');
+select matches(current_setting('test.order_reference'), '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$', 'The Worker reads a formatted reference on the booked job');
 select is(public.accept_service_invitation(
   '95400000-0000-4000-8000-000000000009', '95300000-0000-4000-8000-000000000009', 1)::text,
   current_setting('test.order_job'), 'Confirmation replay returns the original job');
@@ -256,6 +267,8 @@ select is((select order_reference from public.worker_jobs_with_references() wher
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select is((select order_reference from public.service_jobs where id = current_setting('test.order_job')::uuid),
   current_setting('test.order_reference'), 'The owning Customer reads the same reference');
+select is((select order_reference from public.service_requests where id = '95100000-0000-4000-8000-000000000009'), current_setting('test.order_reference'),
+  'The booked job keeps the reference its request was sent with');
 select set_config('request.jwt.claims', '{"sub":"95000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
 select is_empty($$select order_reference from public.service_jobs where order_reference = current_setting('test.order_reference')$$,
   'Another Worker cannot discover the order by its exact reference');
@@ -276,8 +289,8 @@ alter table public.service_jobs disable trigger service_jobs_set_order_reference
 update public.service_jobs set order_reference = null where id = current_setting('test.order_job')::uuid;
 alter table public.service_jobs enable trigger service_jobs_set_order_reference;
 delete from nestscout_private.service_order_references where request_id = (select request_id from public.service_jobs where id = current_setting('test.order_job')::uuid);
-select is(nestscout_private.backfill_order_references(), 1, 'A job with no reserved reference receives a new one');
-select matches((select order_reference from public.service_jobs where id = current_setting('test.order_job')::uuid), '^NS(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}$',
-  'The backfilled reference is formatted');
+select is(nestscout_private.backfill_order_references(), 1, 'A job whose reservation was lost is backfilled once');
+select is((select order_reference from public.service_jobs where id = current_setting('test.order_job')::uuid), current_setting('test.order_reference'),
+  'The backfill takes the reference from the request and never makes a second one');
 select * from finish();
 rollback;

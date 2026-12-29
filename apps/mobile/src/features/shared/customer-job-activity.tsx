@@ -3,7 +3,6 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { BodyText, ErrorText } from './ui/text';
-import { OrderReference } from './ui/order-reference';
 import { FloatingField } from './ui/floating-field';
 import { DraftRecovery } from './ui/draft-recovery';
 import { consentResume, decideScope, decideSubmission, openAftercare, type CaseOutcome, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
@@ -214,7 +213,6 @@ function CustomerJobDraft({ storageKey, userId, job, submissions, cases, changes
 
   return (
     <>
-      {job.order_reference ? <OrderReference key={job.order_reference} reference={job.order_reference} language={language} /> : null}
       <BodyText>{vi ? `Trạng thái công việc: ${stageVi[job.stage] ?? job.stage}. Xem trạng thái thanh toán riêng.` : `Work stage: ${job.stage}. Check payment status separately.`}</BodyText>
       {job.stage === 'completed' && job.terms ? <WarrantyTerms terms={job.terms} expired={warrantyExpired} vi={vi} /> : null}
       {submissions.map((submission) => (
