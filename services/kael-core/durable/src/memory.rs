@@ -245,6 +245,38 @@ fn rewritten(value: &Value, change: &dyn Fn(&str) -> String) -> Value {
     }
 }
 
+pub(crate) fn stated_address(text: &str) -> Option<String> {
+    static APART: OnceLock<Regex> = OnceLock::new();
+    static ELSEWHERE: OnceLock<Regex> = OnceLock::new();
+    static LEAD: OnceLock<Regex> = OnceLock::new();
+    let spans = address_spans(text);
+    let (mut start, end) = (spans.first()?.0, spans.last()?.1);
+    let apart = APART.get_or_init(|| Regex::new(r"(?i)[.;!?\n]|\b(?:qua|tới|toi|đến|den|sang|về|ve|và|va|với|voi|hoặc|hoac|hay|ra)\b").expect("two places in one message"));
+    if spans.windows(2).any(|pair| pair[1].0 - pair[0].1 > 40 || apart.is_match(&text[pair[0].1..pair[1].0])) { return None; }
+    let opened = text[..start].rfind(['.', ';', '!', '?', '\n']).map_or(0, |at| at + 1);
+    let closed = text[end..].find(['.', ';', '!', '?', '\n']).map_or(text.len(), |at| end + at);
+    let elsewhere = ELSEWHERE.get_or_init(|| Regex::new(r"(?i)\b(?:không phải|khong phai|đừng|cũ|hồi trước|hoi truoc|lần trước|lan truoc|hôm trước|hom truoc|bữa trước|hả|phải không|phai khong|ở đâu|o dau|chi nhánh|chi nhanh|văn phòng|van phong|bên bạn|ben ban)\b").expect("a place that is not the visit"));
+    if elsewhere.is_match(&text[opened..closed]) { return None; }
+    let lead = LEAD.get_or_init(|| Regex::new(r"(?i)(?:\b(?:chung cư|chung cu|căn hộ|can ho|căn|can|phòng|phong|số nhà|so nha|số|tòa|toà|block|đường|hẻm|ngõ|ngách|kiệt)\s+)+$").expect("the words that open an address"));
+    start = lead.find(&text[..start]).map_or(start, |found| found.start());
+    let words: Vec<Word> = split(&text[end..]);
+    let rest = &text[end..];
+    let (mut taken, mut at) = (0, 0);
+    let joined = |from: usize, to: usize| rest[from..to].chars().all(|ch| ch.is_whitespace() || matches!(ch, ',' | '.' | '-'));
+    let district = |at: usize| DISTRICTS.iter().map(|name| name.split(' ').collect::<Vec<_>>()).find(|name| at + name.len() <= words.len() && name.iter().zip(&words[at..]).all(|(part, word)| word.plain == *part)).map(|name| name.len());
+    while at < words.len() && joined(taken, words[at].start) {
+        let plain = words[at].plain.as_str();
+        let numbered = plain.strip_prefix(['q', 'p']).is_some_and(|number| !number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit()));
+        let division = if plain == "thanh" && words.get(at + 1).is_some_and(|word| word.plain == "pho") { 2 } else { usize::from(DIVISIONS.iter().any(|name| normalize(name) == plain)) };
+        let reach = if numbered { 1 } else if let Some(length) = district(at) { length } else if division > 0 && at + division < words.len() && joined(words[at + division - 1].end, words[at + division].start) { division + district(at + division).unwrap_or(1) } else { break };
+        at += reach;
+        taken = words[at - 1].end;
+    }
+    let address = text[start..end + taken].trim();
+    let named = split(address).iter().filter(|word| word.plain.chars().all(|ch| ch.is_ascii_alphabetic())).count();
+    (named >= 2 && address.chars().any(|ch| ch.is_ascii_digit()) && address.chars().count() <= 200 && !address.chars().any(char::is_control)).then(|| address.to_owned())
+}
+
 pub(crate) fn shield(spoken: &Value, content: &Value, known: &Value) -> Value {
     static ISLAND_STREETS: OnceLock<Regex> = OnceLock::new();
     let islands = ISLAND_STREETS.get_or_init(|| Regex::new(r"(?i)\b(?:hoàng|hoang|trường|truong)\s+sa\b").expect("streets named after the islands"));
@@ -389,6 +421,22 @@ mod tests {
 
     fn order(result: &Value) -> Vec<String> {
         recall(result).expect("recall")["response"]["items"].as_array().expect("items").iter().map(|item| item["source_id"].as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn the_address_of_a_visit_is_read_whole_and_a_doubtful_place_is_left_out() {
+        for (text, address) in [
+            ("mai 9h sáng qua bắn giùm mình cái kệ bếp với treo cái rèm phòng khách nha, 2 việc luôn. nhà 88 Trần Hưng Đạo q5, tổng nhiêu tiền vậy", "88 Trần Hưng Đạo q5"),
+            ("12 Lê Lợi quận 1, sáng mai 8h. mà thợ tới coi rồi mình không sửa nữa thì có mất tiền không", "12 Lê Lợi quận 1"),
+            ("nhà mình ở hẻm 45/3 Lê Văn Sỹ, phường 12, quận Phú Nhuận nha, thay 2 ổ cắm", "hẻm 45/3 Lê Văn Sỹ, phường 12, quận Phú Nhuận"),
+            ("qua 56 thảo điền, tp thủ đức sửa máy lạnh", "56 thảo điền, tp thủ đức"),
+            ("nha em o 34 dang van bi, thay voi", "34 dang van bi"),
+        ] {
+            assert_eq!(stated_address(text).as_deref(), Some(address), "{text}");
+        }
+        for text in ["chuyển đồ từ 12 Lê Lợi qua 88 Trần Hưng Đạo", "thay 2 ổ cắm phòng 3", "sửa máy lạnh ở quận 7", "NestScout ở 12 Lê Lợi hả?", "không phải 12 Lê Lợi đâu nha", "giặt sofa 3 chỗ giá 500k", "lần trước làm ở 12 Lê Lợi rồi đó"] {
+            assert_eq!(stated_address(text), None, "{text}");
+        }
     }
 
     #[test]

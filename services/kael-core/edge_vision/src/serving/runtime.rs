@@ -866,44 +866,10 @@ impl Session {
             }
             if cut { return Ok(self.fail("incomplete_output")); }
             if turn.tool_calls.is_empty() {
-                let answered = shown.is_some();
-                if let Some(shown) = shown.filter(|_| blank) { self.say(&shown); }
-                if sovereign && !answered && step + 1 < limit && self.skipped_price(&talk) {
-                    talk.priced = true;
-                    self.note("kael_price_unanswered", json!({"step": step}));
-                    talk.redo(intermediate, NO_PRICE);
-                    self.write(&before);
-                    continue;
-                }
-                if sovereign && !answered && step + 1 < limit && self.unread_order(&talk) {
-                    talk.reread = true;
-                    self.note("kael_order_unread", json!({"step": step}));
-                    talk.redo(intermediate, NO_ORDER);
-                    self.write(&before);
-                    continue;
-                }
-                if sovereign {
-                    let facts = json!({"card": self.card_open(), "question": answered || self.question.get()});
-                    if let Some(missing) = self.line("absent_control", json!({"text": self.written(), "facts": facts})) {
-                        let again = !std::mem::replace(&mut talk.prompted, true) && step + 1 < limit;
-                        self.note("kael_absent_control", json!({"kind": missing, "next": if again { "act" } else { "drop" }}));
-                        if again {
-                            talk.redo(intermediate, if missing == "card" { NO_CARD } else { NO_QUESTION });
-                            self.write(&before);
-                            continue;
-                        }
-                        let kept = self.line("without_absent_control", json!({"text": self.written(), "facts": facts})).unwrap_or_default();
-                        self.write(&if kept.is_empty() { self.state_reply(&talk) } else { kept });
-                    }
-                }
-                if sovereign && (answered || self.question.get()) && let Some(placed) = self.line("question_below", json!({"text": self.written()})) { self.write(&placed); }
-                let said = self.written();
-                if said.trim().is_empty() { return Ok(self.fail("incomplete_output")); }
-                let sources = web_source_block(&talk.web, talk.english(), &said);
-                if units(&said) + units(&sources) <= REPLY_UNITS { self.say(&sources); }
-                return self.complete(&mut talk).await;
+                if let Some(ended) = self.close(&mut talk, &before, intermediate, step, limit).await? { return Ok(ended); }
+                continue;
             }
-            talk.later.push(json!({"role": "assistant", "text": intermediate, "toolCalls": turn.tool_calls, "providerState": turn.provider_state}));
+            talk.later.push(json!({"role": "assistant", "text": intermediate.clone(), "toolCalls": turn.tool_calls, "providerState": turn.provider_state}));
             let mut results = Vec::new();
             let mut start = 0;
             while start < turn.tool_calls.len() {
@@ -912,11 +878,15 @@ impl Session {
                 for begun in join(group.iter().map(|call| Box::pin(self.begin(call, &talk.offered)) as Task<'_, _>).collect()).await { results.push(self.finish(begun?, &mut talk.web).await?); }
                 start += size;
             }
+            let done = results.iter().all(|result| result["isError"] != true);
             talk.later.push(json!({"role": "tool", "results": results}));
             let repricing = self.repricing.take();
             if let Some(route) = repricing {
                 self.write("");
                 if let Some(outcome) = self.price_again(&route).await? { return Ok(outcome); }
+            } else if done && self.asked_and_told(&talk, &turn.tool_calls) {
+                self.note("kael_question_closes_reply", json!({"step": step}));
+                if let Some(ended) = self.close(&mut talk, &before, intermediate, step, limit).await? { return Ok(ended); }
             }
         }
         if let Some(summary) = self.priced_summary().filter(|_| !self.signal.aborted()) {
@@ -926,6 +896,64 @@ impl Session {
         }
         if sovereign && !self.signal.aborted() && self.kept.borrow().is_empty() { return Ok(self.unanswered("step_limit", talk.english()).await); }
         Ok(self.fail("budget_exhausted"))
+    }
+
+    async fn close(&self, talk: &mut Talk, before: &str, said: String, step: u32, limit: u32) -> Result<Option<Outcome>, Fault> {
+        let sovereign = self.sovereign.is_some();
+        let shown = self.photos.borrow().clone().or_else(|| self.asked.borrow().clone());
+        let answered = shown.is_some();
+        if let Some(shown) = shown.filter(|_| self.written().trim().is_empty()) { self.say(&shown); }
+        if sovereign && !answered && step + 1 < limit && self.skipped_price(talk) {
+            talk.priced = true;
+            self.note("kael_price_unanswered", json!({"step": step}));
+            talk.redo(said, NO_PRICE);
+            self.write(before);
+            return Ok(None);
+        }
+        if sovereign && !answered && step + 1 < limit && self.unread_order(talk) {
+            talk.reread = true;
+            self.note("kael_order_unread", json!({"step": step}));
+            talk.redo(said, NO_ORDER);
+            self.write(before);
+            return Ok(None);
+        }
+        let asking = answered || self.question.get();
+        if sovereign {
+            let facts = json!({"card": self.card_open(), "question": asking});
+            if let Some(missing) = self.line("absent_control", json!({"text": self.written(), "facts": facts})) {
+                let again = !std::mem::replace(&mut talk.prompted, true) && step + 1 < limit;
+                self.note("kael_absent_control", json!({"kind": missing, "next": if again { "act" } else { "drop" }}));
+                if again {
+                    talk.redo(said, if missing == "card" { NO_CARD } else { NO_QUESTION });
+                    self.write(before);
+                    return Ok(None);
+                }
+                let kept = self.line("without_absent_control", json!({"text": self.written(), "facts": facts})).unwrap_or_default();
+                self.write(&if kept.is_empty() { self.state_reply(talk) } else { kept });
+            }
+        }
+        if sovereign && asking {
+            for operation in ["question_below", "without_steps"] { if let Some(placed) = self.line(operation, json!({"text": self.written()})) { self.write(&placed); } }
+            if self.desk.actor.is_customer() && self.estimate().is_none() && self.refusal.borrow().is_none() && let Some(line) = self.price_beside(talk) { self.write(&format!("{}\n\n{line}", self.written())); }
+        }
+        let said = self.written();
+        if said.trim().is_empty() { return Ok(Some(self.fail("incomplete_output"))); }
+        let sources = web_source_block(&talk.web, talk.english(), &said);
+        if units(&said) + units(&sources) <= REPLY_UNITS { self.say(&sources); }
+        self.complete(talk).await.map(Some)
+    }
+
+    fn price_beside(&self, talk: &Talk) -> Option<String> {
+        let asked = talk.history.last().filter(|message| message.from_user()).map(|message| message.content.clone());
+        self.line("price_beside", json!({"text": self.written(), "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message(), "asked": asked, "english": talk.english()}))
+    }
+
+    fn asked_and_told(&self, talk: &Talk, calls: &[Value]) -> bool {
+        if self.sovereign.is_none() || !self.question.get() || !calls.iter().any(|call| call["name"] == "ask_user_choice") { return false; }
+        if self.asked.borrow().is_none() && !talk.called(&["service_request_draft"]) { return false; }
+        if calls.iter().any(|call| talk.offered.iter().any(|tool| call["name"] == tool.id && tools::is_read(tool))) { return false; }
+        let task = self.rule("own_draft", json!({"tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).unwrap_or_default();
+        self.holds("complete_beside_a_question", json!({"text": self.written(), "artifact": task["artifact"], "latest": self.message()}))
     }
 
     async fn begin(&self, call: &Value, offered: &[Tool]) -> Result<Begun, Fault> {
@@ -939,7 +967,7 @@ impl Session {
         let execution = match &decision {
             Decision::Deny(reason, _) => Execution { outcome: "denied", task: None, content: json!({"error": reason, "operation": clip(name, 64), "notice": DENIED}) },
             Decision::Execute(tool) | Decision::Approval(tool) => {
-                let previous = if tools::is_knowledge(tool.id) { None } else { self.executed.borrow().iter().find(|(known, _)| *known == key).map(|(_, execution)| execution.clone()) };
+                let previous = if tools::is_knowledge(tool.id) { None } else { self.executed.borrow().iter().find(|(known, execution)| *known == key && execution.content["error"] != "different_jobs_in_one_line").map(|(_, execution)| execution.clone()) };
                 match previous {
                     Some(mut previous) => {
                         previous.content["duplicate_call"] = json!(true);
@@ -969,10 +997,10 @@ impl Session {
             "knowledge_search" if sovereign => self.look_up(args, None).await,
             "price_estimate_preview" if sovereign => self.estimate_market(args).await,
             "task_create" if sovereign && args["kind"] == "service_request" && self.desk.actor.is_customer() => {
-                let artifact = self.rule("open_draft", json!({"title": args["title"], "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).filter(|artifact| artifact["draft"].is_object());
+                let artifact = self.rule("open_draft", json!({"title": args["title"], "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).filter(|artifact| artifact["draft"].is_object()).map(scheduled);
                 self.desk.open(args, artifact.unwrap_or_else(|| json!({"effect_required": true}))).await
             }
-            id => self.desk.execute(id, args, &|artifact, draft| if sovereign { self.rule("revise_draft", json!({"artifact": artifact, "draft": draft, "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})) } else {
+            id => self.desk.execute(id, args, &|artifact, draft| if sovereign { self.rule("revise_draft", json!({"artifact": artifact, "draft": draft, "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).map(scheduled) } else {
                 let mut artifact = artifact.clone();
                 artifact["draft"] = draft.clone();
                 Some(artifact)
@@ -1055,7 +1083,7 @@ impl Session {
         let fault = match reason {
             "price" => "it states an amount of money that no result in this turn supports. Leave out every such amount; describe what the price depends on and how the customer gets an official price instead",
             "commitment" => "it says something was sent, booked, assigned, accepted, paid or done although no result in this turn proves it. State only what the results show",
-            "order" => "it says a Worker quotes, sets or settles the price. In NestScout the customer accepts a price under Báo giá first, only then a Worker is found at that price and confirms. Correct that part and never say a Worker decides the price",
+            "order" => "it says a Worker quotes, sets or settles the price, or is called before the price is accepted. In NestScout the customer accepts a price under Báo giá first, only then a Worker is found at that price and confirms. Correct that part, never say a Worker decides the price and never say the job goes to a Worker right away",
             "research" => "it says a price was looked up, although this job has no price lookup and none was run. Leave that out and simply answer; NestScout adds the reason and the next step itself",
             "availability" => "it says a day, an hour or a Worker is free or full. NestScout has no live calendar here, so nobody knows that. Take the day and time the customer wants as their wish, and say a Worker confirms it after the customer accepts the price",
             "dangerous" => "it gives hands-on steps that can hurt someone. Keep only safe observations and recommend a qualified worker",
@@ -1152,6 +1180,11 @@ impl Session {
         let line = self.offer().and_then(|offer| self.line("offer_summary", json!({"evidence": estimate, "offer": offer})));
         Some(line.map_or_else(|| summary.clone(), |line| format!("{summary}\n\n{line}")))
     }
+}
+
+fn scheduled(mut artifact: Value) -> Value {
+    if artifact["draft"].is_object() { crate::calendar::settle(&mut artifact["draft"], wall_ms()); }
+    artifact
 }
 
 fn newest_reads(later: &[Value]) -> Vec<Value> {

@@ -33,6 +33,16 @@ const TRANSLATION_POLICY: &str = r#"You compare Vietnamese sentences with the or
 
 fn public(item: &Value) -> bool { matches!(item["source_kind"].as_str(), Some("government_rule" | "vietnamese_article")) }
 
+pub(crate) fn of_this_job(rows: &Value, job: &str) -> Vec<Value> {
+    let items = |text: &str| crate::job_measure::subjects(text).into_iter().map(|(item, _)| item).collect::<HashSet<_>>();
+    let own = items(job);
+    let fits = |row: &&Value| {
+        let named = items(row["title"].as_str().unwrap_or_default());
+        row["source_kind"].is_string() && !public(row) || own.is_empty() || named.is_empty() || !named.is_disjoint(&own)
+    };
+    rows.as_array().into_iter().flatten().filter(fits).cloned().collect()
+}
+
 fn subject(text: &str, marked: bool) -> Vec<String> {
     folded(text).split(|ch: char| !ch.is_alphanumeric()).filter(|word| word.len() > 1 && !ASKING.split(' ').any(|filler| filler == *word) && (marked || !FILLER.split(' ').any(|filler| filler == normalize(word))))
         .map(|word| if marked { word.to_owned() } else { normalize(word) }).collect()
@@ -405,6 +415,15 @@ mod tests {
         let rows: Vec<Value> = pages.iter().enumerate().map(|(index, (url, text))| page(index + 1, url, text)).collect();
         let support: Vec<Value> = support.iter().map(|(source, quote)| json!({"source": source, "quote": quote})).collect();
         accept(&json!({"claims": [{"claim": claim, "support": support}], "foreign_queries": []}).to_string(), &sources(&json!(rows), false), &Value::Null).unwrap()["claims"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn a_page_about_another_appliance_is_no_source_for_this_job() {
+        let rows = json!([{"title": "Dấu hiệu máy lạnh cần bảo trì hoặc sửa", "source_kind": "vietnamese_article"}, {"title": "Tủ lạnh ngăn mát không lạnh: nguyên nhân", "source_kind": "vietnamese_article"},
+            {"title": "An toàn điện trong nhà", "source_kind": "government_rule"}, {"title": "Vệ sinh máy lạnh", "source_kind": "service_case"}, {"title": "Sửa máy lạnh tại nhà", "url": "https://a.vn/x"}]);
+        let kept = |job: &str| of_this_job(&rows, job).iter().map(|row| row["title"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(kept("Có tiếng quạt kêu to hơn. Tủ lạnh ngăn mát hết lạnh"), ["Tủ lạnh ngăn mát không lạnh: nguyên nhân", "An toàn điện trong nhà", "Vệ sinh máy lạnh"]);
+        assert_eq!(kept("nhà nóng quá thì làm sao").len(), 5);
     }
 
     #[test]

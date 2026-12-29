@@ -105,13 +105,30 @@ pub(crate) fn meant(message: &str, now: i64) -> String {
     format!(" In the latest message {}.", days.join(", "))
 }
 
+fn weekday(text: &str, now: i64) -> Option<i64> {
+    static BARE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^mai(?:[^\p{L}]|$)").expect("tomorrow on its own"));
+    static NAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r"(?i)(?:^|[^\p{L}])(?:(?:thứ|thu) ?(hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay|[2-7])|(chủ nhật|chu nhat|cn))(?:[^\p{L}\p{N}]|$)").expect("a day of the week"));
+    static LATER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:tuần|tuan) (?:sau|tới|toi)").expect("the week after"));
+    if BARE.is_match(text) { return Some(1); }
+    let mut said = NAMED.captures_iter(text).filter_map(|found| Some(match found.get(1).map(|day| day.as_str().to_lowercase()) {
+        None => { found.get(2)?; 6 }
+        Some(day) => match day.as_str() { "hai" | "2" => 0, "ba" | "3" => 1, "tư" | "tu" | "4" => 2, "năm" | "nam" | "5" => 3, "sáu" | "sau" | "6" => 4, _ => 5 },
+    }));
+    let (Some(day), None) = (said.next(), said.next()) else { return None };
+    let today = (civil(now).1 + 3).rem_euclid(7);
+    let ahead: i64 = (day - today).rem_euclid(7);
+    if LATER.is_match(text) { return Some(7 - today + day); }
+    (ahead > 0).then_some(ahead)
+}
+
 pub(crate) fn dated(text: &str, now: i64) -> String {
     static NEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(
         r"(?i)(?:^|[^\p{L}])(?:(hôm nay|hom nay|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi) nay)|((?:ngày|ngay|sáng|sang|trưa|trua|chiều|chieu|tối|toi) mai)|((?:ngày |ngay |sáng |sang |chiều |chieu |tối |toi )?(?:mốt|ngày kia|ngay kia)))(?:[^\p{L}]|$)").expect("a day near today"));
     let text = text.trim();
     if text.is_empty() || text.chars().filter(|letter| *letter == '/').count() > 0 || text.contains("20") && text.contains('-') { return text.to_owned(); }
-    let Some(found) = NEAR.captures(text) else { return text.to_owned() };
-    let days = (1..=3).find(|index| found.get(*index).is_some()).map_or(0, |index| index as i64 - 1);
+    let near = NEAR.captures(text).map(|found| (1..=3).find(|index| found.get(*index).is_some()).map_or(0, |index| index as i64 - 1));
+    let Some(days) = near.or_else(|| weekday(text, now)) else { return text.to_owned() };
     format!("{text} ({})", named(now + days * DAY_MS))
 }
 
@@ -137,14 +154,16 @@ mod tests {
     fn near_days_become_dates_and_days_behind_today_are_refused() {
         assert!(today(NOW).starts_with("Today's date: 2026-12-28 (Asia/Ho_Chi_Minh). It is 08:00 on Thứ Hai 28/12/2026."), "{}", today(NOW));
         for (said, kept) in [("9 giờ sáng mai", "9 giờ sáng mai (Thứ Ba 29/12/2026)"), ("chiều nay 3h", "chiều nay 3h (Thứ Hai 28/12/2026)"), ("mốt", "mốt (Thứ Tư 30/12/2026)"),
-            ("Thứ Ba 29/12/2026, sáng mai", "Thứ Ba 29/12/2026, sáng mai"), ("cuối tuần", "cuối tuần"), ("", "")] {
+            ("Thứ Ba 29/12/2026, sáng mai", "Thứ Ba 29/12/2026, sáng mai"), ("cuối tuần", "cuối tuần"), ("", ""), ("mai 9h sáng", "mai 9h sáng (Thứ Ba 29/12/2026)"),
+            ("9h sáng thứ 4", "9h sáng thứ 4 (Thứ Tư 30/12/2026)"), ("sau 17 giờ thứ bảy", "sau 17 giờ thứ bảy (Thứ Bảy 02/01/2027)"), ("chiều chủ nhật", "chiều chủ nhật (Chủ Nhật 03/01/2027)"),
+            ("thứ ba tuần sau", "thứ ba tuần sau (Thứ Ba 05/01/2027)"), ("sáng thứ 2", "sáng thứ 2"), ("thứ 4 hoặc thứ 5", "thứ 4 hoặc thứ 5")] {
             assert_eq!(dated(said, NOW), kept);
             assert!(!passed(&dated(said, NOW), NOW), "{said}");
         }
         for (said, gone) in [("Thứ Bảy 26/12/2026 9h", true), ("27-12-2026", true), ("2026-12-27", true), ("28/12", false), ("02/01", false), ("29/12/2026", false), ("26/12 hoặc 30/12", false), ("9 giờ", false)] {
             assert_eq!(passed(said, NOW), gone, "{said}");
         }
-        for (said, saved, missing) in [("mai 9h", "mai 9h", json!([])), ("sáng mai", "sáng mai (Thứ Ba 29/12/2026)", json!([])), ("Thứ Bảy 26/12/2026", "", json!(["preferred_time"]))] {
+        for (said, saved, missing) in [("mai 9h", "mai 9h (Thứ Ba 29/12/2026)", json!([])), ("sáng mai", "sáng mai (Thứ Ba 29/12/2026)", json!([])), ("Thứ Bảy 26/12/2026", "", json!(["preferred_time"]))] {
             let mut draft = json!({"preferred_time": said, "missing": []});
             assert_eq!(settle(&mut draft, NOW), !missing.as_array().unwrap().is_empty(), "{said}");
             assert_eq!((&draft["preferred_time"], &draft["missing"]), (&json!(saved), &missing), "{said}");

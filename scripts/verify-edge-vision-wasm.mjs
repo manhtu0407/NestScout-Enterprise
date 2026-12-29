@@ -911,7 +911,25 @@ const promised = await repaint.send({ type: 'message', text: peeling }, ['Sơn �
 assert.match(repaint.seen[0].system, /90 ngày với sơn và chống thấm/);
 assert.equal(promised.text, 'Sơn được bảo hành 90 ngày kể từ lúc nghiệm thu. Mình ghi cuối tuần theo ý bạn, thợ xác nhận sau khi bạn chấp nhận giá.');
 assert.match(JSON.stringify(repaint.seen[1].messages), /has no live calendar/);
+const shelf = await unlisted({ price: 'now', ask: ['item'] });
+const shelfQuestion = ['ask_user_choice', { topic: 'item', job: 'Lắp kệ bếp và treo rèm phòng khách', question: 'Kệ và rèm bạn đã có sẵn chưa?', options: ['Có sẵn cả hai', 'Chưa có'] },
+  'Mình ghi lắp kệ bếp và treo rèm phòng khách, 9h sáng mai tại 88 Trần Hưng Đạo, quận 5. Sau đó mình xem tiếp cho bạn.'];
+const hung = await shelf.send({ type: 'message', text: 'mai 9h sáng qua bắn giùm mình cái kệ bếp với treo cái rèm phòng khách nha, 2 việc luôn. nhà 88 Trần Hưng Đạo q5, tổng nhiêu tiền vậy' }, [shelfQuestion, shelfQuestion]);
+assert.equal(hung.text, 'Mình ghi lắp kệ bếp và treo rèm phòng khách, 9h sáng mai tại 88 Trần Hưng Đạo, quận 5.\n\nVề giá: mình chưa có bảng giá cho việc này. Gửi yêu cầu xong, nhân viên NestScout sẽ báo giá để bạn xem và chấp nhận trước khi tìm thợ.');
+const [shelfTask] = shelf.db.tasks.values();
+assert.deepEqual([shelfTask.artifact.draft.location, shelfTask.artifact.draft.preferred_time, shelfTask.artifact.draft.missing], ['88 Trần Hưng Đạo q5', 'mai 9h sáng (Thứ Tư 09/12/2026)', []]);
+assert.equal(hung.events.filter(event => event.type === 'question').length, 1);
+const unsavedPlace = await unlisted({ ask: ['item'] });
+await unsavedPlace.send({ type: 'message', text: 'chở giùm cái kệ từ 12 Lê Lợi qua 88 Trần Hưng Đạo' }, [
+  ['ask_user_choice', { topic: 'item', job: 'Chở một cái kệ', question: 'Kệ dài cỡ bao nhiêu vậy bạn?', options: ['Dưới 1 m', 'Trên 1 m'] }, 'Mình đã ghi địa chỉ lấy ở 12 Lê Lợi và giao tới 88 Trần Hưng Đạo.'], 'Mình sẽ lưu cả hai địa chỉ khi bạn trả lời xong.']);
+assert.match(JSON.stringify(unsavedPlace.seen.at(-1).messages), /save it now with service_request_draft/);
+const coldFridge = await unlisted({ price: 'none' });
+const rushed = await coldFridge.send({ type: 'message', text: 'tủ lạnh ngăn mát hết lạnh, sửa giúp mình' }, ['Mình soạn yêu cầu sửa tủ lạnh rồi gửi thợ liền cho bạn.',
+  'Mình soạn yêu cầu sửa tủ lạnh. Bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ.']);
+assert.equal(rushed.text, 'Mình soạn yêu cầu sửa tủ lạnh. Bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ.');
+assert.match(coldFridge.seen[0].system, /answer yes, it can be sent/);
 console.log('An unlisted job keeps its draft from the first turn, says each thing once, knows the warranty and never promises a free day');
+console.log('A price asked beside a question is answered, a stated address and hour are saved first, and no worker is called before the price');
 const photoBuild = (photos, draft, now, checkedAt) => kael.evaluate('image.photos', { photos: photos.map(base64), draft, now, checkedAt });
 const photoDraft = { description: 'Vòi bếp rỉ nước', service_id: 'water' };
 for (const count of [1, 2, 3]) {
@@ -1098,7 +1116,7 @@ const approvedRule = { status: 'matched', method: 'lexical', items: [{ ...dripKn
 const known = await askWeb({ knowledge: approvedRule, search: () => assert.fail('The approved source was enough'), extract: () => assert.fail('No page to read') });
 assert.match(known.text, /\n\nNguồn web đã tra cứu:\n- \[Máy lạnh chảy nước: quy định thoát nước\]\(https:\/\/moc\.gov\.vn\/quy-dinh/);
 assert.equal('web_evidence' in known.evidence, false);
-const speed = 40;
+const speed = 20;
 const hurried = async turn => {
   const [read, later] = [performance.now.bind(performance), setTimeout];
   const began = read();

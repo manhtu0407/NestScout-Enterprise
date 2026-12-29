@@ -166,7 +166,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "understanding_guidance" => {
             let artifact = understanding::meant(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())
                 .map_or(Value::Null, |task| task["artifact"].clone());
-            Some(json!(understanding::guidance(&understanding::seeded(&artifact, &input["reading"], input["latest"].as_str().unwrap_or_default()), &input["reading"])))
+            Some(json!(understanding::guidance(&understanding::seeded(&artifact, &input["reading"], input["latest"].as_str().unwrap_or_default()), &input["reading"], input["latest"].as_str().unwrap_or_default())))
         }
         "understanding_next" => {
             let task = understanding::meant(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())?;
@@ -183,6 +183,11 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             && input["evidence"]["observed_bands"].as_array().is_some_and(|bands| bands.len() > 1))),
         "market_summary" => Some(json!(render_market_summary(&input["evidence"])?)),
         "market_summary_after" => Some(json!(crate::phrasing::price_line(&render_market_summary(&input["evidence"])?, input["evidence"]["reason"].as_str().unwrap_or_default(), input["reply"].as_str()?)?)),
+        "own_draft" => Some(understanding::meant(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())?.clone()),
+        "without_steps" => Some(json!(crate::phrasing::without_steps(input["text"].as_str()?))),
+        "complete_beside_a_question" => Some(json!(crate::phrasing::complete_beside_a_question(input["text"].as_str()?) && !understanding::unsaved(&input["artifact"], input["latest"].as_str()?))),
+        "price_beside" => Some(json!(understanding::price_beside(input, input["conversation"].as_str()?)?)),
+        "job_sources" => Some(json!(source_check::of_this_job(&input["rows"], &understanding::job_words(input, input["conversation"].as_str().unwrap_or_default())))),
         "said_once" => Some(json!(crate::phrasing::said_once(input["earlier"].as_str()?, input["later"].as_str()?))),
         "customer_terms" => Some(json!(crate::customer_terms::asked_about(input["latest"].as_str()?)?)),
         "customer_terms_guidance" => Some(json!(crate::customer_terms::guidance(input["latest"].as_str()?)?)),

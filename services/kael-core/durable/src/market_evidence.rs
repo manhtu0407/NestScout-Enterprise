@@ -1331,6 +1331,9 @@ fn recovery_scope(artifact: &Value) -> Result<(&'static Scope, u64), &'static st
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn staff_quotes(artifact: &Value) -> bool { matches!(recovery_scope(artifact), Err("unsupported_service_scope")) }
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn price_waits_for(artifact: &Value) -> Option<&'static str> {
     match recovery_scope(artifact) {
         Err("quantity_not_confirmed_in_request") if !artifact["understanding"]["price_job"]["quantity"].is_u64() => Some("quantity"),
@@ -1502,7 +1505,7 @@ pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static st
     const LOOKED_UP: [&str; 11] = ["lan tra nay", "da tra gia", "da tra cuu gia", "tra khong ra", "khong ra so", "chua tra duoc muc gia", "chua tra ra", "khong tim thay gia", "chua tim thay gia", "chua tim duoc gia", "khong tim duoc gia"];
     let state = facts["job_state_read"] == true;
     let submitted = facts["request_submitted"] == true;
-    if facts["price_comes_first"] == true && worker_sets_the_price(text) { return Some("order"); }
+    if facts["price_comes_first"] == true && (worker_sets_the_price(text) || crate::phrasing::sends_a_worker_first(text)) { return Some("order"); }
     if facts["no_calendar"] == true && crate::phrasing::promises_a_free_slot(text) { return Some("availability"); }
     if facts["price_lookup_refused"] == true && LOOKED_UP.iter().any(|words| has_phrase(&normalize(text), words)) { return Some("research"); }
     for sentence in normalize(&text.replace(" nhưng ", ", ")).split(['.', '!', '?', '\n', ';']) {

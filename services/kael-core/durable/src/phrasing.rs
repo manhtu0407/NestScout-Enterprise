@@ -42,11 +42,44 @@ fn repeated(sentence: &str, later: &[String]) -> bool {
     shared * 100 >= distinct.len() * 85 && close * 100 >= own.len() * 45
 }
 
+fn announces_a_step(sentence: &str) -> bool {
+    static STEP: OnceLock<Regex> = OnceLock::new();
+    static SUBSTANCE: OnceLock<Regex> = OnceLock::new();
+    let step = STEP.get_or_init(|| Regex::new(r"^[^\p{L}\p{N}]*(?:(?:vâng|dạ|ok|oke|okay|được|rồi|à|ừ)[,.! ]+)*(?:(?:bây giờ|giờ|trước tiên|đầu tiên|tiếp theo|sau đó|rồi),? )?(?:để )?(?:mình|kael|em) (?:sẽ |đang |xin |đi |cần )?(?:(?:nhờ|hỏi|báo) nestscout|xem|kiểm tra|tra|tìm|đọc lại|mở lại|rà lại|hỏi (?:thêm|giờ|ngày|lại|tiếp))\b").expect("a step that is only announced"));
+    let substance = SUBSTANCE.get_or_init(|| Regex::new(r"[0-9?]|\b(?:không|chưa|khi|nếu|xong|vì|nhưng|thấy|được|ra|mới)\b").expect("more than an announcement"));
+    let said = written(sentence);
+    let started = step.find(&said).map(|found| found.end());
+    started.is_some_and(|end| !substance.is_match(&said[end..])) && spoken(sentence).len() <= 24
+}
+
+pub(crate) fn without_steps(text: &str) -> String {
+    let kept: String = sentences(text).into_iter().filter(|sentence| !announces_a_step(sentence)).collect();
+    if kept.trim().is_empty() { text.to_owned() } else { kept.trim().to_owned() }
+}
+
+pub(crate) fn complete_beside_a_question(text: &str) -> bool {
+    let told: String = sentences(text).into_iter().filter(|sentence| !announces_a_step(sentence)).collect();
+    spoken(&told).len() >= 8
+}
+
+pub(crate) fn mentions_a_price(text: &str) -> bool {
+    static PRICE: OnceLock<Regex> = OnceLock::new();
+    PRICE.get_or_init(|| Regex::new(r"\b(?:giá|chi phí|tiền|phí|vnd|đồng)\b").expect("a price in the reply")).is_match(&written(text))
+}
+
+pub(crate) fn sends_a_worker_first(text: &str) -> bool {
+    static FIRST: OnceLock<Regex> = OnceLock::new();
+    static AFTER: OnceLock<Regex> = OnceLock::new();
+    let first = FIRST.get_or_init(|| Regex::new(r"\b(?:mình|kael)\b[^.!?;]*?\b(?:gửi|chuyển|gọi|kêu|cử|điều|tìm|báo)(?: [^\s,;:]+){0,5} thợ(?: [^\s,;:]+){0,3} (?:liền|ngay|luôn|lập tức)\b").expect("a worker called before the price"));
+    let after = AFTER.get_or_init(|| Regex::new(r"\b(?:chấp nhận|duyệt|đồng ý|chốt giá|sau khi|nếu|không|chưa)\b").expect("a worker called at the right step"));
+    sentences(&written(text)).into_iter().any(|sentence| first.is_match(sentence) && !after.is_match(sentence))
+}
+
 pub(crate) fn said_once(earlier: &str, later: &str) -> String {
     let later = later.trim();
     if later.is_empty() { return earlier.to_owned(); }
     let known = spoken(later);
-    let kept: String = sentences(earlier).into_iter().filter(|sentence| !repeated(sentence, &known)).collect();
+    let kept: String = sentences(earlier).into_iter().filter(|sentence| !repeated(sentence, &known) && !announces_a_step(sentence)).collect();
     let kept = kept.trim();
     if kept.is_empty() { later.to_owned() } else { format!("{kept}\n\n{later}") }
 }
@@ -88,6 +121,26 @@ mod tests {
         assert_eq!(said_once(other, "Mình đã gửi yêu cầu sửa máy giặt."), format!("{other}\n\nMình đã gửi yêu cầu sửa máy giặt."));
         assert_eq!(said_once("Máy lạnh 1 đã có giá 350.000 VND. Mình soạn yêu cầu nhé.", "Máy lạnh đã có giá. Mình soạn yêu cầu nhé."), "Máy lạnh 1 đã có giá 350.000 VND.\n\nMáy lạnh đã có giá. Mình soạn yêu cầu nhé.");
         assert_eq!(said_once("Xem thêm tại https://a.vn/khoa-ket.", "Bạn xem thêm tại https://a.vn/khoa-ket nhé."), "Xem thêm tại https://a.vn/khoa-ket.\n\nBạn xem thêm tại https://a.vn/khoa-ket nhé.");
+    }
+
+    #[test]
+    fn a_step_that_is_only_announced_leaves_the_reply_and_a_thought_beside_it_stays() {
+        let answer = "Yêu cầu sửa khóa đã sẵn sàng, bạn trượt thẻ để gửi.";
+        assert_eq!(said_once("Mình sẽ nhờ NestScout tìm giá cho đúng yêu cầu này.", answer), answer);
+        assert_eq!(said_once("Dạ, để mình kiểm tra lại yêu cầu của bạn nhé.\n\nMáy giặt không xả nước thường do lưới lọc bị kẹt.", answer), format!("Máy giặt không xả nước thường do lưới lọc bị kẹt.\n\n{answer}"));
+        for kept in ["Mình sẽ không gửi gì khi bạn chưa đồng ý.", "Mình kiểm tra rồi, bản nháp chưa có địa chỉ.", "Mình tra giá luôn nhé?", "Mình tìm được giá công từ 150.000 VND."] {
+            assert_eq!(said_once(kept, answer), format!("{kept}\n\n{answer}"));
+        }
+        assert_eq!(without_steps("Bạn cho mình địa chỉ nhà nhé. Sau đó mình hỏi giờ bạn muốn thợ tới."), "Bạn cho mình địa chỉ nhà nhé.");
+        assert_eq!(without_steps("Để mình xem thêm nhé."), "Để mình xem thêm nhé.");
+        assert!(complete_beside_a_question("Ngăn đá còn đông thì chưa chắc hư ga. Để mình hỏi thêm một ý."));
+        assert!(!complete_beside_a_question("Để mình hỏi thêm một ý về tủ lạnh nhà bạn nhé."));
+    }
+
+    #[test]
+    fn a_worker_is_never_called_before_the_price_is_accepted() {
+        for text in ["Sau đó mình xem giá và mở phiếu gửi thợ liền.", "Mình gửi yêu cầu này cho thợ ngay nhé.", "Kael tìm thợ gần bạn ngay bây giờ."] { assert!(sends_a_worker_first(text), "{text}"); }
+        for text in ["Bạn chấp nhận giá rồi NestScout tìm thợ ngay.", "Mình chưa gửi cho thợ nào ngay lúc này.", "Bạn rút phích cắm rồi gọi thợ ngay.", "Mình gửi yêu cầu đi, bạn duyệt giá xong là có thợ ngay."] { assert!(!sends_a_worker_first(text), "{text}"); }
     }
 
     #[test]

@@ -88,7 +88,7 @@ impl Session {
         let Some(technical) = self.sovereign.as_ref().and_then(|sovereign| sovereign.technical.as_ref()) else { return Ok(()) };
         let Some(results) = technical.search(queries, &texts(&plan[if official { "official_domains" } else { "domains" }]), official, clock).await else { return Ok(()) };
         if clock.aborted() { return Err(Fault::Halt(Halt::Aborted)); }
-        let pages = list(&self.rule("web_sources", json!({"results": results, "official": official})).unwrap_or_default());
+        let pages = list(&self.rule("web_sources", json!({"results": self.of_this_job(&json!(results), question), "official": official})).unwrap_or_default());
         *pages_read.borrow_mut() += pages.len();
         let shown: Vec<Value> = pages.iter().map(|page| json!({"source": page["source"], "title": page["title"], "text": page["text"]})).collect();
         let verdict = self.judge("source_check", text_or(&plan["extract"], ""), &json!({"question": question, "pages": shown}), CLAIM_TOKENS, false, clock).await?;
@@ -128,7 +128,12 @@ impl Session {
         Ok(claims)
     }
 
+    fn of_this_job(&self, rows: &Value, question: &str) -> Value {
+        self.rule("job_sources", json!({"rows": rows, "query": question, "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).unwrap_or_else(|| rows.clone())
+    }
+
     async fn with_web(&self, query: &Value, mut content: Value) -> Result<Value, Fault> {
+        if content["items"].is_array() { content["items"] = self.of_this_job(&content["items"], &words(query)); }
         let items = list(&content["items"]);
         self.items.borrow_mut().extend(items.iter().cloned());
         let open = self.claims.borrow().is_none() && self.sovereign.as_ref().is_some_and(|sovereign| sovereign.technical.is_some());
@@ -414,8 +419,8 @@ impl Session {
         self.question.set(true);
         *self.asked.borrow_mut() = asked["prompt"].as_str().map(str::to_owned);
         let draft = &asked["artifact"]["draft"];
-        Ok(Execution::ok(json!({"status": "shown_to_user", "question": asked["prompt"], "price_route": self.line("submission_price_summary", json!({"artifact": asked["artifact"]})), "saved": {"location": text_or(&draft["location"], ""), "preferred_time": text_or(&draft["preferred_time"], "")},
-            "notice": "The question is on screen right below your reply, so never call it the question above. End this reply now with at most one short sentence and wait for the answer. Say an address or a time is recorded only when it is under saved."}), id_of(&saved)))
+        Ok(Execution::ok(json!({"status": "shown_to_user", "task_id": saved["id"], "question": asked["prompt"], "price_route": self.line("submission_price_summary", json!({"artifact": asked["artifact"]})), "saved": {"location": text_or(&draft["location"], ""), "preferred_time": text_or(&draft["preferred_time"], "")},
+            "notice": "The question is on screen right below your reply, so never call it the question above. End this reply now with at most one short sentence and wait for the answer. Say an address or a time is recorded only when it is under saved; when the customer gave one that is missing there, save it now with service_request_draft and this task_id, without asking for it again."}), id_of(&saved)))
     }
 
     pub async fn first_things_first(&self, tool: &str, args: &Value) -> Result<Option<Execution>, Fault> {
