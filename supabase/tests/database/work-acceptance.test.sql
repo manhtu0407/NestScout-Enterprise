@@ -17,7 +17,7 @@ insert into nestscout_private.worker_dispatch_eligibility (user_id, basis, activ
 
 insert into public.service_requests (id, owner_id, submission_key, description)
 select ('10000000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-4000-8000-0000000000a1',
-  ('20000000-0000-4000-8000-00000000000' || n)::uuid, 'Completion fixture'
+  ('20000000-0000-4000-8000-00000000000' || n)::uuid, case n when 1 then 'Sơn lại phòng ngủ' else 'Completion fixture' end
 from generate_series(1, 3) n;
 insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
 select ('30000000-0000-4000-8000-00000000000' || n)::uuid, ('10000000-0000-4000-8000-00000000000' || n)::uuid,
@@ -142,6 +142,14 @@ select is((select count(*)::integer from cron.job where jobname = 'nestscout-sub
 
 select is(nestscout_private.service_warranty(s), w, 'Warranty period of ' || s) from (values ('electric', interval '30 days'), ('paint', interval '90 days'),
   ('house-cleaning', interval '48 hours'), ('sofa', interval '48 hours')) x (s, w);
+select is(nestscout_private.request_warranty(s, d), w, 'Warranty promised for ' || d) from (values
+  ('minor-repair', 'Sơn lại tường phòng ngủ 15m2 bị bong tróc', interval '90 days'), ('other', 'son lai cong sat', interval '90 days'),
+  ('water', 'Chống thấm trần nhà vệ sinh', interval '90 days'), (null, 'Cần sơn phòng khách', interval '90 days'),
+  ('minor-repair', 'Cửa sơn trắng bị kẹt khóa', interval '30 days'), ('minor-repair', 'Treo tivi sau khi sơn lại tường', interval '30 days'),
+  ('minor-repair', 'Trám lỗ khoan, không cần sơn lại tường', interval '30 days'), ('electric', 'Lắp đèn, tường mới sơn lại', interval '30 days'),
+  ('house-cleaning', 'Dọn nhà mới sơn lại phòng', interval '48 hours')) x (s, d, w);
+select ok((select warranty_until between now() + interval '89 days' and clock_timestamp() + interval '90 days' from public.service_jobs
+  where id = '50000000-0000-4000-8000-000000000001'), 'Finished painting work keeps the longer warranty even when it was filed as a small repair');
 select ok((select warranty_until between now() + interval '29 days' and clock_timestamp() + interval '30 days' from public.service_jobs
   where id = '50000000-0000-4000-8000-000000000003'), 'Completion starts the warranty');
 update public.service_jobs set warranty_until = clock_timestamp() - interval '1 minute' where id in ('50000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000003');
