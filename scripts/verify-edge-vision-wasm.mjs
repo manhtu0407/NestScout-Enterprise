@@ -892,7 +892,7 @@ assert.match(uncountedOnSend.sent.text, /\n\nKael chưa tự tính được giá
 const unsafeOnSend = await sendJob([], dripJob, { photo_danger: 'scorch' });
 assert.equal(unsafeOnSend.queries.length, 0);
 assert.match(unsafeOnSend.card, /Thợ cần kiểm tra trực tiếp nên Kael không tra giá\. Gửi xong, nhân viên NestScout sẽ báo giá/);
-assert.match(unsafeOnSend.sent.text, /Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu\.$/);
+assert.match(unsafeOnSend.sent.text, /Thợ cần kiểm tra trực tiếp; nhân viên NestScout sẽ xem yêu cầu này và báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ\.$/);
 console.log('A sent request is priced in the same step, and a job without a price says what to do next');
 const unlisted = fields => openChat({ features: null, now: december, draft: null, opening: null, judge: (role, body) => role === 'admission'
   ? JSON.stringify({ scope: 'service', service: 'minor-repair', danger: 'none', price: 'after', ask: [], search: [], ...fields }) : role === 'audit' && fields.audited ? fields.audited(JSON.parse(body.messages.at(-1).content)) : undefined });
@@ -928,6 +928,11 @@ const rushed = await coldFridge.send({ type: 'message', text: 'tủ lạnh ngăn
   'Mình soạn yêu cầu sửa tủ lạnh. Bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ.']);
 assert.equal(rushed.text, 'Mình soạn yêu cầu sửa tủ lạnh. Bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ.');
 assert.match(coldFridge.seen[0].system, /answer yes, it can be sent/);
+const keysKept = await unlisted({ price: 'none', audited: input => /Phí đi lại và kiểm tra/.test(input.verified_terms) && /Bảo hành/.test(input.verified_terms) ? 'allow' : 'deny commitment' });
+const unwritten = await keysKept.send({ type: 'message', text: 'tủ lạnh hết lạnh, mà mình đi vắng thì gửi chìa khóa cho thợ được không' }, ['Mình chưa có chính sách nào của NestScout cho trường hợp này.',
+  'Điều khoản chưa nói tới việc gửi chìa khóa. Bạn hỏi nhân viên NestScout qua Trợ giúp trước khi hẹn nhé.']);
+assert.equal(unwritten.text, 'Điều khoản chưa nói tới việc gửi chìa khóa. Bạn hỏi nhân viên NestScout qua Trợ giúp trước khi hẹn nhé.');
+assert.match(JSON.stringify(keysKept.seen.at(-1).messages), /Phí đi lại và kiểm tra \(mục 5, 7 và 8\)/);
 console.log('An unlisted job keeps its draft from the first turn, says each thing once, knows the warranty and never promises a free day');
 console.log('A price asked beside a question is answered, a stated address and hour are saved first, and no worker is called before the price');
 const photoBuild = (photos, draft, now, checkedAt) => kael.evaluate('image.photos', { photos: photos.map(base64), draft, now, checkedAt });
@@ -1250,6 +1255,12 @@ assert.deepEqual([sideBranch.task().status, sideBranch.task().artifact], ['pause
 const backToTap = await sideBranch.send({ type: 'message', text: returnsToTap }, [tapQuestion, 'Bạn trả lời giúp Kael nhé.']);
 assert.deepEqual([backToTap.last.type, sideBranch.task().status, sideBranch.task().artifact.draft.description], ['run_completed', 'running', tapAsked.draft.description]);
 assert.deepEqual(sideBranch.task().artifact.understanding.asked.map(asked => [asked.topic, asked.state]), [['symptom', 'waiting']]);
+const heldBack = 'khoan gửi vòi bếp, để tối mình hỏi vợ đã. mà bên bạn có nhận chuyển nhà trọ không';
+const heldCard = await openChat({ features: null, judge: readAs({ [heldBack]: { scope: 'service', service: 'other', danger: 'none', price: 'none', ask: [], aside: 'khoan gửi vòi bếp, để tối mình hỏi vợ đã' } }) });
+assert.ok((await heldCard.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [heldCard.submit, 'Bạn trượt thẻ để gửi nhé.'])).approval);
+assert.equal(heldCard.task().status, 'waiting_for_approval');
+const setDown = await heldCard.send({ type: 'message', text: heldBack }, ['Mình để việc vòi bếp lại, chưa gửi gì. NestScout có nhận chuyển nhà trọ.']);
+assert.deepEqual([heldCard.task().status, setDown.events.find(event => event.type === 'task_updated')?.task.status], ['paused', 'paused']);
 const pricedOutlet = await openChat({ judge: readAs({ [looseOutlet]: { ...calmOutlet, job: 'thay ổ cắm', quantity_quote: '1 cái' } }), web: { search: twoSites, extract: () => ({ claims: [], foreign_queries: [] }), translate: () => ({ faithful: [] }) } });
 await pricedOutlet.send({ type: 'message', text: looseOutlet }, [['ask_user_choice', { question: 'Ổ cắm giờ sao rồi bạn?', options: [], topic: 'danger', job: 'Thay 1 ổ cắm' }], 'Bạn trả lời giúp Kael nhé.']);
 await pricedOutlet.send({ type: 'message', text: 'Không, vẫn bình thường' }, [['knowledge_search', { query: 'thay ổ cắm' }], 'Mình xem giá cho bạn nhé.']);

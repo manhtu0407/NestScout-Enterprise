@@ -32,6 +32,15 @@ test('the approval card shows exactly what will be submitted and lets the user d
   expect(onDecide).toHaveBeenCalledWith(approval, false);
 });
 
+test('the card keeps one reading order whichever order the saved copy returns the rows in', async () => {
+  const saved = { 'Mô tả': 'Tủ lạnh hết lạnh', 'Báo giá': 'Chưa có báo giá', 'Địa điểm': '25 Lý Thường Kiệt', 'Danh mục dịch vụ': 'Dịch vụ khác', 'Thời gian mong muốn': '15:00 Thứ Tư' };
+  const view = await render(<KaelApprovalCard approval={{ ...approval, details: saved }} disabled={false} onDecide={jest.fn()}/>);
+  const drawn = JSON.stringify(view.toJSON());
+  const places = ['Mô tả', 'Danh mục dịch vụ', 'Địa điểm', 'Thời gian mong muốn', 'Báo giá'].map(label => drawn.indexOf(`"${label}"`));
+  expect(places.every(place => place > 0)).toBe(true);
+  expect(places).toEqual([...places].sort((first, second) => first - second));
+});
+
 test('an uncertain confirmed submission is offered as a check of that same request, never as a new confirmation', async () => {
   const onDecide = jest.fn();
   const reconcile = { ...approval, kind: 'reconcile' as const, expires_at: null };

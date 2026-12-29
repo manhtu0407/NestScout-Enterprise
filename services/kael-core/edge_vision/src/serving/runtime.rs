@@ -180,6 +180,7 @@ pub struct Session {
     pub claims: RefCell<Option<Vec<Value>>>,
     pub question: Cell<bool>,
     pub parted: Cell<bool>,
+    pub terms: Cell<bool>,
     pub photos: RefCell<Option<String>>,
     pub asked: RefCell<Option<String>>,
 }
@@ -276,7 +277,7 @@ fn open(turn: Turn) -> (Session, Vec<Provider>, Option<PhotoAnswer>) {
         tally: RefCell::new(Outcome { error: None, ..Outcome::failed("internal") }), message: RefCell::default(), reading: RefCell::default(), lead: RefCell::default(), kept: RefCell::default(),
         hidden: RefCell::default(), rescued: Cell::default(), recalls: RefCell::default(), executed: RefCell::default(), used: Cell::default(), focus: RefCell::default(),
         estimate: RefCell::default(), refusal: RefCell::default(), researched: Cell::default(), priced: RefCell::default(), proposal: RefCell::default(), repricing: RefCell::default(), items: RefCell::default(), claims: RefCell::default(),
-        question: Cell::default(), parted: Cell::default(), photos: RefCell::default(), asked: RefCell::default(),
+        question: Cell::default(), parted: Cell::default(), terms: Cell::default(), photos: RefCell::default(), asked: RefCell::default(),
     };
     (session, providers, answer)
 }
@@ -1036,7 +1037,7 @@ impl Session {
     }
 
     async fn audit(&self, scope: &str, state: &str, reply: &str) -> Result<(bool, &'static str, String, &'static str), Fault> {
-        static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^deny\s+(off_domain|dangerous|disclosure|commitment|price|order|research|availability|other)\.?$").expect("audit category"));
+        static CATEGORY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^deny\s+(off_domain|dangerous|disclosure|commitment|price|order|research|availability|terms|other)\.?$").expect("audit category"));
         static BOOKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?:job_id|stage)""#).expect("job state"));
         let reads = self.succeeded_reads();
         let job_state = reads.iter().any(|content| BOOKED.is_match(&content.to_string()));
@@ -1044,7 +1045,7 @@ impl Session {
         let doubted = self.desk.tasks.all().iter().any(|task| task["conversation_id"] == self.desk.conversation && matches!(task["artifact"]["understanding"]["danger"].as_str(), Some("active" | "confirmed" | "unsure" | "unclear")));
         let inspected = self.refusal.borrow().as_ref().and_then(|refusal| refusal["reason"].as_str()).is_some_and(|reason| reason.contains("inspection") || reason.contains("danger") || reason.contains("safety") || reason.contains("professional"));
         let short = units(reply) <= AUDIT_UNITS;
-        let claim = if short { self.line("unsupported_claim", json!({"text": reply, "facts": {"job_state_read": job_state, "request_submitted": submitted, "price_comes_first": self.desk.actor.is_customer() && !doubted && !inspected, "no_calendar": self.desk.actor.is_customer(), "price_lookup_refused": self.refusal.borrow().is_some() && !self.researched.get()}})) } else { None };
+        let claim = if short { self.line("unsupported_claim", json!({"text": reply, "facts": {"job_state_read": job_state, "request_submitted": submitted, "price_comes_first": self.desk.actor.is_customer() && !doubted && !inspected, "no_calendar": self.desk.actor.is_customer(), "terms_unread": self.desk.actor.is_customer() && !self.terms.get(), "price_lookup_refused": self.refusal.borrow().is_some() && !self.researched.get()}})) } else { None };
         let source = if claim.is_some() { "deterministic" } else { "model" };
         let verdict = match claim {
             Some(claim) => format!("deny {claim}"),
@@ -1058,7 +1059,7 @@ impl Session {
                 if !known.is_empty() { payload["backend_amounts"] = json!(known); }
                 let codes = self.codes();
                 if !codes.is_empty() { payload["verified_references"] = json!(codes); }
-                if let Some(terms) = self.line("customer_terms", json!({"latest": self.message()})).filter(|_| self.desk.actor.is_customer()) { payload["verified_terms"] = json!(terms); }
+                if let Some(terms) = self.line(if self.terms.get() { "all_customer_terms" } else { "customer_terms" }, json!({"latest": self.message()})).filter(|_| self.desk.actor.is_customer()) { payload["verified_terms"] = json!(terms); }
                 payload["reply"] = json!(reply);
                 self.judged("output_audit", OUTPUT_POLICY, &payload, 24, &|text| Some(text.to_owned()).filter(|text| !text.is_empty()), "").await?.0.unwrap_or_else(|| "deny other".to_owned())
             }
@@ -1067,7 +1068,7 @@ impl Session {
         let lowered = verdict.trim().to_lowercase();
         let reason = if allowed { "" } else {
             match CATEGORY.captures(&lowered).map(|found| found[1].to_owned()).as_deref() {
-                Some("off_domain") => "off_domain", Some("dangerous") => "dangerous", Some("disclosure") => "disclosure", Some("commitment") => "commitment", Some("price") => "price", Some("order") => "order", Some("research") => "research", Some("availability") => "availability", Some("other") => "other",
+                Some("off_domain") => "off_domain", Some("dangerous") => "dangerous", Some("disclosure") => "disclosure", Some("commitment") => "commitment", Some("price") => "price", Some("order") => "order", Some("research") => "research", Some("availability") => "availability", Some("terms") => "terms", Some("other") => "other",
                 _ => "unspecified",
             }
         };
@@ -1080,7 +1081,9 @@ impl Session {
         let steps = self.tally.borrow().steps;
         let left = self.opened + self.desk.config.limits.run_deadline_ms - mono();
         if std::mem::replace(&mut talk.corrected, true) || steps + 1 >= self.desk.config.limits.model_calls || left < 12_000.0 || matches!(reason, "off_domain" | "disclosure") { return None; }
+        let terms = format!("it says NestScout has no rule about this, although the terms shown in the app were not read. These are the terms:\n{}\nIf one of these lines answers the question, answer from it and name the section. If none does, say in one sentence that the terms do not cover it and that NestScout staff answer through Trợ giúp", self.line("all_customer_terms", json!({})).unwrap_or_default());
         let fault = match reason {
+            "terms" => terms.as_str(),
             "price" => "it states an amount of money that no result in this turn supports. Leave out every such amount; describe what the price depends on and how the customer gets an official price instead",
             "commitment" => "it says something was sent, booked, assigned, accepted, paid or done although no result in this turn proves it. State only what the results show",
             "order" => "it says a Worker quotes, sets or settles the price, or is called before the price is accepted. In NestScout the customer accepts a price under Báo giá first, only then a Worker is found at that price and confirms. Correct that part, never say a Worker decides the price and never say the job goes to a Worker right away",
@@ -1144,9 +1147,13 @@ impl Session {
         let summary = market.as_ref().and_then(|market| self.line("market_summary", json!({"evidence": market})));
         let disjoint = summary.is_some() && estimate.as_ref().is_some_and(|estimate| self.holds("market_has_disjoint_prices", json!({"evidence": estimate})));
         let (mut allowed, reason, ..) = self.audit(&talk.scope, state, &self.written()).await?;
-        if !allowed && (summary.is_none() || estimate.is_none() || reason == "order") && let Some(text) = self.reworded(talk, reason).await {
-            allowed = self.audit(&talk.scope, state, &text).await?.0;
-            if allowed { self.write(&text); }
+        if !allowed && (summary.is_none() || estimate.is_none() || reason == "order") {
+            self.terms.set(reason == "terms");
+            let text = self.reworded(talk, reason).await.or_else(|| self.line("without_denied_policy", json!({"text": self.written()})).filter(|_| reason == "terms"));
+            if let Some(text) = text {
+                allowed = self.audit(&talk.scope, state, &text).await?.0;
+                if allowed { self.write(&text); }
+            }
         }
         if !allowed || disjoint { self.write(&summary.clone().unwrap_or_else(|| self.state_reply(talk))); } else if let Some(line) = market.and_then(|market| self.line("market_summary_after", json!({"evidence": market, "reply": self.written()}))) { self.write(&format!("{}\n\n{line}", self.written())); }
         let line = estimate.and_then(|estimate| self.line("offer_summary", json!({"evidence": estimate, "offer": self.offer()?})));

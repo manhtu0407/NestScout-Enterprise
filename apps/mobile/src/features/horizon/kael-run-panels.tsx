@@ -127,10 +127,20 @@ export function KaelTaskList({ tasks, processingTaskId = null, processingLabel =
 
 type ApprovalProps = { approval: KaelApproval; userId?: string | null; disabled: boolean; onDecide: (approval: KaelApproval, approve: boolean) => void };
 
+const detailOrder = ['Công việc', 'Yêu cầu', 'Mô tả', 'Danh mục dịch vụ', 'Phạm vi', 'Phạm vi hiện tại', 'Phạm vi thợ đề nghị', 'Kết quả thợ gửi', 'Địa điểm', 'Thời gian mong muốn',
+  'Giờ hẹn', 'Trạng thái hiện tại', 'Bước tiếp theo', 'Đề nghị', 'Nội dung yêu cầu', 'Lý do', 'Lý do khiếu nại', 'Quyết định của bạn', 'Ai cần đồng ý', 'Lịch hiện tại', 'Lịch đề nghị', 'Báo giá', 'Giá',
+  'Giá đã thỏa thuận', 'Giá hiện tại', 'Giá đề nghị', 'Chênh lệch', 'Lý do của thợ', 'Khách muốn làm', 'Bạn xin đến lúc', 'Trùng lịch', 'Phiên bản', 'Hết hạn', 'Lời mời hết hạn', 'Lượt mời còn lại',
+  'Cơ sở báo giá', 'Bảo hành', 'Điểm vi phạm', 'Sau khi xác nhận'];
+
+function orderedDetails(details: KaelApproval['details']) {
+  const rank = (label: string) => { const place = detailOrder.indexOf(label); return place < 0 ? detailOrder.length : place; };
+  return Object.entries(details).sort(([first], [second]) => rank(first) - rank(second));
+}
+
 function ApprovalDetails({ approval }: { approval: KaelApproval }) {
   return <>
     <Text style={styles.cardTitle}>{approval.summary}</Text>
-    <View>{Object.entries(approval.details).map(([label, value]) => <LedgerRow key={label} label={label} value={value}/>)}</View>
+    <View>{orderedDetails(approval.details).map(([label, value]) => <LedgerRow key={label} label={label} value={value}/>)}</View>
   </>;
 }
 

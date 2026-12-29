@@ -190,6 +190,8 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "job_sources" => Some(json!(source_check::of_this_job(&input["rows"], &understanding::job_words(input, input["conversation"].as_str().unwrap_or_default())))),
         "said_once" => Some(json!(crate::phrasing::said_once(input["earlier"].as_str()?, input["later"].as_str()?))),
         "customer_terms" => Some(json!(crate::customer_terms::asked_about(input["latest"].as_str()?)?)),
+        "all_customer_terms" => Some(json!(crate::customer_terms::all())),
+        "without_denied_policy" => Some(json!(crate::customer_terms::without_denied_policy(input["text"].as_str()?))),
         "customer_terms_guidance" => Some(json!(crate::customer_terms::guidance(input["latest"].as_str()?)?)),
         "open_draft" => Some(understanding::redrafted(&crate::market_evidence::revise_draft_artifact(&json!({"effect_required": true}), &understanding::first_draft(input["title"].as_str()?, &input["reading"])),
             &input["tasks"], input["conversation"].as_str().unwrap_or_default(), &input["reading"], input["latest"].as_str().unwrap_or_default())),

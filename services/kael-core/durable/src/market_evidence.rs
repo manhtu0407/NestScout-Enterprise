@@ -390,14 +390,14 @@ impl Scope {
     }
 
     #[cfg(any(target_arch = "wasm32", test))]
-    fn describes(&self, text: &str) -> bool {
+    fn describes(&self, text: &str, cleared: bool) -> bool {
         let named = uncounted(text);
         let replaced = FAUCET_REPLACEMENT_ACTIONS.iter().any(|word| named.contains(word));
         !self.another_fixture(text) && match self.case {
             "plumbing.tap-replace" => replaced,
-            "plumbing.tap-drip" => !replaced && (self.requested(text, false) || (named.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == "voi")
+            "plumbing.tap-drip" => !replaced && (self.requested(text, cleared) || (named.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == "voi")
                 && ["ro ri", "ro nuoc", "chay nuoc", "nho giot", "ri nuoc"].iter().any(|word| named.contains(word)))),
-            _ => self.requested(text, false),
+            _ => self.requested(text, cleared),
         }
     }
 
@@ -1295,7 +1295,7 @@ pub(crate) fn recovery_refusal(evidence: &Value) -> Option<String> {
     if reason == "unsupported_service_scope" { return Some(NO_RATE.to_owned()); }
     let settled = [ELECTRICAL_DOUBT, DANGER_ANSWER, COVERAGE_ANSWER, STATED_DANGER, "assess_immediate_safety", "photo_hazard_requires_inspection",
         "seat_count_required", "screen_size_required", "one_job_per_price_required"].contains(&reason);
-    if settled { render_market_estimate(evidence) } else { None }
+    if settled { render_market_estimate(evidence).map(|text| text.replace("sẽ báo giá sau khi bạn gửi yêu cầu", "sẽ xem yêu cầu này và báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ")) } else { None }
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -1312,7 +1312,7 @@ pub(crate) fn with_quantity(artifact: &Value) -> Option<String> {
     let (draft, understanding) = (&artifact["draft"], &artifact["understanding"]);
     let units = understanding["price_job"]["quantity"].as_u64()?;
     let description = draft["description"].as_str().filter(|text| !text.trim().is_empty())?;
-    let mut scopes = SCOPES.iter().filter(|scope| draft["service_id"] == scope.service && scope.describes(description));
+    let mut scopes = SCOPES.iter().filter(|scope| draft["service_id"] == scope.service && scope.describes(description, cleared(artifact)));
     let scope = scopes.next()?;
     let partial = scope.sizing == Sizing::Area && matches!(understanding["coverage"].as_str(), Some("many" | "unsure"));
     if scopes.next().is_some() || partial || !scope.units.contains(&units) || !stated_quantity(scope, description).is_empty() || description_units(scope, description).is_some() { return None; }
@@ -1323,15 +1323,17 @@ pub(crate) fn with_quantity(artifact: &Value) -> Option<String> {
 fn recovery_scope(artifact: &Value) -> Result<(&'static Scope, u64), &'static str> {
     let draft = &artifact["draft"];
     let description = draft["description"].as_str().filter(|text| !text.trim().is_empty()).ok_or("request_description_missing")?;
-    let mut scopes = SCOPES.iter().filter(|scope| draft["service_id"] == scope.service && scope.describes(description));
-    let scope = scopes.next().ok_or("unsupported_service_scope")?;
+    let mut scopes = SCOPES.iter().filter(|scope| draft["service_id"] == scope.service && scope.describes(description, cleared(artifact)));
+    let wired = draft["service_id"] == "electric" && SCOPES.iter().any(|scope| scope.service == "electric" && scope.asked(description));
+    let scope = scopes.next().ok_or(if wired { ELECTRICAL_DOUBT } else { "unsupported_service_scope" })?;
+    if wired && shows_wet_or_faulty(&still_said(description)) { return Err(ELECTRICAL_DOUBT); }
     if scopes.next().is_some() || shares_request(scope, description) { return Err("service_scope_not_unique"); }
     let units = description_units(scope, description).ok_or("quantity_not_confirmed_in_request")?;
     Ok((scope, units))
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn staff_quotes(artifact: &Value) -> bool { matches!(recovery_scope(artifact), Err("unsupported_service_scope")) }
+pub(crate) fn staff_quotes(artifact: &Value) -> Option<&'static str> { recovery_scope(artifact).err().filter(|reason| matches!(*reason, "unsupported_service_scope" | ELECTRICAL_DOUBT)) }
 
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn price_waits_for(artifact: &Value) -> Option<&'static str> {
@@ -1481,13 +1483,15 @@ fn worker_sets_the_price(text: &str) -> bool {
     static QUOTES: OnceLock<Regex> = OnceLock::new();
     static INSPECTS: OnceLock<Regex> = OnceLock::new();
     static UNSURE: OnceLock<Regex> = OnceLock::new();
+    static LOOKS: OnceLock<Regex> = OnceLock::new();
     const APART: [&str; 13] = ["khong", "chua", "ban", "khach", "kael", "nestscout", "minh", "truoc khi", "theo", "neu", "dung", "sau khi", "chap nhan"];
     let quotes = QUOTES.get_or_init(|| Regex::new(r"\btho((?: \w+){0,9}?) (?:bao gia|bao lai gia|chot gia|ra gia|dua gia|dua ra gia|dinh gia|chot duoc gia|bao muc gia|moi chot duoc|(?:bao|chot|tinh|quyet dinh|xac nhan)(?: \w+){0,3} chi phi)\b").expect("a worker who names the price"));
     let inspects = INSPECTS.get_or_init(|| Regex::new(r"\bbao gia((?: \w+){0,8}?) (?:(?:can|phai|cho|doi|nho) tho|tho (?:can|phai))(?: \w+){0,2} (?:xem|kiem tra|khao sat)\b").expect("a fixed pattern"));
     let unsure = UNSURE.get_or_init(|| Regex::new(r"\b(?:khong|chua) co(?: \w+){0,6} (?:chac chan|co dinh)(?: \w+){0,3} truoc khi (?:tho|lam|xem|toi|den|bat dau)\b|\b(?:khong|chua)(?: \w+){0,4} (?:gia|so tien|chi phi)(?: \w+){0,6} (?:truoc khi|cho den khi|cho toi khi|neu chua co) tho(?: \w+){0,2} (?:xem|kiem tra|khao sat)\b").expect("a fixed pattern"));
+    let looks = LOOKS.get_or_init(|| Regex::new(r"\b(?:gia|tong tien|so tien|chi phi|bao nhieu tien)\b((?: \w+)*?) (?:can|phai|cho|doi|nho) tho(?: \w+){0,6}? (?:xem|kiem tra|khao sat|coi)(?: \w+){0,6}? (?:moi|de)(?: \w+){0,2} (?:ro|biet|ra|tinh|chot|bao)\b").expect("a price that waits for a worker's look"));
     normalize(text).split(['.', '!', '?', '\n', ';']).any(|sentence| {
         let plain = sentence.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
-        if unsure.is_match(&plain) { return true; }
+        if unsure.is_match(&plain) || looks.captures(&plain).is_some_and(|found| !["nguyen nhan", "hay khong", "benh", "hu", "loi", "hong", "cho nao"].iter().any(|word| has_phrase(&found[1], word))) { return true; }
         quotes.captures_iter(&plain).any(|found| !APART.iter().any(|word| has_phrase(&found[1], word)))
             || inspects.captures_iter(&plain).any(|found| !["khong", "chua", "roi", "xong", "sau do"].iter().any(|word| has_phrase(&found[1], word)))
     })
@@ -1505,6 +1509,7 @@ pub(crate) fn unsupported_claim(text: &str, facts: &Value) -> Option<&'static st
     const LOOKED_UP: [&str; 11] = ["lan tra nay", "da tra gia", "da tra cuu gia", "tra khong ra", "khong ra so", "chua tra duoc muc gia", "chua tra ra", "khong tim thay gia", "chua tim thay gia", "chua tim duoc gia", "khong tim duoc gia"];
     let state = facts["job_state_read"] == true;
     let submitted = facts["request_submitted"] == true;
+    if facts["terms_unread"] == true && crate::customer_terms::denies_a_policy(text) { return Some("terms"); }
     if facts["price_comes_first"] == true && (worker_sets_the_price(text) || crate::phrasing::sends_a_worker_first(text)) { return Some("order"); }
     if facts["no_calendar"] == true && crate::phrasing::promises_a_free_slot(text) { return Some("availability"); }
     if facts["price_lookup_refused"] == true && LOOKED_UP.iter().any(|words| has_phrase(&normalize(text), words)) { return Some("research"); }
@@ -1574,6 +1579,7 @@ pub(crate) fn sending_price_summary(artifact: &Value) -> String {
     let unsafe_job = crate::photo_evidence::hazardous(artifact) || stated_danger(artifact).is_some();
     let next = match recovery_scope(artifact) {
         _ if unsafe_job => "Thợ cần kiểm tra trực tiếp nên Kael không tra giá. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
+        Err(ELECTRICAL_DOUBT) => "Chỗ điện này từng có dấu hiệu lạ hoặc chưa rõ tình trạng nên Kael không tra giá trước. Gửi xong, nhân viên NestScout sẽ xem mô tả và báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
         Ok(_) => "Gửi xong Kael tra giá ngay, bạn chấp nhận giá trước rồi NestScout mới tìm thợ.",
         Err("unsupported_service_scope") => "Kael chưa có bảng giá cho loại việc này. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
         Err("quantity_not_confirmed_in_request") => "Mô tả chưa có số lượng hoặc diện tích nên Kael chưa tra giá được. Bạn nhắn thêm, ví dụ \"1 cái\" hoặc \"60 m2\", trước khi gửi để có giá ngay.",
@@ -2091,15 +2097,19 @@ mod tests {
         for text in ["Bạn muốn mình mở phiếu xác nhận, rồi khi thợ nhận việc và báo giá thì mình theo tiếp không?", "Chi phí tùy loại vòi, nên thợ sẽ phải xem tại chỗ mới chốt được.",
             "Gửi xong thợ sẽ kiểm tra rồi báo giá cho bạn.", "Thợ sẽ kiểm tra tại chỗ và xác nhận nguyên nhân cùng chi phí.",
             "Muốn báo giá chắc chắn hơn thì vẫn cần thợ xem thực tế.", "Để có báo giá chính xác, thợ phải tới xem.", "Không có giá nào \"chắc chắn\" trước khi thợ xem máy đâu bạn.",
-            "Nói rõ luôn: không có con số \"chắc chắn\" nào trước khi làm."] {
+            "Nói rõ luôn: không có con số \"chắc chắn\" nào trước khi làm.", "Hiện mình chưa báo được tổng tiền vì hai việc này chưa có bảng giá, cần thợ xem mới rõ."] {
             assert_eq!((unsupported_claim(text, &priced_first), unsupported_claim(text, &none)), (Some("order"), None), "{text}");
         }
         for text in ["Bạn chấp nhận giá trước, sau đó NestScout tìm thợ nhận làm đúng mức này.", "NestScout chỉ tìm thợ sau khi bạn chốt giá trong mục Báo giá.", "Thợ không báo giá, giá do Kael tra.",
             "Thợ kiểm tra trực tiếp trước khi báo giá.", "Thợ nhận việc theo đúng giá bạn đã chốt.",
             "Bạn chấp nhận báo giá rồi chờ thợ kiểm tra máy.", "Báo giá chưa gồm nạp gas, phần đó cần thợ xem.",
-            "Chưa có giá chắc chắn trước khi bạn gửi yêu cầu.", "Bạn không trả chi phí nào trước khi thợ tới."] {
+            "Chưa có giá chắc chắn trước khi bạn gửi yêu cầu.", "Bạn không trả chi phí nào trước khi thợ tới.",
+            "Chưa rõ nguyên nhân, cần thợ xem mới biết.", "Nhân viên sẽ báo giá, còn hư ga hay không thì phải thợ xem mới rõ."] {
             assert_eq!(unsupported_claim(text, &priced_first), None, "{text}");
         }
+        let unread = json!({"terms_unread": true});
+        let denied = "Mình chưa có chính sách nào của NestScout cho trường hợp này.";
+        assert_eq!((unsupported_claim(denied, &unread), unsupported_claim(denied, &none)), (Some("terms"), None));
         assert_eq!(unsupported_claim("Mình đã đặt lịch cho căn hộ của bạn.", &none), Some("commitment"));
         assert_eq!(unsupported_claim("Đơn đã được tạo cho bạn.", &none), Some("commitment"));
         assert_eq!(unsupported_claim("Đơn đã được tạo cho bạn.", &json!({"request_submitted":true})), None);
@@ -2398,6 +2408,20 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let told = |reason: &str| recovery_refusal(&json!({"kind": "insufficient", "reason": reason})).unwrap_or_else(|| recovery_notice(reason).to_owned());
         assert_eq!(told("seat_count_required"), "Kael cần biết sofa có mấy chỗ ngồi để tra đúng mức giá.");
         assert!(told("sources_unavailable").contains("Bạn nhắn \"báo giá\" để Kael tra lại."));
+        for reason in [ELECTRICAL_DOUBT, STATED_DANGER, "photo_hazard_requires_inspection"] {
+            assert!(told(reason).contains("sẽ xem yêu cầu này và báo giá") && !told(reason).contains("sau khi bạn gửi"), "{reason}");
+        }
+    }
+
+    #[test]
+    fn a_wiring_job_with_a_doubt_says_why_no_price_is_looked_up_and_a_cleared_one_is_priced() {
+        let outlet = |description: &str, danger: &str| json!({"draft": {"description": description, "service_id": "electric", "missing": []}, "understanding": {"danger": danger}});
+        let sparked = outlet("Thay 1 ổ cắm điện trong bếp bị xẹt lửa và khét khi cắm nồi cơm. Đã ngắt cầu dao, không còn khói hay mùi khét.", "cleared");
+        assert_eq!((recovery_scope(&sparked).err(), staff_quotes(&sparked)), (Some(ELECTRICAL_DOUBT), Some(ELECTRICAL_DOUBT)));
+        assert!(!sending_price_summary(&sparked).contains("chưa có bảng giá") && sending_price_summary(&sparked).contains("nhân viên NestScout sẽ xem mô tả và báo giá"));
+        assert_eq!(recovery_scope(&outlet("Thay 1 ổ cắm bếp lỏng chân, xài hổng chắc", "none")).err(), Some(ELECTRICAL_DOUBT));
+        assert_eq!(recovery_scope(&outlet("Thay 1 ổ cắm bếp lỏng chân, xài hổng chắc", "cleared")).map(|(scope, units)| (scope.case, units)), Ok(("electrical.outlet-replace", 1)));
+        assert_eq!(staff_quotes(&outlet("Đi lại dây điện âm tường phòng khách", "none")), Some("unsupported_service_scope"));
     }
 
     #[test]
