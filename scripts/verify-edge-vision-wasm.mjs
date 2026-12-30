@@ -303,7 +303,7 @@ const openChat = async ({ user = users.customer, mode = 'client', features = ['p
     const operation = internal ?? name.replace('rpc/', '');
     calls.push({ operation, body, lease: init.headers['x-kael-lease'] });
     if (operation === 'kael_knowledge_search') return Response.json(web?.knowledge ?? knowledge);
-    if (!internal) return rest(name, body);
+    if (!internal) return rest(name, body, target.searchParams);
     if (operation === 'kael_edge_start_leased_run' || operation === 'kael_edge_start_photos_run') {
       return Response.json({ ...await memoryStore(db, actor).startRun(body.p_request_id, body.p_conversation_id, body.p_mode ?? 'client', body.p_user_text), runtime: 'edge_wasm' });
     }
@@ -376,12 +376,13 @@ const named = await waiting.send({ type: 'message', text: 'Đơn sơn tường c
 assert.equal(named.text, `Mã đơn ${ownCode}, không phải ….`, 'a request that has no Worker yet is already named by its one order code');
 const statusQuestion = { type: 'message', text: `Kael ơi, kiểm tra giúp mình đơn ${ownCode}. Bước tiếp theo là gì?` };
 const otherOrder = await openChat({ draft: null, opening: null, features: null,
-  rest: path => Response.json(path === 'service_requests' ? [{ id: activeJob, service_id: 'other', description: 'Dọn vườn', order_reference: ownCode }] : []) });
+  rest: (path, body, query) => Response.json(path === 'service_requests' && (query.get('select') === 'order_reference' || query.get('order_reference') === `eq.${ownCode}`) ? [{ id: activeJob, service_id: 'other', description: 'Dọn vườn', order_reference: ownCode }] : []) });
 const statusReply = await otherOrder.send(statusQuestion, []);
 assert.match(statusReply.text, /đang chờ nhân viên NestScout báo giá.*đồng ý giá.*tìm thợ.*thợ xác nhận/);
 assert.ok(statusReply.text.includes(ownCode));
 assert.deepEqual([otherOrder.seen.length, otherOrder.reviews().length, otherOrder.db.tasks.size], [0, 0, 0]);
-const absentOrder = await openChat({ draft: null, opening: null, features: null });
+const absentOrder = await openChat({ draft: null, opening: null, features: null,
+  rest: path => Response.json(path === 'service_requests' ? [{ id: activeJob, service_id: 'other', order_reference: inventedCode }] : []) });
 const absentReply = await absentOrder.send(statusQuestion, []);
 assert.match(absentReply.text, /chưa xác minh/);
 assert.ok(!absentReply.text.includes(ownCode));
@@ -1227,6 +1228,7 @@ const halfSaid = await blockedChat([{ stop: 'content_filter', partial: 'Hoàng S
 assert.equal(halfSaid.text, answerText);
 const spent = await blockedChat([], { refuse: entry => entry.p_purpose === 'generation' });
 assert.deepEqual([spent.reply.last.type, spent.reply.last.error?.code ?? spent.reply.last.code, spent.named('haiku').length], ['run_failed', 'budget_exhausted', 0]);
+assert.equal(spent.reply.last.retryable, false);
 const unpaidRescue = await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }], { rescue: () => answerText, refuse: entry => entry.p_purpose === 'fallback' });
 assert.deepEqual([unpaidRescue.reply.last.type, unpaidRescue.named('haiku').length], ['run_completed', 0]);
 assert.match(unpaidRescue.text, /^Kael chưa trả lời được/);

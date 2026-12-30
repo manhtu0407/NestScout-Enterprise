@@ -484,7 +484,7 @@ impl Run<'_> {
     fn finished(&self, emit: &dyn Fn(Value), outcome: &Outcome) {
         if outcome.status == "completed" { emit(json!({"type": "run_completed", "text": outcome.text})); } else {
             let code = outcome.error.unwrap_or("internal");
-            emit(json!({"type": "run_failed", "code": code, "message": failure_message(code), "retryable": retryable(code)}));
+            emit(json!({"type": "run_failed", "code": code, "message": failure_message(code), "retryable": outcome.resumable || retryable(code)}));
         }
         push(json!({"op": "close"}));
     }
@@ -520,6 +520,9 @@ impl Run<'_> {
         };
         if self.quota.get() && !matches!(self.turn.action, Action::Approval { .. }) { outcome = Outcome { status: "completed", text: QUOTA_REPLY.to_owned(), complete: true, error: None, ..outcome }; }
         let mut status = if outcome.status == "completed" { "completed" } else if self.signal.aborted() { "interrupted" } else { outcome.status };
+        if outcome.error == Some("budget_exhausted") && !outcome.resumable && outcome.text.is_empty() {
+            outcome.text = failure_message("budget_exhausted").to_owned();
+        }
         let persisted = self.store.finish_run(json!({"p_run_id": self.id, "p_status": status, "p_text": outcome.text, "p_complete": outcome.complete, "p_provider": outcome.provider, "p_model": outcome.model,
             "p_input_tokens": outcome.input, "p_output_tokens": outcome.output, "p_steps": outcome.steps, "p_error": outcome.error})).await.is_ok();
         if !persisted {

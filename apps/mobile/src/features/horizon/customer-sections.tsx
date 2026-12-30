@@ -176,7 +176,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     return <QuotesScreen
       items={toQuoteItems(data.requests, data.quotes, now, language)}
       onBack={onBack}
-      onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote)) : undefined}
+      onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote), { fresh: true }) : undefined}
       onDecide={(quote, decision) => customer.decideQuote({ id: quote.id, version: quote.version }, decision)}
     />;
   }

@@ -76,11 +76,12 @@ pub struct Outcome {
     pub output: u64,
     pub steps: u32,
     pub error: Option<&'static str>,
+    pub resumable: bool,
 }
 
 impl Outcome {
     pub fn failed(error: &'static str) -> Self {
-        Self { status: "failed", text: String::new(), complete: false, provider: None, model: None, requested_model: None, input: 0, output: 0, steps: 0, error: Some(error) }
+        Self { status: "failed", text: String::new(), complete: false, provider: None, model: None, requested_model: None, input: 0, output: 0, steps: 0, error: Some(error), resumable: false }
     }
 
     pub fn said(text: &str) -> Self {
@@ -311,9 +312,12 @@ pub async fn run(turn: Turn) -> Outcome {
     let (session, providers, answer) = open(turn);
     match session.converse(providers, answer).await {
         Ok(outcome) => outcome,
-        Err(Fault::Provider(error)) => session.fail(provider_failure(&error, session.clock.aborted() && !session.client.aborted())),
+        Err(Fault::Provider(error)) => {
+            let code = provider_failure(&error, session.clock.aborted() && !session.client.aborted());
+            Outcome { resumable: code == "budget_exhausted" && error.kind != "budget", ..session.fail(code) }
+        }
         Err(_) if session.client.aborted() => session.fail("cancelled"),
-        Err(_) if session.clock.aborted() => session.fail("budget_exhausted"),
+        Err(_) if session.clock.aborted() => Outcome { resumable: true, ..session.fail("budget_exhausted") },
         Err(fault) => {
             log(json!({"event": "kael_turn_failed", "run_id": session.desk.run, "reason": fault.describe()}));
             session.fail("internal")
@@ -921,7 +925,7 @@ impl Session {
             return Ok(self.done().await);
         }
         if sovereign && !self.signal.aborted() && self.kept.borrow().is_empty() { return Ok(self.unanswered("step_limit", talk.english()).await); }
-        Ok(self.fail("budget_exhausted"))
+        Ok(Outcome { resumable: true, ..self.fail("budget_exhausted") })
     }
 
     async fn close(&self, talk: &mut Talk, before: &str, said: String, step: u32, limit: u32) -> Result<Option<Outcome>, Fault> {

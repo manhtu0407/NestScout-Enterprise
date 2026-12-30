@@ -163,9 +163,12 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
         let year = parts.next();
         let weekday = index >= 2 && matches!((words[index - 2].plain.as_str(), words[index - 1].plain.as_str()),
             ("thu", "hai" | "ba" | "tu" | "nam" | "sau" | "bay" | "2" | "3" | "4" | "5" | "6" | "7") | ("chu", "nhat"));
+        let hour = index > 0 && words[index - 1].plain.split_once('h').is_some_and(|(hour, minutes)| {
+            hour.parse::<u8>().is_ok_and(|hour| hour < 24) && (minutes.is_empty() || minutes.parse::<u8>().is_ok_and(|minutes| minutes < 60))
+        });
         let dated = matches!(day, Some(1..=31)) && matches!(month, Some(1..=12)) && parts.next().is_none()
             && year.is_none_or(|year| year.len() == 4 && year.parse::<u16>().is_ok_and(|year| (1900..=2199).contains(&year)))
-            && index > 0 && (weekday || matches!(raw(index - 1).to_lowercase().as_str(), "ngày" | "ngay" | "hôm" | "sáng" | "trưa" | "chiều" | "tối" | "mai" | "lúc"));
+            && index > 0 && (weekday || hour || matches!(raw(index - 1).to_lowercase().as_str(), "ngày" | "ngay" | "hôm" | "sáng" | "trưa" | "chiều" | "tối" | "mai" | "lúc"));
         let next = adjoining(index).then_some(index + 1);
         let placed = index > 0 && adjoining(index - 1) && matches!(raw(index - 1).to_lowercase().as_str(), "số" | "so") || !dated && next.and_then(marker_at).is_some_and(|(end, _)| end < words.len() && !ordinary(end));
         !placed && (word == "24/7" || dated || ["1/2", "1/3", "2/3", "1/4", "3/4"].contains(&word)) && !next.is_some_and(|next| capitalised(next) || known(next).is_some())
@@ -439,6 +442,7 @@ mod tests {
             ("qua 56 thảo điền, tp thủ đức sửa máy lạnh", "56 thảo điền, tp thủ đức"),
             ("nha em o 34 dang van bi, thay voi", "34 dang van bi"),
             ("Địa chỉ 18 Đường số 7, Quận 7, TP.HCM. Mình muốn thợ đến lúc 9 giờ sáng thứ Bảy 02/01/2027. Bạn mở thẻ để mình kiểm tra lại trước khi gửi nhé.", "18 Đường số 7, Quận 7, TP.HCM"),
+            ("Địa chỉ 18 Đường số 7. 9h 02/01/2027 nhé", "18 Đường số 7"),
             ("Chủ nhật 03/01, ở 12/3 Lê Lợi quận 1", "12/3 Lê Lợi quận 1"),
         ] {
             assert_eq!(stated_address(text).as_deref(), Some(address), "{text}");

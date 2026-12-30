@@ -53,7 +53,7 @@ import { settingsStrings } from './settings-strings';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { consumeSidebarReturn, markSidebarReturn } from './sidebar-return';
 import { takeKaelHandoff } from './kael-handoff';
-import { guestSendNotice, planServiceEntry } from './service-entry';
+import { guestSendNotice, isServiceOpening, planServiceEntry, serviceEntryKeptNotice } from './service-entry';
 import { useTrailHome } from './trail-host';
 
 const isSettling = (phase: ReturnType<typeof useAccess>['phase']) => phase === 'bootstrapping' || phase === 'resolving';
@@ -252,10 +252,17 @@ export function HorizonEntry() {
   const openMe = useCallback(() => { setNavTab('me'); router.push('/me'); }, [router]);
   const [menuReturning, setMenuReturning] = useState(false);
   const newConversationRef = useRef<() => void>(() => undefined);
+  const lastPrefill = useRef<string | null>(null);
   const adoptPromptRef = useRef<(prompt: string, fresh: boolean) => void>(() => undefined);
   useEffect(() => {
     adoptPromptRef.current = (prompt, fresh) => {
-      const carried = !fresh || kael.conversationId === null ? inputRef.current : '';
+      const current = inputRef.current;
+      if (fresh && kael.conversationId === null && (imagesRef.current.length > 0 || (current.trim() !== '' && !isServiceOpening(current) && current !== lastPrefill.current))) {
+        setComposerError(serviceEntryKeptNotice[language]);
+        return;
+      }
+      lastPrefill.current = fresh ? prompt : null;
+      const carried = fresh ? '' : current;
       if (fresh) newConversationRef.current();
       const text = carried.trim() === '' ? prompt : `${carried.trimEnd()}\n\n${prompt}`;
       inputRef.current = text;

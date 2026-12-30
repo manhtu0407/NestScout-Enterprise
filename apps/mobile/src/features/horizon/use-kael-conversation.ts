@@ -161,9 +161,8 @@ function restoredNotice(state: KaelConversationState, snapshot: KaelConversation
   if (snapshot.busy) return { notice: stillRunningNotice, recovery: reload };
   if (interrupted === null && (state.notice === null || state.notice === restoreFailedNotice || state.notice === stillRunningNotice) && !snapshot.approvals.length && !snapshot.photoRequest) {
     const last = snapshot.messages.at(-1);
-    const pending = last?.role === 'user' ? last : last?.incomplete ? snapshot.messages.at(-2) : undefined;
-    if (pending?.role === 'user' && pending.text.trim() && !pending.mediaId && !isDecisionEcho(pending.text)) {
-      return { notice: interruptedNotice, recovery: { kind: 'continue', text: pending.text, replaces: null } };
+    if (last?.role === 'user' && last.text.trim() && !last.mediaId && !isDecisionEcho(last.text)) {
+      return { notice: interruptedNotice, recovery: { kind: 'continue', text: last.text, replaces: null } };
     }
   }
   if (state.notice === restoreFailedNotice) return { notice: null, recovery: null };

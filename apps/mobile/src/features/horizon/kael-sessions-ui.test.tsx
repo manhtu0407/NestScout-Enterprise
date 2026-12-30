@@ -203,6 +203,18 @@ test('tapping New in a chat that is already new clears its unsent text instead o
   expect(mockAccess.clearHorizonDraft).toHaveBeenCalled();
 });
 
+test('a new request question never absorbs unsent text or discards a photo in a new chat', async () => {
+  mockLoad.mockResolvedValue(snapshot(null, []));
+  Object.assign(mockAccess, { horizonDraft: { text: 'Nháp riêng', images: [{ uri: 'file:///photo.png', mimeType: 'image/png' }] } });
+  handOffToKael('Đơn này thế nào?', { fresh: true });
+  await renderEntry();
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByDisplayValue('Nháp riêng')).toBeTruthy();
+  expect(screen.getByLabelText('Xóa ảnh 1')).toBeTruthy();
+  expect(screen.getByText('Gửi hoặc xoá tin nháp trước nhé.')).toBeTruthy();
+  expect(mockStream).not.toHaveBeenCalled();
+});
+
 test('a service handoff lands in a fresh session instead of the open conversation', async () => {
   handOffToKael('Tôi cần vệ sinh sofa', { fresh: true });
   await renderEntry();
