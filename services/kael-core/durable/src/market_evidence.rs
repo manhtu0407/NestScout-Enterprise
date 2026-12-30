@@ -1551,7 +1551,18 @@ pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, pe
     Some(artifact)
 }
 
+pub(crate) fn gardening(text: &str) -> bool {
+    let said = normalize(&still_said(text));
+    ["don vuon", "don san vuon", "cham soc vuon", "cham soc cay", "tia cay", "cat co san vuon", "nho co", "gom la cay", "chuyen chau cay"].iter().any(|work| has_phrase(&said, work))
+}
+
 pub(crate) fn revise_draft_artifact(artifact: &Value, draft: &Value) -> Value {
+    let mut classified;
+    let draft = if matches!(draft["service_id"].as_str(), Some("house-cleaning" | "")) && draft["description"].as_str().is_some_and(gardening) {
+        classified = draft.clone();
+        classified["service_id"] = json!("other");
+        &classified
+    } else { draft };
     let mut fields = artifact.as_object().cloned().unwrap_or_default();
     if fields.get("draft") != Some(draft) {
         fields.remove("diagnostic_readiness");

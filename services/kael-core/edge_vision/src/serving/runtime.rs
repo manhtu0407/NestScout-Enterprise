@@ -552,7 +552,7 @@ impl Session {
                 }
             }
             if tool.id == "service_request_draft" {
-                tool.description = "Save a draft only for the service_request task_id returned by task_create. Always supply description and service_id. Use empty strings for unknown location and preferred_time and list their exact field names in missing. Never invent an address, a visit time or a task ID. This submits nothing.";
+                tool.description = "Wait for the task_create result in a separate turn before saving. Use only the service_request task_id it returned. Always supply description and service_id. Use empty strings for unknown location and preferred_time and list their exact field names in missing. Never invent an address, a visit time or a task ID. This submits nothing.";
             }
             if tool.id == "ask_user_choice" && self.desk.actor.is_customer() {
                 tool.description = &CHOICE;
@@ -676,6 +676,9 @@ impl Session {
             }
             offered.retain(|tool| admission["tools"].as_array().is_some_and(|tools| tools.iter().any(|id| id == tool.id)));
             offered = self.upgraded(offered);
+            if customer && self.staff_quote() {
+                offered.retain(|tool| !matches!(tool.id, "price_estimate_preview" | "price_proposal_prepare" | "pricing_recovery_start" | "pricing_recovery_issue"));
+            }
         }
         let message = self.message();
         let reading = self.reading();

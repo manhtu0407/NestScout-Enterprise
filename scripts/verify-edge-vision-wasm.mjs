@@ -390,11 +390,13 @@ const partialGarden = await openChat({ features: null, opening: ['Dọn vườn'
   draft: { service_id: 'other', description: 'Dọn vườn', location: '', preferred_time: '', missing: ['location', 'preferred_time'] } });
 const gardenReply = await partialGarden.send({ type: 'message', text: 'Dọn vườn sân thượng 12 m² và chuyển 3 chậu nhỏ.' }, [
   ['service_request_draft', { task_id: 'wrong', service_id: 'other', description: 'Dọn vườn' }, 'Mình cần hỏi lại khối lượng.'],
-  ['service_request_draft', { task_id: partialGarden.taskId, description: 'Dọn vườn 12 m² và chuyển 3 chậu nhỏ', service_id: 'other' }],
+  ['service_request_draft', { task_id: partialGarden.taskId, description: 'Dọn vườn 12 m² và chuyển 3 chậu nhỏ', service_id: 'house-cleaning' }],
   'Bạn cho mình địa chỉ và thời gian nhé.',
 ]);
 assert.deepEqual(gardenReply.events.filter(event => event.type === 'tool_completed').map(event => event.outcome), ['denied', 'succeeded']);
 assert.doesNotMatch(gardenReply.text, /hỏi lại khối lượng/);
+assert.equal(partialGarden.task().artifact.draft.service_id, 'other');
+assert.ok(!partialGarden.seen[0].tools.includes('price_estimate_preview'));
 assert.deepEqual(partialGarden.task().artifact.draft.missing, ['location', 'preferred_time']);
 const fromMemory = `Đơn ${ownCode} vẫn đang tạm dừng.`;
 const readAgain = await askReference([() => Response.json([jobRow(ownCode, activeJob)]), () => Response.json([jobRow(ownCode, activeJob)])], [fromMemory, readJobs, `Đơn ${ownCode} đã nhận.`], { judge: verified });
