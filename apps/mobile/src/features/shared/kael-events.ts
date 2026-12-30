@@ -33,7 +33,7 @@ export type KaelEventPayload =
   | { type: 'run_started'; conversation_id: string; request_id: string; replayed: boolean }
   | { type: 'message_delta'; text: string }
   | { type: 'tool_started'; call_id: string; tool: string; label: string }
-  | { type: 'tool_completed'; call_id: string; tool: string; outcome: KaelToolOutcome; label: string }
+  | { type: 'tool_completed'; call_id: string; tool: string; outcome: KaelToolOutcome; label: string; reason?: 'invalid_arguments' | 'quantity_already_given' }
   | { type: 'task_updated'; task: KaelTask }
   | { type: 'approval_required'; approval: KaelApproval }
   | { type: 'question'; question: KaelQuestion }
@@ -95,7 +95,8 @@ function parsePayload(value: Json): KaelEventPayload | null {
         ? { type: 'tool_started', call_id: value.call_id, tool: value.tool, label: value.label } : null;
     case 'tool_completed':
       return isText(value.call_id, 200) && isText(value.tool, 64) && isText(value.label, 120) && oneOf(kaelToolOutcomes, value.outcome)
-        ? { type: 'tool_completed', call_id: value.call_id, tool: value.tool, outcome: value.outcome, label: value.label } : null;
+        ? { type: 'tool_completed', call_id: value.call_id, tool: value.tool, outcome: value.outcome, label: value.label,
+          ...(value.outcome === 'denied' && (value.reason === 'invalid_arguments' || value.reason === 'quantity_already_given') ? { reason: value.reason } : {}) } : null;
     case 'task_updated': {
       const task = parseTask(value.task);
       return task ? { type: 'task_updated', task } : null;

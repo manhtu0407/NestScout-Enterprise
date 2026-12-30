@@ -27,6 +27,12 @@ static URL: LazyLock<Regex> = LazyLock::new(|| {
 });
 const ALPHABET: &str = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn status_reference(message: &str) -> Option<&str> {
+    let code = message.trim().strip_prefix("Kael ơi, kiểm tra giúp mình đơn ")?.strip_suffix(". Bước tiếp theo là gì?")?;
+    CANONICAL.is_match(code).then_some(code)
+}
+
 pub(crate) fn verified<'a>(mode: &str, projections: impl IntoIterator<Item = &'a Value>) -> Vec<&'a str> {
     let (field, id) = match mode {
         "client" => ("requests", "request_id"),

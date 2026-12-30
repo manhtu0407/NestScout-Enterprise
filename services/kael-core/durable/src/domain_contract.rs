@@ -79,10 +79,10 @@ pub const REVIEW_WITHHELD: &str = "Kael chưa đưa ra được phần phân tí
 #[cfg(any(target_arch = "wasm32", test))]
 pub fn unanswered(kept: bool, unsafe_or_unknown: bool, english: bool) -> String {
     let (open, saved, next, danger) = if english {
-        ("Kael could not answer this message.", " What you described is still kept in the draft.", " Try again in a few minutes, or open the menu, choose Services and send the request there.",
+        ("Kael could not answer this message.", " Your existing draft is still available.", " Try again later. For an existing order, check My requests before sending anything again.",
             " If you notice a burning smell, smoke, sparks or gas, keep away and do not touch it.")
     } else {
-        ("Kael chưa trả lời được tin nhắn này.", " Những gì bạn đã kể vẫn được giữ trong bản nháp.", " Bạn thử lại sau ít phút, hoặc mở menu, vào mục Dịch vụ và gửi yêu cầu tại đó.",
+        ("Kael chưa trả lời được tin nhắn này.", " Bản nháp trước đó vẫn còn.", " Bạn thử lại sau ít phút nhé. Nếu đã gửi yêu cầu, hãy xem Yêu cầu của tôi để tránh gửi trùng.",
             " Nếu thấy mùi khét, khói, tia lửa hoặc mùi gas, bạn hãy tránh xa và đừng chạm vào.")
     };
     format!("{open}{}{next}{}", if kept { saved } else { "" }, if unsafe_or_unknown { danger } else { "" })

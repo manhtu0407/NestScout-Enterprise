@@ -374,6 +374,27 @@ const waiting = await openChat({ draft: null, opening: null, features: null, jud
   rest: path => Response.json(path === 'service_requests' ? [{ id: activeJob, description: 'Sơn lại một phòng ngủ', location: 'Quận 5', created_at: '2026-12-08T01:00:00Z', order_reference: ownCode }] : []) });
 const named = await waiting.send({ type: 'message', text: 'Đơn sơn tường của mình mã gì?' }, [['customer_requests', { limit: 5 }], { chunks: ['Mã đơn ', ownCode, ', không phải ', inventedCode, '.'] }]);
 assert.equal(named.text, `Mã đơn ${ownCode}, không phải ….`, 'a request that has no Worker yet is already named by its one order code');
+const statusQuestion = { type: 'message', text: `Kael ơi, kiểm tra giúp mình đơn ${ownCode}. Bước tiếp theo là gì?` };
+const otherOrder = await openChat({ draft: null, opening: null, features: null,
+  rest: path => Response.json(path === 'service_requests' ? [{ id: activeJob, service_id: 'other', description: 'Dọn vườn', order_reference: ownCode }] : []) });
+const statusReply = await otherOrder.send(statusQuestion, []);
+assert.match(statusReply.text, /đang chờ nhân viên NestScout báo giá.*đồng ý giá.*tìm thợ.*thợ xác nhận/);
+assert.ok(statusReply.text.includes(ownCode));
+assert.deepEqual([otherOrder.seen.length, otherOrder.reviews().length, otherOrder.db.tasks.size], [0, 0, 0]);
+const absentOrder = await openChat({ draft: null, opening: null, features: null });
+const absentReply = await absentOrder.send(statusQuestion, []);
+assert.match(absentReply.text, /chưa xác minh/);
+assert.ok(!absentReply.text.includes(ownCode));
+const partialGarden = await openChat({ features: null, opening: ['Dọn vườn', 'Bạn cho mình biết diện tích nhé.'],
+  draft: { service_id: 'other', description: 'Dọn vườn', location: '', preferred_time: '', missing: ['location', 'preferred_time'] } });
+const gardenReply = await partialGarden.send({ type: 'message', text: 'Dọn vườn sân thượng 12 m² và chuyển 3 chậu nhỏ.' }, [
+  ['service_request_draft', { task_id: 'wrong', service_id: 'other', description: 'Dọn vườn' }, 'Mình cần hỏi lại khối lượng.'],
+  ['service_request_draft', { task_id: partialGarden.taskId, description: 'Dọn vườn 12 m² và chuyển 3 chậu nhỏ', service_id: 'other' }],
+  'Bạn cho mình địa chỉ và thời gian nhé.',
+]);
+assert.deepEqual(gardenReply.events.filter(event => event.type === 'tool_completed').map(event => event.outcome), ['denied', 'succeeded']);
+assert.doesNotMatch(gardenReply.text, /hỏi lại khối lượng/);
+assert.deepEqual(partialGarden.task().artifact.draft.missing, ['location', 'preferred_time']);
 const fromMemory = `Đơn ${ownCode} vẫn đang tạm dừng.`;
 const readAgain = await askReference([() => Response.json([jobRow(ownCode, activeJob)]), () => Response.json([jobRow(ownCode, activeJob)])], [fromMemory, readJobs, `Đơn ${ownCode} đã nhận.`], { judge: verified });
 assert.deepEqual([readAgain.read, readAgain.text, readAgain.logs.filter(event => event.event === 'kael_order_unread').length], [2, `Đơn ${ownCode} đã nhận.`, 1], 'an answer about an order is written from a read in the same turn');
@@ -1195,7 +1216,8 @@ assert.doesNotMatch(refusedRescue.text, /đã được đặt/);
 const draftBefore = '245/12 đường Hoàng Sa';
 for (const lost of [onceOnly, await blockedChat([{ stop: 'content_filter' }, { stop: 'content_filter' }])]) {
   assert.equal(lost.reply.last.type, 'run_completed');
-  assert.match(lost.text, /^Kael chưa trả lời được tin nhắn này\. Những gì bạn đã kể vẫn được giữ trong bản nháp\. .*mục Dịch vụ/);
+  assert.match(lost.text, /^Kael chưa trả lời được tin nhắn này\. Bản nháp trước đó vẫn còn\. .*Yêu cầu của tôi.*tránh gửi trùng/);
+  assert.doesNotMatch(lost.text, /mục Dịch vụ/);
   assert.equal(lost.task().artifact.draft.location, draftBefore);
 }
 const redrafted = await blockedChat([{ stop: 'content_filter' }, null, 'Mình đã cập nhật bản nháp.'].map((step, index) => index === 1 ? taskId => ['service_request_draft',

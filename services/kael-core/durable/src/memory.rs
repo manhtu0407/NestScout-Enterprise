@@ -157,8 +157,15 @@ fn address_spans(text: &str) -> Vec<(usize, usize)> {
     };
     let figure = |index: usize| {
         let word = words[index].plain.as_str();
-        let dated = word.split_once('/').is_some_and(|(day, month)| day.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day)) && month.parse::<u8>().is_ok_and(|month| (1..=12).contains(&month)))
-            && index > 0 && ["ngày", "ngay", "hôm", "sáng", "trưa", "chiều", "tối"].contains(&raw(index - 1).to_lowercase().as_str());
+        let mut parts = word.split('/');
+        let day = parts.next().and_then(|part| part.parse::<u8>().ok());
+        let month = parts.next().and_then(|part| part.parse::<u8>().ok());
+        let year = parts.next();
+        let weekday = index >= 2 && matches!((words[index - 2].plain.as_str(), words[index - 1].plain.as_str()),
+            ("thu", "hai" | "ba" | "tu" | "nam" | "sau" | "bay" | "2" | "3" | "4" | "5" | "6" | "7") | ("chu", "nhat"));
+        let dated = matches!(day, Some(1..=31)) && matches!(month, Some(1..=12)) && parts.next().is_none()
+            && year.is_none_or(|year| year.len() == 4 && year.parse::<u16>().is_ok_and(|year| (1900..=2199).contains(&year)))
+            && index > 0 && (weekday || matches!(raw(index - 1).to_lowercase().as_str(), "ngày" | "ngay" | "hôm" | "sáng" | "trưa" | "chiều" | "tối" | "mai" | "lúc"));
         let next = adjoining(index).then_some(index + 1);
         let placed = index > 0 && adjoining(index - 1) && matches!(raw(index - 1).to_lowercase().as_str(), "số" | "so") || !dated && next.and_then(marker_at).is_some_and(|(end, _)| end < words.len() && !ordinary(end));
         !placed && (word == "24/7" || dated || ["1/2", "1/3", "2/3", "1/4", "3/4"].contains(&word)) && !next.is_some_and(|next| capitalised(next) || known(next).is_some())
@@ -431,6 +438,8 @@ mod tests {
             ("nhà mình ở hẻm 45/3 Lê Văn Sỹ, phường 12, quận Phú Nhuận nha, thay 2 ổ cắm", "hẻm 45/3 Lê Văn Sỹ, phường 12, quận Phú Nhuận"),
             ("qua 56 thảo điền, tp thủ đức sửa máy lạnh", "56 thảo điền, tp thủ đức"),
             ("nha em o 34 dang van bi, thay voi", "34 dang van bi"),
+            ("Địa chỉ 18 Đường số 7, Quận 7, TP.HCM. Mình muốn thợ đến lúc 9 giờ sáng thứ Bảy 02/01/2027. Bạn mở thẻ để mình kiểm tra lại trước khi gửi nhé.", "18 Đường số 7, Quận 7, TP.HCM"),
+            ("Chủ nhật 03/01, ở 12/3 Lê Lợi quận 1", "12/3 Lê Lợi quận 1"),
         ] {
             assert_eq!(stated_address(text).as_deref(), Some(address), "{text}");
         }
@@ -506,12 +515,13 @@ mod tests {
 
     #[test]
     fn job_details_survive_the_address_mask() {
-        for text in ["ngày 25/12 thợ qua được không", "tối 25/12 nha", "Thợ có làm 24/7 không", "lau 1/2 căn thôi", "thay 1/2 đường ống nước", "Tường có 16 vết nứt", "Giặt ghế cho 25 vị khách", "Thi công 2 cái, thành công 3 cái", "Đường ống nước bị nghẹt", "duong ong nuoc bi nghet", "Đường dây điện nóng", "Thay 2 Ổ Cắm phòng khách", "Giặt 1 bộ sofa 3 chỗ, 2 nệm 1m6",
+        for text in ["9 giờ sáng thứ Bảy 02/01/2027", "thứ 7 02/01", "ngày 2/1/2027", "ngày 25/12 thợ qua được không", "tối 25/12 nha", "Thợ có làm 24/7 không", "lau 1/2 căn thôi", "thay 1/2 đường ống nước", "Tường có 16 vết nứt", "Giặt ghế cho 25 vị khách", "Thi công 2 cái, thành công 3 cái", "Đường ống nước bị nghẹt", "duong ong nuoc bi nghet", "Đường dây điện nóng", "Thay 2 Ổ Cắm phòng khách", "Giặt 1 bộ sofa 3 chỗ, 2 nệm 1m6",
             "Tổng vệ sinh nhà 60 m2, 2 tầng", "Máy lạnh báo lỗi E5", "Hoàng Sa là của nước nào", "Tủ trên bếp bị sệ, thay 2 bản lề", "Nhà ở tầng 12, cửa kính bị kẹt",
             "Tổng vệ sinh căn hộ chung cư 60m2 một tầng", "Giặt 4 vỏ gối tựa sofa", "giat 4 vo goi tua sofa", "Cửa kính nứt một đường dài", "Daikin 12000 BTU không mát", "Máy lạnh Panasonic 9000 BTU", "Thay giúp cho 12 bóng downlight", "Em có 30 chậu cây cần dọn", "Bơm 2 cây keo quanh bồn rửa", "Ve sinh 12 Dan Lanh May Lanh", "tivi 65 coocaa treo quận 7", "tivi 55 samsung treo tường quận 7", "Thay 2 Cửa Kính phòng tắm", "Dọn căn 120 mét vuông", "Sơn phòng 20 m2", "Mã máy 45678 Samsung không lạnh", "Nhà em 45 mét vuông một tầng", "em cần gấp trong 30 phút nữa",
             "Tủ cao 2 m, 15 bản lề bị gỉ", "nhà 12 năm chưa sơn", "tới 12 giờ trưa thợ mới qua", "Có 20 phần trăm gạch bị bong", "Máy bơm 1 HP kêu to", "Rò gas thì gọi 114. Nấu xong nhớ khóa van bình"] {
             assert_eq!(query(text).as_deref(), Some(text));
         }
+        assert_eq!(hide_addresses("thứ Bảy 02/01/2027, hẻm 12/3 Lê Lợi"), format!("thứ Bảy 02/01/2027, {ADDRESS}"));
         assert_eq!(query(" \u{200b}?! "), None);
         assert_eq!(query(&"máy ".repeat(600)).map(|text| text.chars().count()), Some(MAX_QUERY));
     }

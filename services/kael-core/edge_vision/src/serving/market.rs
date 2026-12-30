@@ -398,7 +398,7 @@ impl Session {
             return Ok(Execution { outcome: "denied", content: json!({"error": "different_jobs_in_one_line", "notice": "This line names different kinds of work. If the user wants each of them done, first save one draft for each with task_create and service_request_draft, with the address and time already given, then ask about one of them. If it is really one job, call this tool again as it is."}), task: None });
         }
         if asked["error"] == "quantity_already_given" {
-            return Ok(Execution { outcome: "denied", content: json!({"error": "quantity_already_given", "notice": "The customer already gave this quantity and it is saved with the job. Do not ask again. If they want a price, call knowledge_search and price_estimate_preview now with that quantity."}), task: None });
+            return Ok(Execution { outcome: "denied", content: json!({"error": "quantity_already_given", "notice": "The customer already supplied this quantity. Keep it and ask only for missing essentials. Staff quote other jobs. Only research a price for an eligible category on an explicit estimate request."}), task: None });
         }
         if asked["error"] == "customer_wants_no_more_questions" {
             return Ok(Execution { outcome: "denied", content: json!({"error": "customer_wants_no_more_questions", "notice": "The customer said they want no more questions about the job. Never ask one again. Save what is known with service_request_draft, ask only for an address or a day and time that is still missing, both in one short sentence, and say the worker will check the rest on site."}), task: None });

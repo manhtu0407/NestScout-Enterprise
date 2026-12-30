@@ -77,7 +77,7 @@ function finishedLabel(label: string): string {
 export function finishedSteps(steps: readonly KaelRunStep[]): readonly SearchStep[] {
   const latest = new Map(steps.map(step => [step.tool, step]));
   return [...latest.values()].flatMap(step => step.outcome === null ? [] : [{
-    id: step.id, label: finishedLabel(step.label), meta: stepNotes[step.outcome], icon: step.tool === 'web_search' && step.outcome === 'succeeded' ? Search : stepIcons[step.outcome],
+    id: step.id, label: finishedLabel(step.label), meta: step.reason === 'quantity_already_given' ? 'Đã có số lượng' : step.reason === 'invalid_arguments' ? 'Thông tin chưa hợp lệ' : stepNotes[step.outcome], icon: step.tool === 'web_search' && step.outcome === 'succeeded' ? Search : stepIcons[step.outcome],
   }]);
 }
 

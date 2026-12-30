@@ -125,6 +125,9 @@ test('request views carry known photos, the stored location and the worker of th
   const [counted] = toRequestViews({ requests: [request], quotes: [], activity: emptyActivity, photos: new Map([['r1', [source, source, source]]]) }, now);
   expect(counted?.photoCount).toBe(3);
   expect(counted?.photos).toEqual([source, source, source]);
+  const [other] = toRequestViews({ requests: [{ ...request, description: 'Dọn sân thượng', service_id: 'other' }], quotes: [], activity: emptyActivity }, now);
+  expect(other?.nextAction).toMatch(/Nhân viên NestScout.*đồng ý giá.*tìm thợ.*thợ xác nhận/);
+  expect(other?.nextAction).not.toContain('nhờ Kael');
   const [filed] = toRequestViews({ requests: [{ ...request, description: 'Treo tivi, có ổ điện sẵn', service_id: 'minor-repair', photo_note: 'Tường gạch.' }], quotes: [], activity: emptyActivity }, now);
   expect(filed).toMatchObject({ service: 'minor-repair', photoNote: 'Tường gạch.' });
   const [none] = toRequestViews({ requests: [request], quotes: [], activity: emptyActivity, photos: new Map() }, now);

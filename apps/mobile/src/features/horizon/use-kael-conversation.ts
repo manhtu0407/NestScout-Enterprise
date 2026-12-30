@@ -9,7 +9,7 @@ import { kaelFailureMessage } from './kael-failure-copy';
 
 export type KaelChatMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete?: boolean; runId?: string; storedId?: string; sentAt?: number; arrivedAt?: number; mediaId?: string; mediaIds?: readonly string[]; localImageUri?: string; localImageUris?: readonly string[]; imageDelivery?: 'uploading' | 'admitting' | 'unconfirmed' };
 
-export type KaelRunStep = Readonly<{ id: string; tool: string; label: string; outcome: KaelToolOutcome | null }>;
+export type KaelRunStep = Readonly<{ id: string; tool: string; label: string; outcome: KaelToolOutcome | null; reason?: 'invalid_arguments' | 'quantity_already_given' }>;
 
 export type KaelRecoveryKind = 'retry' | 'continue' | 'reload' | 'settings';
 
@@ -95,7 +95,7 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, turn: Turn, 
     case 'tool_started':
       return { ...state, activity: event.label, steps: [...state.steps.filter(step => step.id !== event.call_id), { id: event.call_id, tool: event.tool, label: event.label, outcome: null }] };
     case 'tool_completed':
-      return { ...state, activity: busyLabel, steps: state.steps.map(step => step.id === event.call_id ? { ...step, outcome: event.outcome } : step), receipt: event.tool === 'service_request_submit' && event.outcome === 'succeeded' ? event.call_id : state.receipt };
+      return { ...state, activity: busyLabel, steps: state.steps.map(step => step.id === event.call_id ? { ...step, outcome: event.outcome, reason: event.reason } : step), receipt: event.tool === 'service_request_submit' && event.outcome === 'succeeded' ? event.call_id : state.receipt };
     case 'task_updated': {
       const others = state.tasks.filter(task => task.id !== event.task.id);
       const waiting = event.task.status === 'running' || event.task.status === 'waiting_for_input';
@@ -122,7 +122,7 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, turn: Turn, 
         running: false,
         processingTaskId: null,
         notice: kaelFailureMessage(event.code, language),
-        recovery: recoveryFrom(event.code, turn, true),
+        recovery: event.code === 'budget_exhausted' && !event.retryable ? null : recoveryFrom(event.code, turn, true),
       };
   }
 }
@@ -130,7 +130,7 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, turn: Turn, 
 function settle(state: KaelConversationState, outcome: KaelTurnOutcome, turn: Turn, started: boolean, language: Language): KaelConversationState {
   if (outcome.kind === 'terminal') return state;
   const base = { ...state, activity: null, running: false, processingTaskId: null };
-  if (outcome.kind === 'refused') return { ...base, notice: kaelFailureMessage(outcome.code, language), recovery: recoveryFrom(outcome.code, turn, false), consentRequired: outcome.code === 'consent_required' };
+  if (outcome.kind === 'refused') return { ...base, notice: kaelFailureMessage(outcome.code, language), recovery: outcome.code === 'budget_exhausted' && !outcome.retryable ? null : recoveryFrom(outcome.code, turn, false), consentRequired: outcome.code === 'consent_required' };
   if (outcome.kind === 'cancelled') return base;
   const unsent: KaelRecovery = started || turn.text === null ? reload : { kind: 'reload', text: turn.text, replaces: turn.userMessageId, requestId: turn.requestId };
   return { ...base, notice: interruptedNotice, recovery: unsent, messages: state.messages.map(message => (message.id === turn.assistantId ? { ...message, incomplete: true } : message)) };
@@ -159,6 +159,13 @@ function replyTo(snapshot: KaelConversationSnapshot, interrupted: Interrupted): 
 
 function restoredNotice(state: KaelConversationState, snapshot: KaelConversationSnapshot, interrupted: Interrupted | null): Pick<KaelConversationState, 'notice' | 'recovery'> {
   if (snapshot.busy) return { notice: stillRunningNotice, recovery: reload };
+  if (interrupted === null && (state.notice === null || state.notice === restoreFailedNotice || state.notice === stillRunningNotice) && !snapshot.approvals.length && !snapshot.photoRequest) {
+    const last = snapshot.messages.at(-1);
+    const pending = last?.role === 'user' ? last : last?.incomplete ? snapshot.messages.at(-2) : undefined;
+    if (pending?.role === 'user' && pending.text.trim() && !pending.mediaId && !isDecisionEcho(pending.text)) {
+      return { notice: interruptedNotice, recovery: { kind: 'continue', text: pending.text, replaces: null } };
+    }
+  }
   if (state.notice === restoreFailedNotice) return { notice: null, recovery: null };
   const interruption = interruptionNotices.includes(state.notice);
   if (!interruption && state.recovery?.kind !== 'reload') return { notice: state.notice, recovery: state.recovery };

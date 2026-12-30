@@ -547,6 +547,9 @@ impl Session {
                     properties.insert("task_id".to_owned(), json!({"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"}));
                 }
             }
+            if tool.id == "service_request_draft" {
+                tool.description = "Save a draft only for the service_request task_id returned by task_create. Always supply description and service_id. Use empty strings for unknown location and preferred_time and list their exact field names in missing. Never invent an address, a visit time or a task ID. This submits nothing.";
+            }
             if tool.id == "ask_user_choice" && self.desk.actor.is_customer() {
                 tool.description = &CHOICE;
                 tool.schema["required"] = json!(["question"]);
@@ -583,6 +586,7 @@ impl Session {
             if self.quoting() { offered.extend(tools::commercial().filter(|tool| tool.effect.is_none_or(|effect| desk.config.allows(effect))).cloned()); }
             if self.guided { offered.extend(tools::photos().cloned()); }
             let message = self.message();
+            let status = customer && crate::order_reference::status_reference(&message).is_some();
             let mut state = json!({"latest": message, "mode": desk.actor.mode, "tools": offered.iter().map(|tool| json!({"id": tool.id, "read_only": tools::is_read(tool)})).collect::<Vec<_>>()});
             let here = json!({"tasks": desk.tasks.all(), "conversation": desk.conversation, "latest": message});
             if customer {
@@ -596,11 +600,11 @@ impl Session {
             };
             let mut admission = admit("");
             let mut source = if admission.is_some() { "hazard" } else { "model" };
-            if admission.is_none() && !answered && self.quoting() && desk.config.allows("service_quote_decision") {
+            if admission.is_none() && !status && !answered && self.quoting() && desk.config.allows("service_quote_decision") {
                 route = self.rule("recovery_route", here.clone()).unwrap_or_default();
                 self.note("kael_recovery_route", json!({"route": text_or(&route["route"], "invalid"), "reason": text_or(&route["reason"], ""), "case_id": text_or(&route["case_id"], ""), "started": u8::from(route["already_started"] == true)}));
             }
-            let bound = admission.is_none() && (answered || route["route"] == "recovery"
+            let bound = admission.is_none() && (status || answered || route["route"] == "recovery"
                 || (customer && (self.holds("understanding_answered", here.clone()) || self.holds("answers_open_draft", here.clone())))
                 || self.holds("own_records", json!({"latest": message, "mode": desk.actor.mode}))
                 || (history.len() > 1 && self.holds("acknowledgement_only", json!({"latest": message}))));
@@ -695,6 +699,25 @@ impl Session {
         if context::transcript(&history, desk.config.limits.history_chars, personal.as_ref(), sovereign).is_empty() { return Ok(self.fail("invalid_request")); }
         if providers.is_empty() { return Ok(self.fail("provider_unavailable")); }
         let mut talk = Talk { scope, system, history, personal, later: Vec::new(), offered, providers, language, translating: translation(&message), web: Vec::new(), nudge: None, setbacks: 0, rescue_next: false, corrected: false, prompted: false, priced: false, reread: false };
+        if sovereign && customer && talk.scope == "service" && talk.offered.iter().any(|tool| tool.id == "customer_requests")
+            && let Some(code) = crate::order_reference::status_reference(&message)
+        {
+            let call = json!({"id": super::host::uuid(), "name": "customer_requests", "input": {"limit": 1}});
+            let begun = self.begin(&call, &talk.offered).await?;
+            let verified = begun.execution.succeeded() && self.codes().contains(&code.to_owned());
+            let row = begun.execution.content["requests"][0].clone();
+            let result = self.finish(begun, &mut talk.web).await?;
+            if !verified || row["order_reference"] != code {
+                self.say("Kael chưa xác minh được đơn này. Bạn mở Yêu cầu của tôi để kiểm tra lại mã đơn nhé.");
+                return Ok(self.done().await);
+            }
+            if row["service_id"] == "other" && row["quote_status"] == "no_quote" && row["job"].is_null() && row["booking"].is_null() && row["cancelled_at"].is_null() {
+                self.say(&format!("Đơn {code} đang chờ nhân viên NestScout báo giá. Bạn không cần gửi lại yêu cầu. Khi có giá, bạn mở mục Báo giá để xem và quyết định. Sau khi bạn đồng ý giá, hệ thống mới tìm thợ. Lịch còn cần thợ xác nhận."));
+                return Ok(self.done().await);
+            }
+            talk.later.push(json!({"role": "assistant", "text": "", "toolCalls": [call], "providerState": null}));
+            talk.later.push(json!({"role": "tool", "results": [result]}));
+        }
         if talk.scope == "service" && self.sovereign.as_ref().is_some_and(|sovereign| sovereign.research.is_some()) {
             *self.focus.borrow_mut() = self.rule("market_case", here.clone()).unwrap_or_default();
             if route["route"] == "recovery" && self.quoting() {
@@ -885,6 +908,8 @@ impl Session {
             if let Some(route) = repricing {
                 self.write("");
                 if let Some(outcome) = self.price_again(&route).await? { return Ok(outcome); }
+            } else if sovereign && !done {
+                self.write(&before);
             } else if done && self.asked_and_told(&talk, &turn.tool_calls) {
                 self.note("kael_question_closes_reply", json!({"step": step}));
                 if let Some(ended) = self.close(&mut talk, &before, intermediate, step, limit).await? { return Ok(ended); }
@@ -962,6 +987,22 @@ impl Session {
     async fn begin(&self, call: &Value, offered: &[Tool]) -> Result<Begun, Fault> {
         let started = mono();
         let (desk, name, input) = (&self.desk, text_or(&call["name"], ""), &call["input"]);
+        let mut completed;
+        let input = if name == "service_request_draft" && self.sovereign.is_some() && input.is_object()
+            && let Some(task) = desk.tasks.get(&input["task_id"])
+            && task["conversation_id"] == desk.conversation && task["kind"] == "service_request"
+            && matches!(task["status"].as_str(), Some("running" | "waiting_for_input")) && task["artifact"]["pricing_recovery"].is_null()
+        {
+            completed = input.clone();
+            let draft = &task["artifact"]["draft"];
+            for field in ["location", "preferred_time"] {
+                if completed.get(field).is_none() { completed[field] = json!(text_or(&draft[field], "")); }
+            }
+            if completed.get("missing").is_none() {
+                completed["missing"] = json!(["location", "preferred_time"].into_iter().filter(|field| text_or(&completed[*field], "").trim().is_empty()).collect::<Vec<_>>());
+            }
+            &completed
+        } else { input };
         let key = fingerprint(&json!({"tool": name, "args": input}));
         let decision = tools::evaluate(name, input, offered, &desk.actor, &desk.config, self.used.get());
         let tool = decision.tool().cloned();
@@ -1003,7 +1044,11 @@ impl Session {
     }
 
     async fn act(&self, tool: &Tool, args: &Value) -> Result<Execution, Fault> {
-        let args = &self.worded(tool.id, args);
+        let mut prepared = self.worded(tool.id, args);
+        if tool.id == "customer_requests" && self.sovereign.is_some() && crate::order_reference::status_reference(&self.message()).is_some() {
+            prepared["status_question"] = json!(self.message());
+        }
+        let args = &prepared;
         if let Some(refused) = self.first_things_first(tool.id, args).await? { return Ok(refused); }
         let sovereign = self.sovereign.is_some();
         match tool.id {
@@ -1037,7 +1082,11 @@ impl Session {
             self.note("kael_knowledge", json!({"tool": name, "source_refs": json!(refs).to_string(), "method": if content["kind"] == "disabled" { "not_run" } else if content["method"] == "hybrid" { "hybrid" } else { "lexical-v1" },
                 "latency_ms": elapsed(started), "outcome": execution.outcome, "validation_status": status}));
         }
-        self.desk.emit(json!({"type": "tool_completed", "call_id": id, "tool": name, "outcome": execution.outcome, "label": label}));
+        let mut event = json!({"type": "tool_completed", "call_id": id, "tool": name, "outcome": execution.outcome, "label": label});
+        if execution.outcome == "denied" && matches!(content["error"].as_str(), Some("quantity_already_given" | "invalid_arguments")) {
+            event["reason"] = content["error"].clone();
+        }
+        self.desk.emit(event);
         let mut body = json!({"outcome": execution.outcome});
         merge(&mut body, content);
         Ok(json!({"callId": id, "content": body.to_string(), "isError": !matches!(execution.outcome, "succeeded" | "approval_required")}))
@@ -1124,9 +1173,14 @@ impl Session {
         usable.then(|| text.trim().to_owned())
     }
 
+    fn staff_quote(&self) -> bool {
+        let task = self.rule("own_draft", json!({"tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).unwrap_or_default();
+        task["artifact"]["draft"]["service_id"] == "other" || self.reading()["service"] == "other"
+    }
+
     fn skipped_price(&self, talk: &Talk) -> bool {
         let offered = |task: &Value| task["conversation_id"] == self.desk.conversation && (task["artifact"]["price_offer"].is_object() || task["artifact"]["pricing_recovery"].is_object());
-        if self.desk.tasks.all().iter().any(offered) { return false; }
+        if self.desk.tasks.all().iter().any(offered) || self.staff_quote() { return false; }
         self.reading()["price"] == "now" && !talk.priced && !self.question.get() && talk.offered.iter().any(|tool| tool.id == "price_estimate_preview") && !talk.called(&PRICE_TOOLS)
             && self.opened + self.desk.config.limits.run_deadline_ms - mono() > PRICE_ROOM_MS
     }

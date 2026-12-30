@@ -521,9 +521,19 @@ export function HorizonEntry() {
     : localize('Chưa xác minh được quyền Thợ.', "Professional access not verified.");
   const openFailed = kael.opening?.failed === true;
   const openingMessage = openFailed ? localize('Chưa mở được cuộc trò chuyện.', "Could not open this chat.") : null;
-  const noticeMessage = useRetained(accessMessage ?? dataNotice ?? openingMessage);
-  const dismissNotice = () => { access.dismissNotice(); setDataNotice(null); if (openFailed) newConversation(); };
-  const accountNoticeVisible = access.notice !== null || dataNotice !== null || openFailed;
+  const guestBlocked = access.phase === 'guest' && composerError === guestSendNotice[language];
+  const noticeMessage = useRetained(accessMessage ?? dataNotice ?? openingMessage ?? (guestBlocked ? composerError : null));
+  const dismissNotice = () => { access.dismissNotice(); setDataNotice(null); if (guestBlocked) setComposerError(null); if (openFailed) newConversation(); };
+  const accountNoticeVisible = access.notice !== null || dataNotice !== null || openFailed || guestBlocked;
+  const signIn = (mode: 'client' | 'worker') => {
+    kaelIntroSession.markPlayed();
+    draftSync.cancel();
+    access.prepareHorizonDraftTransfer({ text: inputRef.current, images: imagesRef.current });
+    access.setIntent(mode);
+    setDrawerOpen(false);
+    setComposerError(null);
+    router.push({ pathname: '/phone', params: { role: mode } });
+  };
   const attention = accountNoticeVisible ? null : deriveKaelAttention({ approvals, tasks: kael.tasks, running: kael.running, notice: kael.notice, receipt: kael.receipt, dismissedReceipt, now: clock });
   const onAttentionAction = (item: KaelAttention) => { if (item.kind === 'receipt') setDismissedReceipt(item.receiptId); };
 
@@ -535,27 +545,21 @@ export function HorizonEntry() {
           <NoticeCard
             testID="horizon-account-notice"
             body={noticeMessage ?? ''}
-            action={openFailed && access.notice === null && dataNotice === null ? { label: localize("Thử lại", "Try again"), accessibilityLabel: localize("Thử mở lại cuộc trò chuyện", "Try opening the conversation again"), onPress: kael.retryOpen } : null}
+            action={guestBlocked && !openFailed && access.notice === null && dataNotice === null ? { label: localize("Đăng nhập", "Sign in"), accessibilityLabel: localize("Đăng nhập với vai trò Khách hàng", "Sign in as a customer"), onPress: () => signIn('client') } : openFailed && access.notice === null && dataNotice === null ? { label: localize("Thử lại", "Try again"), accessibilityLabel: localize("Thử mở lại cuộc trò chuyện", "Try opening the conversation again"), onPress: kael.retryOpen } : null}
             close={{ label: localize("Đóng thông báo", "Dismiss notice"), onPress: dismissNotice }}
             onHeight={setNoticeHeight}
           />
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
         <SwipeView testID="chat-pages" style={[styles.fill, optionsOpen && styles.aboveBanner]} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
-          <KaelHomeScreen settling={settling} covered={covered} onOptionsOpen={setOptionsOpen} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={(composerError === stillReplying && !kaelRunning ? null : composerError) ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+          <KaelHomeScreen settling={settling} covered={covered} onOptionsOpen={setOptionsOpen} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={(guestBlocked || composerError === stillReplying && !kaelRunning ? null : composerError) ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
         </SwipeView>
       </KeyboardAvoidingView>
     </SafeAreaView>
     {kaelUserId !== null && scope === memoryScope && <KaelMemorySettings key={scope} userId={kaelUserId} mode={kaelMode} onClose={() => setMemoryScope(null)}/>}
     <Sidebar visible={drawerOpen} drag={drawerDrag} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={sidebarName} profileDetails={identity.details} profileAvatarUri={identity.avatar?.uri} profileAvatarHeaders={identity.avatar?.headers} badges={badges} workerProfile={workerProfile} inviteUserId={access.userId ?? undefined} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
-      if (access.phase === 'guest') {
-        kaelIntroSession.markPlayed();
-        draftSync.cancel();
-        access.prepareHorizonDraftTransfer({ text: inputRef.current, images: imagesRef.current });
-        access.setIntent(mode);
-        setDrawerOpen(false);
-        router.push({ pathname: '/phone', params: { role: mode } });
-      } else access.switchMode(mode);
+      if (access.phase === 'guest') signIn(mode);
+      else access.switchMode(mode);
     }} onModeCancel={access.cancelModeRequest} onDismissModeNotice={access.dismissNotice}/>
     <NotificationBanner notice={bannerNotice} onOpen={openBanner} onDismiss={dismissBanner} onHold={holdBanner}/>
     <TrailLayer place="home"/>

@@ -362,9 +362,11 @@ impl Desk {
         self.bookings.borrow_mut().push(json!({"requests": requests.iter().map(|row| json!({"request_id": row["id"], "order_reference": row["order_reference"]})).collect::<Vec<_>>()}));
     }
 
-    async fn customer_requests(&self, limit: i64) -> Result<Execution, Trouble> {
+    async fn customer_requests(&self, limit: i64, question: Option<&str>) -> Result<Execution, Trouble> {
         let named = if self.references { ",order_reference" } else { "" };
-        let requests = self.rows(&format!("service_requests?select=id,description,location,created_at,preferred_visit_at,cancelled_at{named}&order=created_at.desc&limit={limit}")).await?;
+        let reference = question.filter(|_| self.references).and_then(crate::order_reference::status_reference);
+        let filter = reference.map(|code| format!("&order_reference=eq.{code}")).unwrap_or_default();
+        let requests = self.rows(&format!("service_requests?select=id,service_id,description,location,created_at,preferred_visit_at,cancelled_at{named}{filter}&order=created_at.desc&limit={limit}")).await?;
         if requests.is_empty() { return Ok(Execution::ok(json!({"requests": [], "notice": DATA_NOTICE}), None)); }
         let ids = joined(&requests, "id");
         let quotes = self.rows(&format!("service_quotes?select=id,request_id,version,scope,amount_minor,currency,expires_at,basis,accepted_at,rejected_at&request_id=in.({ids})&order=version.desc")).await?;
@@ -390,7 +392,7 @@ impl Desk {
             let (quote, job, summary) = (of(&quotes), of(&jobs), of(&dispatch));
             let absent = summary.as_ref().and_then(absent_worker);
             let mut row = json!({
-                "request_id": request["id"], "description": cut(&request["description"], 300), "location": cut(&request["location"], 200),
+                "request_id": request["id"], "service_id": request["service_id"], "description": cut(&request["description"], 300), "location": cut(&request["location"], 200),
                 "created_at": shown_time(&request["created_at"]), "cancelled_at": shown_time(&request["cancelled_at"]), "preferred_visit_at": shown_time(&request["preferred_visit_at"]), "quote_status": quote_status(quote.as_ref(), now),
                 "quote": quote.map(|quote| json!({"quote_id": quote["id"], "version": quote["version"], "scope": cut(&quote["scope"], 300), "amount_minor": quote["amount_minor"],
                     "currency": quote["currency"], "expires_at": shown_time(&quote["expires_at"]), "basis": quote["basis"]})),
@@ -666,7 +668,7 @@ impl Desk {
             "service_request_draft" => self.draft(args, revise).await?,
             "service_request_submit" => self.submit(args).await?,
             "ask_user_choice" => self.ask_user(args),
-            "customer_requests" => self.customer_requests(safe_integer(&args["limit"]).unwrap_or(5)).await?,
+            "customer_requests" => self.customer_requests(safe_integer(&args["limit"]).unwrap_or(5), args["status_question"].as_str()).await?,
             "worker_jobs" => self.worker_jobs().await?,
             "worker_earnings" => self.worker_earnings().await?,
             "worker_job_status" => self.worker_job_status(&words(&args["job_id"])).await?,
@@ -741,6 +743,7 @@ fn quote_status(quote: Option<&Value>, now: i64) -> &'static str {
 fn price_next(row: &Value) -> Option<&'static str> {
     if row["cancelled_at"].is_string() { return None; }
     match row["quote_status"].as_str() {
+        Some("no_quote") if row["service_id"] == "other" => Some("NestScout staff quote this order. No price has been sent. The customer reviews it under Báo giá before a worker search starts. A worker still needs to confirm. Never research prices, start recovery or draft another request for this order."),
         Some("quote_expired" | "quote_rejected") if row["quote"]["basis"] == "staff_quote" => Some(STAFF_PRICE),
         Some("quote_expired") => Some(LAPSED_PRICE),
         Some("quote_rejected") => Some(REFUSED_PRICE),

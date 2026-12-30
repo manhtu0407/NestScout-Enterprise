@@ -28,8 +28,9 @@ export function consumeKaelHandoff(): string | null {
 
 export const helpPrompt: Readonly<Record<Language, string>> = { vi: 'Kael ơi, mình cần giúp khi dùng NestScout.', en: 'Hi Kael, I need help using NestScout.' };
 
-export function requestPrompt(request: { title: string; status: string; nextAction: string }): string {
-  return `Kael ơi, giúp mình với yêu cầu "${request.title}". Trạng thái hiện tại: ${request.status}. ${request.nextAction} Mình nên làm gì tiếp theo?`;
+export function requestPrompt(request: { title: string; status: string; nextAction: string; orderReference?: string }): string {
+  if (request.orderReference) return `Kael ơi, kiểm tra giúp mình đơn ${request.orderReference}. Bước tiếp theo là gì?`;
+  return `Kael ơi, giúp mình với yêu cầu "${request.title}". Bạn kiểm tra trạng thái mới nhất và cho mình biết bước tiếp theo nhé.`;
 }
 
 export function quotePrompt(quote: { requestTitle: string; version: number; expired: boolean; status?: QuoteStatus }): string {

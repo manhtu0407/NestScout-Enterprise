@@ -10,6 +10,9 @@ test('a prompt handed to Kael is delivered once and a blank prompt is ignored', 
 
 test('prompts carry the visible context and never claim a booking', () => {
   expect(requestPrompt({ title: 'Sửa máy lạnh', status: 'Có báo giá mới', nextAction: 'Xem báo giá và quyết định.' })).toContain('"Sửa máy lạnh"');
+  const handoff = requestPrompt({ title: 'Chuyển đồ…', orderReference: 'NS-2345-ABCD-789A', status: 'Đang chờ', nextAction: 'Hãy nhờ Kael đề xuất giá' });
+  expect(handoff).toContain('NS-2345-ABCD-789A');
+  expect(handoff).not.toMatch(/đề xuất giá|Chuyển đồ/);
   expect(quotePrompt({ requestTitle: 'Sửa máy lạnh', version: 2, expired: true })).toContain('đã hết hạn');
   expect(quotePrompt({ requestTitle: 'Sửa máy lạnh', version: 2, expired: false })).toContain('trước khi mình quyết định');
   expect(quotePrompt({ requestTitle: 'Sửa máy lạnh', version: 2, expired: true, status: 'rejected' })).toBe('Mình đã từ chối báo giá phiên bản 2 cho "Sửa máy lạnh". Kael báo giá lại giúp mình nhé.');

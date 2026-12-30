@@ -125,7 +125,7 @@ function dispatchProgress(summary: DispatchSummary | undefined): Pick<RequestPro
   }
 }
 
-export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: CustomerJob | undefined, now: Date, summary?: DispatchSummary): RequestProgress {
+export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: CustomerJob | undefined, now: Date, summary?: DispatchSummary, serviceId?: string | null): RequestProgress {
   if (job) {
     const copy = jobStatus[job.stage] ?? { status: 'Đang xử lý', nextAction: 'Hệ thống đang cập nhật tiến trình.' };
     const step = job.stage === 'completed' ? workflowSteps.length : job.stage === 'submitted' ? 5 : 4;
@@ -146,6 +146,7 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
     return { step: 3, stage: 'waiting', quoteCount: 0, dispatch, ...dispatchProgress(summary) };
   }
   const latest = latestQuote(quotes);
+  if (!latest && serviceId === 'other') return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Nhân viên NestScout sẽ báo giá trong mục Báo giá. Khi bạn đồng ý giá, hệ thống mới tìm thợ. Lịch còn cần thợ xác nhận.' };
   if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Hãy nhờ Kael đề xuất giá; việc Kael chưa có giá thì nhân viên NestScout báo giá. Bạn chấp nhận giá rồi hệ thống mới tìm thợ.' };
   const fromStaff = isStaffBasis(latest.basis);
   if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: fromStaff ? 'Yêu cầu đã chuyển lại cho nhân viên NestScout xem lại giá. Không cần nữa thì hủy yêu cầu.' : 'Muốn có giá khác, hãy nhờ Kael báo giá lại. Không cần nữa thì hủy yêu cầu.' };
@@ -194,7 +195,7 @@ function progressByRequest({ requests, quotes, activity, dispatch, holds }: Reco
         dispatch: { canRetry: false, canCancel: true },
       } satisfies RequestProgress] as const;
     }
-    return [request.id, deriveRequestProgress(quotesByRequest.get(request.id) ?? [], job, now, dispatch?.get(request.id))] as const;
+    return [request.id, deriveRequestProgress(quotesByRequest.get(request.id) ?? [], job, now, dispatch?.get(request.id), request.service_id)] as const;
   }));
 }
 

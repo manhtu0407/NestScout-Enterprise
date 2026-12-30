@@ -247,6 +247,17 @@ test('reopening Kael restores the signed-in account\'s conversation, tasks and s
   expect(result.current.approvals).toHaveLength(0);
 });
 
+test('reopening an unanswered text offers continuation without sending the original request twice', async () => {
+  const loader = async () => ({ ...storedSnapshot, messages: storedSnapshot.messages.slice(0, 1), tasks: [], approvals: [] });
+  const { streamer, requests } = scriptedStreamer([{ events: [started, { type: 'run_completed', text: 'Xong.' }] }]);
+  const { result } = await renderHook(() => useKaelConversation('customer-a', 'client', streamer, loader));
+  await act(async () => { await Promise.resolve(); });
+  expect(result.current.recovery?.kind).toBe('continue');
+  expect(requests).toHaveLength(0);
+  await act(async () => { await result.current.recover(); });
+  expect(requests[0]?.action).toEqual({ type: 'message', text: 'Tiếp tục giúp tôi.' });
+});
+
 test('a late recovery from the previous account or mode is never shown under the next one', async () => {
   const pending = deferred<KaelConversationSnapshot>();
   const loader = jest.fn((userId: string, _mode: KaelMode) => (userId === 'customer-a' ? pending.promise : Promise.resolve(empty)));
@@ -1085,6 +1096,15 @@ describe('recovering from a failed turn', () => {
     expect(requests.map(request => request.action)).toEqual([{ type: 'message', text: 'Vòi nước bị rỉ' }, { type: 'message', text: 'Vòi nước bị rỉ' }]);
     expect(result.current.messages.map(message => message.text)).toEqual(['Vòi nước bị rỉ', 'Xong.']);
     expect(result.current).toMatchObject({ notice: null, recovery: null });
+  });
+
+  test('a non-retryable allowance failure never prompts another paid call', async () => {
+    const { result, requests } = await render([{ events: [started, { ...failed('budget_exhausted'), retryable: false }] }]);
+    await act(async () => { result.current.send('Dọn vườn'); });
+    expect(result.current.notice).toContain('giới hạn');
+    expect(result.current.recovery).toBeNull();
+    await act(async () => { await result.current.recover(); });
+    expect(requests).toHaveLength(1);
   });
 
   test('a run that stopped at its limit is continued instead of repeating the question', async () => {

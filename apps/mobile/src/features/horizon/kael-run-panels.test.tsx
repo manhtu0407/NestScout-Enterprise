@@ -150,10 +150,14 @@ test('the running log keeps the latest outcome per tool and never shows an unfin
     { id: '2', tool: 'customer_requests', label: 'Đang xem yêu cầu của bạn', outcome: 'succeeded' },
     { id: '3', tool: 'task_create', label: 'Đang ghi nhận việc cần làm', outcome: 'denied' },
     { id: '4', tool: 'web_search', label: 'Đang tra cứu thông tin', outcome: null },
+    { id: '5', tool: 'ask_user_choice', label: 'Đang kiểm tra số lượng', outcome: 'denied', reason: 'quantity_already_given' },
+    { id: '6', tool: 'service_request_draft', label: 'Đang lưu nháp', outcome: 'denied', reason: 'invalid_arguments' },
   ]}/>);
   expect(screen.getAllByText('Xem yêu cầu của bạn')).toHaveLength(1);
   expect(screen.queryByText('Chưa được')).toBeNull();
   expect(screen.getByText('Không được phép')).toBeTruthy();
+  expect(screen.getByText('Đã có số lượng')).toBeTruthy();
+  expect(screen.getByText('Thông tin chưa hợp lệ')).toBeTruthy();
   expect(screen.queryByText('Tra cứu thông tin')).toBeNull();
   expect(screen.getByLabelText('Đang tra cứu thông tin')).toBeTruthy();
 });
