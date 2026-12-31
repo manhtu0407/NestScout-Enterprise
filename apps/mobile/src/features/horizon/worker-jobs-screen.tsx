@@ -435,7 +435,12 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
             ))}
           </View>
         ) : null}
-        {stage === 'offer' && detail && detail !== job.acceptedScope ? <Text numberOfLines={3} style={styles.description}>{detail}</Text> : null}
+        {stage === 'offer' && detail && detail !== job.acceptedScope ? (
+          <View>
+            {job.preferredVisitLabel ? <Text style={styles.seenLabel}>{localize('Mô tả ban đầu', 'Original request')}</Text> : null}
+            <Text numberOfLines={3} style={styles.description}>{detail}</Text>
+          </View>
+        ) : null}
         {(stage === 'offer' || onTheWay) && showPrice && job.acceptedScope && job.acceptedScope !== job.title ? (
           <View style={styles.seen}>
             <Text style={styles.seenLabel}>{localize('Phạm vi khách đã đồng ý', 'Scope accepted by the customer')}</Text>

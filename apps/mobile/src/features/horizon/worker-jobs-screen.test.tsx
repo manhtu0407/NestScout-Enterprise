@@ -71,9 +71,11 @@ test('a fixture invitation withholds its price, offers no way to quote and canno
 test('the complete accepted scope is readable before taking a staff-priced job', async () => {
   const acceptedScope = 'Chỉ kiểm tra, không gồm sửa chữa hoặc linh kiện.';
   const jobs = sampleWorkerJobs.filter(job => job.stage === 'offer').slice(0, 1)
-    .map(job => ({ ...job, priceBasis: 'staff_quote', productionPriceVerified: true, acceptedScope }));
+    .map(job => ({ ...job, priceBasis: 'staff_quote', productionPriceVerified: true, acceptedScope, preferredVisitLabel: '18:00, 02/01' }));
   await render(<WorkerJobsScreen initialStage="offer" jobs={jobs} perform={jest.fn()} onBack={jest.fn()} />);
   expect(screen.getByText(acceptedScope).props.numberOfLines).toBeUndefined();
+  expect(screen.getByText('Mô tả ban đầu')).toBeTruthy();
+  expect(screen.getByText(/18:00, 02\/01/)).toBeTruthy();
   expect(screen.getByLabelText(`Nhận việc ${offerJob}`)).toBeTruthy();
 });
 

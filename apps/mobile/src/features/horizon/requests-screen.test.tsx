@@ -9,6 +9,14 @@ const awaiting: ServiceRequest = {
   description: 'Bình nóng lạnh rò điện', createdLabel: '7 phút trước', pendingSubmission: { id: 'submission-1', evidence: 'Đã thay gioăng và dây tiếp địa', jobVersion: 3 },
 };
 
+test('the initial description remains distinct from the selected visit', async () => {
+  const request = { ...awaiting, description: 'Hẹn tối ngày 30/12', preferredVisitAt: '2027-01-02T11:00:00Z' };
+  await render(<RequestsScreen requests={[request]} focusId={request.id} onBack={jest.fn()} />);
+  expect(screen.getByText('Mô tả ban đầu')).toBeTruthy();
+  expect(screen.getByText(request.description)).toBeTruthy();
+  expect(screen.getByText(/02\/01/)).toBeTruthy();
+});
+
 test('a locked pricing proposal is visible with its unlock step and does not ask the Customer to decide', async () => {
   const pending: ServiceRequest = { ...awaiting, step: 0, status: 'Đề xuất giá đang tạm khoá', nextAction: 'Bật chia sẻ dữ liệu với Kael.',
     quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined };

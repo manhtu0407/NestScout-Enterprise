@@ -235,7 +235,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
             <Text style={styles.detailTitle}>{localize("Thông tin yêu cầu", "Request details")}</Text>
             {request.orderReference ? <OrderReference reference={request.orderReference} language={language} /> : null}
             <View>
-              {request.description.trim() === request.title ? null : <Info label={localize("Mô tả", "Description")} value={request.description} />}
+              {request.description.trim() === request.title ? null : <Info label={visitValue ? localize('Mô tả ban đầu', 'Original request') : localize("Mô tả", "Description")} value={request.description} />}
               {request.location ? <Info label={localize("Địa điểm", "Location")} value={request.location} /> : null}
               <Info label={localize("Gửi lúc", "Submitted at")} value={request.createdLabel} />
               {request.photoCount !== undefined ? <Info label={localize("Ảnh đính kèm", "Attached photos")} value={request.photoCount > 0 ? localize(`${request.photoCount} ảnh`, "Photos: " + (request.photoCount)) : localize('Không có', "None")} /> : null}
