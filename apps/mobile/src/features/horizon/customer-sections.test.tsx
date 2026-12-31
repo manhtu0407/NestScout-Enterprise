@@ -379,7 +379,7 @@ test('Hỏi Kael is offered only with a Kael connection and hands the request co
   expect(screen.queryByLabelText('Hỏi Kael về Sửa vòi nước')).toBeNull();
   await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} onAskKael={onAskKael} />);
   await fireEvent.press(screen.getByLabelText('Hỏi Kael về Sửa vòi nước'));
-  expect(onAskKael).toHaveBeenCalledWith(expect.stringContaining('"Sửa vòi nước"'));
+  expect(onAskKael).toHaveBeenCalledWith(expect.stringContaining('"Sửa vòi nước"'), { fresh: true });
 });
 
 test('a waiting request saves the preferred visit time through the owner command and reloads', async () => {
@@ -497,7 +497,7 @@ test('a declined Kael price leads back to Kael for another one', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [declined] } }));
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} onAskKael={onAskKael} />);
   await fireEvent.press(screen.getByLabelText('Hỏi Kael về giá khác cho báo giá đã từ chối'));
-  expect(onAskKael).toHaveBeenCalledWith('Mình đã từ chối báo giá phiên bản 1 cho "Sửa vòi nước". Kael báo giá lại giúp mình nhé.');
+  expect(onAskKael).toHaveBeenCalledWith('Mình đã từ chối báo giá phiên bản 1 cho "Sửa vòi nước". Kael báo giá lại giúp mình nhé.', { fresh: true });
 });
 
 test('a fixture quote remains reviewable but cannot call the acceptance RPC', async () => {
