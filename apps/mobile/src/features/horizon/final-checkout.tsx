@@ -70,11 +70,14 @@ function parseCheckout(value: unknown): Checkout {
   throw new Error('Invalid checkout response');
 }
 
-async function readCheckout(userId: string, jobId: string, signal: AbortSignal, customer: boolean): Promise<Checkout> {
+async function readCheckout(userId: string, jobId: string, signal: AbortSignal, customer: boolean, retryPreview = true): Promise<Checkout> {
   const raw = await financeRpc(userId, 'finance_checkout_read', { p_job: jobId }, signal);
   const value = parseCheckout(raw);
   if (!customer || value.state !== 'ready' || (raw as { revision?: number }).revision !== 3) return value;
   const response = await authenticatedFunctionRequest(userId, 'finance', { job_id: jobId, action: 'preview' }, signal, fetch);
+  if (response.status === 503 && retryPreview && !signal.aborted) {
+    return readCheckout(userId, jobId, signal, customer, false);
+  }
   if (!response.ok) throw new Error('Checkout preview unavailable');
   const row = await response.json() as Record<string, unknown>;
   if (row.state !== 'preview' || row.gross !== value.gross || !isMoney(row.discount) || !isMoney(row.payable)
@@ -153,15 +156,24 @@ export function FinalCheckout({ userId, jobId, audience, caseOpen = false, onOpe
 
   useEffect(() => {
     const control = new AbortController();
+    const failed = () => setFailure('Chưa tải được thanh toán. Vui lòng thử lại.');
+    const timeout = setTimeout(() => {
+      control.abort();
+      failed();
+    }, 25_000);
     readCheckout(userId, jobId, control.signal, audience === 'customer').then(
       value => {
         if (control.signal.aborted) return;
+        setFailure('');
         setCheckout(value);
         onOpened?.('reference' in value);
       },
-      () => { if (!control.signal.aborted) setFailure('Chưa tải được thanh toán. Vui lòng thử lại.'); },
-    );
-    return () => control.abort();
+      () => { if (!control.signal.aborted) failed(); },
+    ).finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      control.abort();
+    };
   }, [audience, jobId, onOpened, revision, userId]);
 
   function refresh() {
@@ -232,7 +244,7 @@ export function FinalCheckout({ userId, jobId, audience, caseOpen = false, onOpe
 
   const onHold = checkout?.state === 'unavailable' && audience === 'customer' && caseOpen;
   if (checkout?.state === 'unavailable' && audience === 'customer' && !onHold) return null;
-  if (checkout === undefined && !failure) return null;
+  const loading = checkout === undefined && !failure;
   const order = checkout && 'reference' in checkout ? checkout : null;
   const worker = audience === 'worker';
   const ready = checkout?.state === 'ready' && !worker;
@@ -258,9 +270,9 @@ export function FinalCheckout({ userId, jobId, audience, caseOpen = false, onOpe
       <RuleArt id="payment-receipt" />
       <View style={styles.headCopy}>
         <Text accessibilityRole="header" style={styles.title}>Thanh toán</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.copy}>{status}</Text>
+        {checkout || loading ? <Text accessibilityLiveRegion="polite" style={styles.copy}>{loading ? 'Đang tải thông tin thanh toán…' : status}</Text> : null}
       </View>
-      {order?.state !== 'settled' ? <SmallPill label="Tải lại" accessibilityLabel="Tải lại thanh toán" disabled={busy} onPress={refresh} /> : null}
+      {!loading && order?.state !== 'settled' ? <SmallPill label="Tải lại" accessibilityLabel="Tải lại thanh toán" disabled={busy} onPress={refresh} /> : null}
     </View>
     {payable !== null ? <AmountHero label={payableLabel + method} value={vnd(Number(payable))} /> : null}
     {ready && saving ? <RulePanel>

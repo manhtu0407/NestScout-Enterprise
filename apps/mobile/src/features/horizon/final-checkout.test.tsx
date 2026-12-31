@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { authenticatedFunctionRequest } from '@/lib/authenticated-rest';
 import { financeRpc } from '@/features/shared';
@@ -65,6 +65,47 @@ test('a finished order with an open support case tells the customer why paying i
 const preview = (discount: string, payable: string, promotion_bps: number) => ({
   ok: true, json: async () => ({ state: 'preview', gross: '1000000', discount, payable, promotion_bps }),
 }) as Response;
+
+test('a slow checkout stays visible without allowing payment until the amount is verified', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.mocked(financeRpc).mockImplementationOnce(() => new Promise(() => undefined));
+    await render(<FinalCheckout userId="customer" jobId="job" audience="customer" />);
+    expect(screen.getByText('Đang tải thông tin thanh toán…')).toBeTruthy();
+    expect(screen.queryByText('Chọn thanh toán tiền mặt')).toBeNull();
+    expect(screen.queryByLabelText('Tải lại thanh toán')).toBeNull();
+    await act(async () => { jest.advanceTimersByTime(25_000); });
+    expect(screen.getByLabelText('Tải lại thanh toán')).toBeTruthy();
+    expect(screen.queryByText('Chọn cách trả tiền cho thợ.')).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a 503 during preview rechecks the order and stops if it was settled elsewhere', async () => {
+  jest.mocked(financeRpc).mockResolvedValueOnce({ state: 'ready', gross: '1000000', revision: 3, labour: '600000', materials: '400000' })
+    .mockResolvedValueOnce({ ...order, receipt });
+  const edge = jest.mocked(authenticatedFunctionRequest);
+  edge.mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+  await render(<FinalCheckout userId="customer" jobId="job" audience="customer" />);
+  expect(await screen.findByText('Phiếu thanh toán')).toBeTruthy();
+  expect(edge.mock.calls.map(call => call[2])).toEqual([{ job_id: 'job', action: 'preview' }]);
+  expect(screen.queryByText('Chọn thanh toán tiền mặt')).toBeNull();
+});
+
+test('a second preview failure requires an explicit reload and never initiates a transaction', async () => {
+  jest.mocked(financeRpc).mockResolvedValue({ state: 'ready', gross: '1000000', revision: 3, labour: '600000', materials: '400000' });
+  const edge = jest.mocked(authenticatedFunctionRequest);
+  const unavailable = { ok: false, status: 503 } as Response;
+  edge.mockResolvedValueOnce(unavailable).mockResolvedValueOnce(unavailable).mockResolvedValueOnce(preview('0', '1000000', 0));
+  await render(<FinalCheckout userId="customer" jobId="job" audience="customer" />);
+  expect(await screen.findByText('Chưa tải được thanh toán. Vui lòng thử lại.')).toBeTruthy();
+  expect(screen.queryByText('Chọn cách trả tiền cho thợ.')).toBeNull();
+  expect(edge).toHaveBeenCalledTimes(2);
+  await fireEvent.press(screen.getByLabelText('Tải lại thanh toán'));
+  expect(await screen.findByText('Chọn thanh toán tiền mặt')).toBeTruthy();
+  expect(edge.mock.calls.map(call => call[2])).toEqual(Array(3).fill({ job_id: 'job', action: 'preview' }));
+});
 
 test('the first-job saving is shown before choosing cash and a changed total requires a reload', async () => {
   jest.mocked(financeRpc).mockResolvedValue({ state: 'ready', gross: '1000000', revision: 3, labour: '600000', materials: '400000' });
