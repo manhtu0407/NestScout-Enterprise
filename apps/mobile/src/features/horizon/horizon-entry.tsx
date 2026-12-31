@@ -208,8 +208,8 @@ export function HorizonEntry() {
     if ((worker.data.pending ?? []).includes('profile') && !worker.data.profile) return 'loading' as const;
     if ((worker.data.unavailable ?? []).includes('profile')) return 'unavailable' as const;
     const view = toWorkerProfileView(worker.data.profile, now);
-    return view === null ? null : { area: view.area, radiusKm: view.radiusKm, accepting: view.accepting, missing: view.missing };
-  }, [access.phase, now, worker.data.profile, worker.data.unavailable, worker.data.pending, worker.loaded, workerUserId]);
+    return view === null ? null : { area: view.area, radiusKm: view.radiusKm, accepting: view.accepting, missing: view.missing, workAvailable: worker.data.qualification?.work_available };
+  }, [access.phase, now, worker.data.profile, worker.data.qualification, worker.data.unavailable, worker.data.pending, worker.loaded, workerUserId]);
 
   const performWorkerProfile = worker.performProfile;
   const setAccepting = useCallback(async (accepting: boolean) => {

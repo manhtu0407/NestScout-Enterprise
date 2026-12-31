@@ -61,6 +61,14 @@ test('a profile with missing skills or services is sent to complete it before sw
   expect(onSetAccepting).not.toHaveBeenCalled();
 });
 
+test('a complete profile awaiting review opens the profile instead of trying to take jobs', async () => {
+  const onSetAccepting = jest.fn();
+  const onNavigate = await renderBody({ area: 'Quận 7', radiusKm: 5, accepting: false, missing: [], workAvailable: false }, onSetAccepting);
+  await fireEvent.press(screen.getByLabelText('Nhận việc mới'));
+  expect(onNavigate).toHaveBeenCalledWith('worker-profile');
+  expect(onSetAccepting).not.toHaveBeenCalled();
+});
+
 test('a fixture Worker can request availability without uploading identity documents', async () => {
   const onSetAccepting = jest.fn().mockResolvedValue(undefined);
   const onNavigate = await renderBody({ area: 'Quận 7', radiusKm: 5, accepting: false, missing: ['identity'] }, onSetAccepting);

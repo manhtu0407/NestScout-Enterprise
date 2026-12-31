@@ -210,6 +210,9 @@ reset role;
 select set_config('test.staff_invite', (select id::text from public.service_invitations where request_id = '10000000-0000-4000-8000-000000006411' and state = 'open'), true);
 select is((select worker_id from public.service_invitations where id = current_setting('test.staff_invite')::uuid), '10000000-0000-4000-8000-000000006305'::uuid,
   'Accepting the staff price starts the search among Workers of that service and area');
+select ok((select i.created_at >= q.accepted_at from public.service_invitations i
+  join public.service_quotes q on q.id = i.quote_id where i.id = current_setting('test.staff_invite')::uuid),
+  'The invitation timestamp does not precede acceptance within the same transaction');
 select pg_temp.act_as('10000000-0000-4000-8000-000000006305');
 select results_eq($$select scope, amount_minor, basis from public.worker_offers()$$,
   $$values ('Clean one washing machine, labor only'::text, 350000::bigint, 'staff_quote'::text)$$, 'The Worker sees the accepted staff terms');

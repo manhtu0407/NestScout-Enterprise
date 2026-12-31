@@ -65,7 +65,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   const dataExport = useMemo(() => userId === null ? undefined : () => exportPersonalData(userId, new AbortController().signal), [userId]);
   const jobChanges = useMemo(() => userId === null ? undefined : { userId, api: jobChangesApiFor(userId) }, [userId]);
   const [now, setNow] = useState(() => new Date());
-  useRevisit(() => { setNow(new Date()); customer.refresh(); });
+  useRevisit(() => { setNow(new Date()); customer.refresh(); }, id === 'requests' || id === 'quotes');
   const { data } = customer;
   const title = navigationTitle(id, language);
 

@@ -41,10 +41,10 @@ export function WorkerSection({ id, focus, onBack, onNavigate, onAskKael }: Prop
   const userId = access.phase === 'worker' && access.identity === 'verified' ? access.userId : null;
   const worker = useWorkerData(userId);
   const [now, setNow] = useState(() => new Date());
-  useRevisit(() => { setNow(new Date()); worker.refresh(); });
+  const stage = workerJobStageForSidebarId(id);
+  useRevisit(() => { setNow(new Date()); worker.refresh(); }, stage !== null);
   const { data } = worker;
   const jobs = useMemo(() => toWorkerJobs(data.snapshot, data.cards, new Date()), [data.snapshot, data.cards]);
-  const stage = workerJobStageForSidebarId(id);
   const [place, setPlace] = useState<{ owner: string | null; id: string; stage: WorkerJobStage; notice: string | null } | null>(null);
   const kept = place?.owner === userId && place.id === id ? place : null;
   const profileTab = workerProfileTabForSidebarId(id);

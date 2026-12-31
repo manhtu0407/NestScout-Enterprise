@@ -230,6 +230,7 @@ test('a rejected worker sees the reason and can resubmit', async () => {
 test('a system invalidation reason is shown in the app language', async () => {
   await setup({ qualification: qualified({ status: 'incomplete', reason: 'Profile changed; submit again for review' }) });
   expect(screen.getByText('Hồ sơ đã thay đổi. Hãy gửi xét duyệt lại.')).toBeTruthy();
+  expect(screen.queryByText(/Bạn có thể bật nhận việc/)).toBeNull();
   expect(screen.queryByText('Profile changed; submit again for review')).toBeNull();
 });
 

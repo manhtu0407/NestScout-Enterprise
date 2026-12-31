@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { loadConfig } from '@/lib/config';
-import { Share } from 'react-native';
+import { AppState, Share } from 'react-native';
 import { CustomerInviteRow, WorkerInviteRow } from './invite-rows';
 import { formatMoney } from './content';
 import type { WorkerData, WorkerDataController } from './use-worker-data';
@@ -55,6 +55,28 @@ test('the Kael assistant entry opens its suggestions for a verified worker only'
   await view.rerender(<WorkerSection id="worker-kael" onBack={() => undefined} onAskKael={onAskKael} />);
   expect(screen.getByText('Chỉ dành cho Thợ')).toBeTruthy();
   expect(screen.queryByText('Tóm tắt lịch hôm nay')).toBeNull();
+});
+
+test('returning to the invitation list refreshes offers and stops listening after leaving', async () => {
+  const refresh = jest.fn();
+  jest.mocked(useWorkerData).mockReturnValue(controller({ refresh }));
+  const remove = jest.fn();
+  let change: (state: string) => void = () => undefined;
+  const listener = jest.spyOn(AppState, 'addEventListener').mockImplementationOnce(((_type: string, handler: (state: string) => void) => {
+    change = handler;
+    return { remove };
+  }) as never);
+  try {
+    const view = await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
+    await act(async () => change('background'));
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => change('active'));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await view.unmount();
+    expect(remove).toHaveBeenCalled();
+  } finally {
+    listener.mockClear();
+  }
 });
 
 test('a client or guest session never loads worker data', async () => {
