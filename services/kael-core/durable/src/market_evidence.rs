@@ -1556,6 +1556,34 @@ pub(crate) fn gardening(text: &str) -> bool {
     ["don vuon", "don san vuon", "cham soc vuon", "cham soc cay", "tia cay", "cat co san vuon", "nho co", "gom la cay", "chuyen chau cay"].iter().any(|work| has_phrase(&said, work))
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn changed_garden_work(description: &str, latest: &str, saved: &str, full: bool) -> bool {
+    if !gardening(latest) && !gardening(description) && !gardening(saved) { return false; }
+    let plain = |text: &str| normalize(&text.to_lowercase().replace("chuyện", " ").replace("chuyên", " ").replace("chuyến", " "));
+    let proposed = plain(description);
+    let stated = plain(latest);
+    let prior = plain(saved);
+    let positive = |text: &str, phrase: &str| {
+        text.split([',', '.', ';', '!', '?', '\n']).any(|clause| has_phrase(clause, phrase)
+            && !["khong", "khoi", "dung", "ko"].iter().any(|no| ["", " can", " phai", " can phai"].iter()
+                .any(|link| has_phrase(clause, &format!("{no}{link} {phrase}")))))
+    };
+    let supported = |phrase: &str| if has_phrase(&stated, phrase) { positive(&stated, phrase) } else { positive(&prior, phrase) };
+    if ["khieng", "be chau", "boc vac", "di doi", "chuyen", "van chuyen", "mang di", "cho di", "len", "xuong", "san thuong", "ban cong",
+        "tia", "don vuon", "gom la", "nho co", "cat co", "chat cay", "bon phan", "phun thuoc", "thay dat", "sang chau"]
+        .iter().any(|phrase| positive(&proposed, phrase) && !supported(phrase)) { return true; }
+    if !full { return false; }
+    static FLOORS: OnceLock<Regex> = OnceLock::new();
+    let floors = |text: &str| FLOORS.get_or_init(|| Regex::new(r"\b(len|xuong)\s+([0-9]+|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\s+(?:tang|lau)\b").expect("floor change"))
+        .captures(text).map(|found| (found[1].to_owned(), crate::reading::amounts(&found[2])));
+    let moving = ["chuyen", "khieng", "be chau", "di doi"];
+    let requested = moving.iter().any(|verb| supported(verb));
+    if !requested { return false; }
+    if !moving.iter().any(|verb| positive(&proposed, verb)) { return true; }
+    let wanted = floors(&stated).or_else(|| floors(&prior));
+    wanted.is_some() && wanted != floors(&proposed)
+}
+
 pub(crate) fn revise_draft_artifact(artifact: &Value, draft: &Value) -> Value {
     let mut classified;
     let draft = if matches!(draft["service_id"].as_str(), Some("house-cleaning" | "")) && draft["description"].as_str().is_some_and(gardening) {
@@ -2478,6 +2506,25 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert!(submission_price_summary(&changed_offer).starts_with("Gửi yêu cầu chưa có báo giá"));
         task["status"] = json!("completed");
         assert_eq!(evaluate(&task, &evidence, "run-1").unwrap_err(), "pricing_task_not_active");
+    }
+
+    #[test]
+    fn a_garden_request_does_not_imply_transport_or_a_destination() {
+        let adds_garden_work = |description: &str, source: &str| changed_garden_work(description, source, "", true);
+        let work = "Tỉa cây và gom lá trong vườn, có 3 chậu nhỏ";
+        assert!(!adds_garden_work("Tỉa cây, gom lá. Có ba chậu nhỏ.", work));
+        for extra in ["khiêng 3 chậu", "trên sân thượng", "chuyển 3 chậu lên lầu", "phun thuốc"] {
+            assert!(adds_garden_work(&format!("{work}, {extra}"), work), "{extra}");
+        }
+        assert!(adds_garden_work("Khiêng 3 chậu", &format!("{work}, không cần khiêng chậu")));
+        let told = "Dọn vườn sân thượng, chuyển 3 chậu nhỏ xuống một tầng";
+        assert!(!adds_garden_work("Don vuon san thuong, chuyen 3 chau xuong 1 tang", told));
+        assert!(adds_garden_work("Chuyển 3 chậu lên sân thượng", told));
+        assert!(adds_garden_work("Dọn vườn và chuyển 3 chậu xuống 4 tầng", told));
+        assert!(changed_garden_work(work, "Hẹn 9h sáng", told, true));
+        assert!(!changed_garden_work(&format!("{told}, {work}"), work, told, true));
+        assert!(!changed_garden_work("Dọn vườn", "Không cần chuyển chậu nữa", told, true));
+        assert!(!adds_garden_work("Chuyển nhà trọ", "Cần xe tải"));
     }
 
     #[test]

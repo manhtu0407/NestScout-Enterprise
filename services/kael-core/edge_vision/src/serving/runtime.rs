@@ -552,7 +552,7 @@ impl Session {
                 }
             }
             if tool.id == "service_request_draft" {
-                tool.description = "Wait for the task_create result in a separate turn before saving. Use only the service_request task_id it returned. Always supply description and service_id. Use empty strings for unknown location and preferred_time and list their exact field names in missing. Never invent an address, a visit time or a task ID. This submits nothing.";
+                tool.description = "Wait for the task_create result in a separate turn before saving. Use only the service_request task_id it returned. Always supply description and service_id. Copy the work from the customer's words. Never add a task, transport or destination just because an object or count was mentioned. Use empty strings for unknown location and preferred_time and list their exact field names in missing. Never invent an address, a visit time or a task ID. This submits nothing.";
             }
             if tool.id == "ask_user_choice" && self.desk.actor.is_customer() {
                 tool.description = &CHOICE;
@@ -1056,6 +1056,23 @@ impl Session {
             prepared["status_question"] = json!(self.message());
         }
         let args = &prepared;
+        if self.sovereign.is_some() && self.desk.actor.is_customer() {
+            let proposed = match tool.id {
+                "task_create" if args["kind"] == "service_request" => args["title"].as_str(),
+                "service_request_draft" => args["description"].as_str(),
+                "ask_user_choice" => args["job"].as_str(),
+                _ => None,
+            };
+            if let Some(description) = proposed {
+                let previous = self.desk.tasks.get(&args["task_id"]).filter(|task| task["conversation_id"] == self.desk.conversation
+                    && task["kind"] == "service_request" && matches!(task["status"].as_str(), Some("running" | "waiting_for_input" | "waiting_for_approval")));
+                let saved = previous.as_ref().and_then(|task| task["artifact"]["draft"]["description"].as_str()).unwrap_or_default();
+                if crate::market_evidence::changed_garden_work(description, &self.message(), saved, tool.id == "service_request_draft") {
+                    return Ok(Execution { outcome: "denied", task: None, content: json!({"error": "unsupported_work",
+                        "notice": "Nothing was saved. Repeat this tool now using only the customer's own words for the work. Remove extra actions, destinations and changes of floor. Objects or quantities do not imply moving them. Preserve the stated address and time."}) });
+                }
+            }
+        }
         if let Some(refused) = self.first_things_first(tool.id, args).await? { return Ok(refused); }
         let sovereign = self.sovereign.is_some();
         match tool.id {

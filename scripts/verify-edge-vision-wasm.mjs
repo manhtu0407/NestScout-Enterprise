@@ -398,6 +398,26 @@ assert.doesNotMatch(gardenReply.text, /hỏi lại khối lượng/);
 assert.equal(partialGarden.task().artifact.draft.service_id, 'other');
 assert.ok(!partialGarden.seen[0].tools.includes('price_estimate_preview'));
 assert.deepEqual(partialGarden.task().artifact.draft.missing, ['location', 'preferred_time']);
+const trimming = await openChat({ features: null, opening: ['Việc trước là khiêng 3 chậu lên sân thượng', 'Bạn cần làm ở đâu?'],
+  draft: { service_id: 'other', description: 'Tỉa cây và gom lá trong vườn, có 3 chậu nhỏ', location: '', preferred_time: '', missing: ['location', 'preferred_time'] } });
+const trimWork = 'Tỉa cây và gom lá trong vườn, có 3 chậu nhỏ';
+const trimDraft = { task_id: trimming.taskId, service_id: 'other', location: '12/3 Lê Lợi, Quận 1', description: trimWork };
+const trimmed = await trimming.send({ type: 'message', text: 'Địa chỉ 12/3 Lê Lợi, Quận 1.' }, [
+  ['service_request_draft', { ...trimDraft, description: trimWork + ', khiêng 3 chậu lên sân thượng' }, 'Mình sẽ khiêng lên sân thượng.'],
+  ['service_request_draft', trimDraft], 'Bạn muốn thợ đến lúc nào?',
+]);
+assert.deepEqual(trimmed.events.filter(event => event.type === 'tool_completed').map(event => event.outcome), ['denied', 'succeeded']);
+assert.doesNotMatch(trimmed.text, /khiêng|sân thượng/);
+assert.equal(trimming.task().artifact.draft.description, trimWork);
+assert.equal(trimming.task().artifact.draft.location, trimDraft.location);
+const movePots = 'Dọn vườn sân thượng, chuyển 3 chậu xuống một tầng';
+const gardenUpdate = await openChat({ features: null, opening: [movePots, 'Bạn muốn bổ sung gì không?'],
+  draft: { service_id: 'other', description: movePots, location: '', preferred_time: '', missing: ['location', 'preferred_time'] } });
+const both = movePots + ', tỉa cây và gom lá';
+await gardenUpdate.send({ type: 'message', text: 'Tỉa cây và gom lá nữa' }, [
+  ['service_request_draft', { task_id: gardenUpdate.taskId, description: both, service_id: 'other' }], 'Bạn muốn thợ đến đâu?',
+]);
+assert.equal(gardenUpdate.task().artifact.draft.description, both);
 const fromMemory = `Đơn ${ownCode} vẫn đang tạm dừng.`;
 const readAgain = await askReference([() => Response.json([jobRow(ownCode, activeJob)]), () => Response.json([jobRow(ownCode, activeJob)])], [fromMemory, readJobs, `Đơn ${ownCode} đã nhận.`], { judge: verified });
 assert.deepEqual([readAgain.read, readAgain.text, readAgain.logs.filter(event => event.event === 'kael_order_unread').length], [2, `Đơn ${ownCode} đã nhận.`, 1], 'an answer about an order is written from a read in the same turn');
