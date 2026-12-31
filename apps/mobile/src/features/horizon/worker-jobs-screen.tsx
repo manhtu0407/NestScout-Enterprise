@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { fieldText, hasCommercialQuoteTerms, Icon, isFixtureBasis, OrderReference, PressScale, SwipeView } from '@/features/shared';
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -16,7 +17,7 @@ import { Presence, useRetained } from './motion-presence';
 import { SlideToConfirm } from './slide-to-confirm';
 import { serviceIconImage, sidebarIconImageFor } from './sidebar-icon-assets';
 import { SlidingChips } from './sliding-chips';
-import { ScreenHeader, SupportEmpty } from './support-shell';
+import { RefreshAction, ScreenHeader, SupportEmpty } from './support-shell';
 import { ActionButton } from './worker-action-button';
 import { workerJobStages, workerJobStepActions, workerJobSteps, type WorkerCommand, type WorkerJob, type WorkerJobStage, type WorkerPerform } from './worker-jobs';
 import { workflowMessage } from './workflow-messages';
@@ -43,6 +44,7 @@ type Props = {
   perform: WorkerPerform;
   jobChanges?: { userId: string; api: JobChangesApi };
   onBack: () => void;
+  onRefresh?: () => void;
   onAskKael?: (job: WorkerJob) => void;
   onOpenPayout?: () => void;
   sample?: boolean;
@@ -70,7 +72,7 @@ type CardProps = { financeEnabled?: boolean; job: WorkerJob; actions: Actions; f
 
 const maxText = 4000;
 
-export function WorkerJobsScreen({ initialStage, initialNotice = null, onPlace, jobs, perform, jobChanges, financeEnabled, onBack, onAskKael, onOpenPayout, sample = false }: Props) {
+export function WorkerJobsScreen({ initialStage, initialNotice = null, onPlace, jobs, perform, jobChanges, financeEnabled, onBack, onRefresh, onAskKael, onOpenPayout, sample = false }: Props) {
   const stagesTarget = useOnboardingTarget('job-stages');
   const [stage, setStage] = useState(initialStage);
   const [notice, setNotice] = useState<string | null>(initialNotice);
@@ -159,7 +161,7 @@ export function WorkerJobsScreen({ initialStage, initialNotice = null, onPlace, 
   return (
     <SwipeView testID="worker-jobs-pages" style={styles.root} onSwipeLeft={form === null ? nextStage : undefined} onSwipeRight={form === null ? previousStage ?? onBack : undefined}>
       <View style={styles.header}>
-        <ScreenHeader title="Công việc" onBack={onBack} />
+        <ScreenHeader title="Công việc" onBack={onBack} action={onRefresh && !form && !busyId ? <RefreshAction onRefresh={onRefresh} /> : null} />
       </View>
       <View {...stagesTarget} style={styles.chipsBlock}>
         <SlidingChips
@@ -396,6 +398,7 @@ function JobActions({ job, actions }: { job: WorkerJob; actions: Actions }) {
 }
 
 function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInvalid, jobChanges, financeEnabled }: CardProps) {
+  const localize = useLocalizedCopy();
   const { stage } = job;
   const [checkoutOpened, setCheckoutOpened] = useState(false);
   const step = job.step ?? 0;
@@ -415,7 +418,7 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
         <View style={styles.cardTop}>
           <Image accessibilityIgnoresInvertColors source={serviceIconImage(job.service)} style={styles.serviceArt} />
           <View style={styles.cardCopy}>
-            <Text numberOfLines={2} style={styles.cardTitle}>{job.title}</Text>
+            <Text numberOfLines={job.acceptedScope === job.title ? undefined : 2} style={styles.cardTitle}>{job.title}</Text>
             <Text style={styles.cardMeta}>{meta}</Text>
           </View>
           {deciding ? null : <Text accessibilityLabel={`Giá khách đã chấp nhận ${amount}`} style={styles.headAmount}>{amount}</Text>}
@@ -432,7 +435,13 @@ function JobCard({ job, actions, form, busy, error, onCancelForm, onRun, onInval
             ))}
           </View>
         ) : null}
-        {stage === 'offer' && detail ? <Text numberOfLines={3} style={styles.description}>{detail}</Text> : null}
+        {stage === 'offer' && detail && detail !== job.acceptedScope ? <Text numberOfLines={3} style={styles.description}>{detail}</Text> : null}
+        {(stage === 'offer' || onTheWay) && showPrice && job.acceptedScope && job.acceptedScope !== job.title ? (
+          <View style={styles.seen}>
+            <Text style={styles.seenLabel}>{localize('Phạm vi khách đã đồng ý', 'Scope accepted by the customer')}</Text>
+            <Text style={styles.description}>{job.acceptedScope}</Text>
+          </View>
+        ) : null}
         {job.photoNote && (deciding || onTheWay) ? (
           <View style={styles.seen}>
             <Text style={styles.seenLabel}>Kael thấy trong ảnh</Text>

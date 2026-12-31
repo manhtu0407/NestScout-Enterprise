@@ -72,6 +72,8 @@ test('returning to the invitation list refreshes offers and stops listening afte
     expect(refresh).not.toHaveBeenCalled();
     await act(async () => change('active'));
     expect(refresh).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByLabelText('Tải lại danh sách'));
+    expect(refresh).toHaveBeenCalledTimes(2);
     await view.unmount();
     expect(remove).toHaveBeenCalled();
   } finally {

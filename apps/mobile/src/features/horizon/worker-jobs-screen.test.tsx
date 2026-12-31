@@ -68,6 +68,15 @@ test('a fixture invitation withholds its price, offers no way to quote and canno
   expect(screen.getByLabelText('Đã nhận, 2')).toBeTruthy();
 });
 
+test('the complete accepted scope is readable before taking a staff-priced job', async () => {
+  const acceptedScope = 'Chỉ kiểm tra, không gồm sửa chữa hoặc linh kiện.';
+  const jobs = sampleWorkerJobs.filter(job => job.stage === 'offer').slice(0, 1)
+    .map(job => ({ ...job, priceBasis: 'staff_quote', productionPriceVerified: true, acceptedScope }));
+  await render(<WorkerJobsScreen initialStage="offer" jobs={jobs} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.getByText(acceptedScope).props.numberOfLines).toBeUndefined();
+  expect(screen.getByLabelText(`Nhận việc ${offerJob}`)).toBeTruthy();
+});
+
 test('declining an invitation removes it from the list', async () => {
   await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Từ chối ${offerJob}`));

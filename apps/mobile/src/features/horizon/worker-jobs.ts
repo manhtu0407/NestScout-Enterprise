@@ -24,6 +24,7 @@ export type WorkerJob = {
   address: string;
   amountMinor: number;
   priceBasis?: string;
+  acceptedScope?: string;
   productionPriceVerified?: boolean;
   expiresLabel?: string;
   stageLabel?: string;

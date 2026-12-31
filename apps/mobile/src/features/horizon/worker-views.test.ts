@@ -16,6 +16,8 @@ const pause = (jobId: string, category: Pause['category'], resume = false): Paus
 test('an offer shows its terms and the time left without the address or the customer name, and its scope without a card', () => {
   const [view] = toWorkerJobs({ ...empty, offers: [offer] }, [card('offer', 'invite-1', { location: '', customer_label: '' })], now);
   expect(view).toMatchObject({ id: 'invite-1', stage: 'offer', title: 'Tiêu đề invite-1', amountMinor: 450000, photoCount: 2, address: '', clientName: '', expiresLabel: 'Hết hạn sau 25 phút' });
+  const [priced] = toWorkerJobs({ ...empty, offers: [{ ...offer, basis: 'staff_quote', scope: 'Chỉ kiểm tra' }] }, [card('offer', 'invite-1', { description: 'Sửa tủ lạnh' })], now);
+  expect(priced).toMatchObject({ description: 'Sửa tủ lạnh', acceptedScope: 'Chỉ kiểm tra' });
   const [bare] = toWorkerJobs({ ...empty, offers: [offer] }, [], now);
   expect(bare).toMatchObject({ title: 'Sửa vòi', photoCount: 0, description: 'Sửa vòi' });
 });
