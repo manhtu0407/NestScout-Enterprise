@@ -343,6 +343,7 @@ export function RequestsScreen({ loading = false, showKael = false, requests = [
   const frames = useMemo(() => evenFrames(trackWidth, metrics.tabsPadding, tabs.length), [trackWidth]);
   const fluid = useFluidTabs({ frames, index, onChange: setIndex, draggable: true, reduceMotion });
 
+  const countsKnown = !loading || requests.length > 0;
   const current = tabs[index] ?? tabs[0];
   const visible = requests.filter(request => request.stage === current?.stage).sort((a, b) => Number(b === focused) - Number(a === focused));
   const tabsTarget = useOnboardingTarget('requests-tabs');
@@ -360,6 +361,7 @@ export function RequestsScreen({ loading = false, showKael = false, requests = [
           />
         )}
         {tabs.map((tab, tabIndex) => {
+          const label = localize(tab.label, englishTabs[tab.stage].label);
           const count = requests.filter(request => request.stage === tab.stage).length;
           const selected = tabIndex === index;
           const lit = tabIndex === fluid.activeIndex;
@@ -367,15 +369,15 @@ export function RequestsScreen({ loading = false, showKael = false, requests = [
             <View key={tab.stage} onStartShouldSetResponderCapture={() => fluid.touch(tabIndex)} style={styles.tabSlot}>
               <Pressable
                 accessibilityRole="tab"
-                accessibilityLabel={`${localize(tab.label, englishTabs[tab.stage].label)}, ${count}`}
+                accessibilityLabel={countsKnown ? label + ", " + count : label}
                 accessibilityState={{ selected }}
                 onPress={() => setIndex(tabIndex)}
                 onPressIn={fluid.pressIn}
                 onPressOut={fluid.pressOut}
                 style={styles.tab}
               >
-                <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{localize(tab.label, englishTabs[tab.stage].label)}</Text>
-                <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{count}</Text>
+                <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{label}</Text>
+                {countsKnown && <Text style={[styles.tabLabel, lit && styles.tabLabelActive]}>{count}</Text>}
               </Pressable>
             </View>
           );
@@ -413,7 +415,7 @@ export function RequestsScreen({ loading = false, showKael = false, requests = [
             />
           ))
         ) : (
-          current ? <SupportEmpty art={current.emptyArt} title={localize(current.emptyTitle, englishTabs[current.stage].emptyTitle)} body={localize(current.emptyBody, englishTabs[current.stage].emptyBody)} /> : null
+          current && countsKnown ? <SupportEmpty art={current.emptyArt} title={localize(current.emptyTitle, englishTabs[current.stage].emptyTitle)} body={localize(current.emptyBody, englishTabs[current.stage].emptyBody)} /> : null
         )}
       </ScrollView>
       </SwipeView>

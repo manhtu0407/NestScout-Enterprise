@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 
 import { useAccess } from '@/features/access';
 
 import { progressByRequest } from './request-views';
-import type { ServiceRequest } from './requests-screen';
+import { clearPreview, savePreview, shareRequestPreview, type RequestSummary } from './request-preview';
 import type { CustomerData, CustomerDataScope } from './use-customer-data';
 import { forgetWorkerData } from './use-worker-data';
 
@@ -24,8 +25,6 @@ const scopeKeys: Readonly<Record<CustomerDataScope, readonly CachedKey[]>> = {
 
 const seededScopes: readonly CustomerDataScope[] = ['requests', 'saved', 'notifications', 'settings'];
 
-type RequestSummary = Pick<ServiceRequest, 'stage' | 'step' | 'status' | 'nextAction' | 'closed' | 'unverifiedProposal'> & { showCancel: boolean };
-
 let cached: { owner: string; data: CachedData; summaries?: ReadonlyMap<string, RequestSummary> } | null = null;
 
 export function rememberCustomerData(owner: string, scope: CustomerDataScope, data: CustomerData, previous: CustomerData | null): void {
@@ -35,8 +34,12 @@ export function rememberCustomerData(owner: string, scope: CustomerDataScope, da
     const progress = progressByRequest(data, new Date());
     summaries = new Map(Array.from(progress, ([id, { stage, step, status, nextAction, closed, unverifiedProposal, dispatch }]) =>
       [id, { stage, step, status, nextAction, closed, unverifiedProposal, showCancel: dispatch?.canCancel === true }]));
+    void savePreview(owner, data.requests, summaries);
   }
-  if (data.requestDetailsUnavailable) summaries = undefined;
+  if (data.requestDetailsUnavailable) {
+    summaries = undefined;
+    void clearPreview();
+  }
   cached = { owner, summaries, data: { ...(cached?.owner === owner ? cached.data : {}), ...changed } };
 }
 
@@ -53,12 +56,19 @@ export function recallCustomerData(owner: string, scope: CustomerDataScope): Cac
 
 export function forgetCustomerData(): void {
   cached = null;
+  void clearPreview();
 }
 
 export function SectionCacheGuard() {
-  const { userId } = useAccess();
+  const { userId, phase, identity } = useAccess();
+  useEffect(() => {
+    if (Platform.OS === 'web' && userId && identity === 'verified') return shareRequestPreview(userId);
+  }, [userId, identity]);
+  useEffect(() => {
+    if (phase === 'guest' && !userId) void clearPreview();
+  }, [phase, userId]);
   useEffect(() => () => {
-    forgetCustomerData();
+    cached = null;
     forgetWorkerData();
   }, [userId]);
   return null;
