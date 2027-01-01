@@ -11,7 +11,7 @@ export type PriceAnswer = Readonly<{
 }>;
 
 const estimate = /^\*\*(Ước tính tiền công tại [^*:]+):\*\* (.+?) VND cho (\d+ .+?)\. (.+)$/;
-const suggestion = /^\*\*Mức Kael đề xuất:\*\* ([\d.]+) VND cho (.+?)\. (Mức này nằm trong giá công bố của cả \d+ nguồn độc lập) \([^()]*\) (cho cùng phạm vi và số lượng\. Đây là đề xuất tham khảo, chưa ràng buộc\.) (.+)$/;
+const suggestion = /^\*\*Mức Kael đề xuất:\*\* ([\d.]+) VND cho (.+?)\. (Mức này nằm trong giá công bố của (?:cả \d+ nguồn độc lập|\d+ trên \d+ nguồn)) (\([^()]*\)) (cho cùng phạm vi và số lượng\. (.*?)Đây là đề xuất tham khảo, chưa ràng buộc\.) (.+)$/;
 const published = /^\*\*(Giá công bố từ một nguồn):\*\* (\S+) \((\d{4})-(\d{2})-(\d{2})\) niêm yết (\d+)(?:–(\d+))? VND\/(.+?) cho hạng mục (.+?)\. (.+)$/;
 const reference = 'Đây là mức tham khảo.';
 const excluded = 'Không gồm ';
@@ -38,7 +38,7 @@ function offerOf(paragraph: string | undefined, price: string, units: string, sc
   const [low = '', high = '', ...more] = price.split('–');
   const share = (amountOf(match[1]!) - amountOf(low)) / (amountOf(high) - amountOf(low));
   return {
-    amount: match[1]!, basis: `${match[3]} ${match[4]}`, next: match[5]!,
+    amount: match[1]!, basis: [match[3], ...(match[6] ? [match[4]] : []), match[5]].join(' '), next: match[7]!,
     scale: more.length === 0 && share >= 0 && share <= 1 ? { low, high, share } : null,
   };
 }

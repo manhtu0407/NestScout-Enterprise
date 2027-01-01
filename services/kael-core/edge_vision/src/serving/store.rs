@@ -32,6 +32,10 @@ impl Fault {
             Self::Broken(reason) => (*reason).to_owned(),
         }
     }
+
+    pub fn passing(&self) -> bool {
+        matches!(self, Self::Halt(_) | Self::Store { status: 500.., .. })
+    }
 }
 
 async fn parsed(operation: &str, response: Response, signal: Signal) -> Result<Value, Fault> {

@@ -155,6 +155,10 @@ assert.doesNotMatch(splitSummary, /150\.000\s*[–-]\s*250\.000/);
 const offerLine = domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may' },
   offer: { kind: 'kael_price_proposal', binding: false, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } });
 assert.match(offerLine, /300\.000 VND cho 2 máy.*2 nguồn độc lập/);
+assert.match(domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may',
+  selected: [{ url: 'https://a.example.vn/gia', min_vnd: 150000, max_vnd: 230000 }, { url: 'https://b.vn/gia', min_vnd: 150000, max_vnd: 150000 }, { url: 'https://c.vn/gia', min_vnd: 250000, max_vnd: 250000 }] },
+offer: { kind: 'kael_price_proposal', binding: false, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } }),
+/2 trên 3 nguồn \(example\.vn, b\.vn\) [^.]*\. Nguồn còn lại báo cao hơn\./, 'a price that one source does not support is never said to fit them all');
 assert.equal(domain.agent.evaluate({ operation: 'offer_summary', evidence: { kind: 'market_estimate', units: 2, unit: 'may' },
   offer: { kind: 'kael_price_proposal', binding: true, amount_minor: 300000, comparable_urls: ['https://a.example.vn/gia', 'https://b.vn/gia'] } }), null);
 const tapResearch = (latest, tasks) => domain.agent.evaluate({
@@ -210,7 +214,7 @@ const priceRow = (host, price, label = 'Sửa vòi bếp rò rỉ') => ({ url: `
   snippet: `Hạng mục | ĐVT | Đơn giá (VNĐ)\n${label} chưa bao gồm vật tư | Cái | ${price}` });
 const hang = signal => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
 const openChat = async ({ user = users.customer, mode = 'client', features = ['photo_request'], opening = ['Vòi bếp nhà mình rỉ nước', 'Mình đã ghi nhận.'], reading = null, haiku = 'ok', photoAudit = 'allow', draft = {}, task = null, media = {},
-  memory = null, web = null, judge = null, rescue = () => null, refuse = () => false, rest = () => Response.json([]), now = undefined, effects = 'service_request_submit', knowledge = dripKnowledge, setup = null, recovery = null, market = null, sovereign = true } = {}) => {
+  memory = null, web = null, judge = null, rescue = () => null, refuse = () => false, rest = () => Response.json([]), now = undefined, effects = 'service_request_submit', knowledge = dripKnowledge, setup = null, recovery = null, market = null, sovereign = true, stalls = 0 } = {}) => {
   const db = createDb();
   const actor = user.id;
   if (mode === 'worker') db.capabilities.set(actor, ['customer', 'worker']);
@@ -219,6 +223,7 @@ const openChat = async ({ user = users.customer, mode = 'client', features = ['p
   const logs = [];
   const queries = [];
   const recorded = [];
+  const begun = new Map();
   let script = [];
   let priced = false;
   let context = null;
@@ -305,7 +310,10 @@ const openChat = async ({ user = users.customer, mode = 'client', features = ['p
     if (operation === 'kael_knowledge_search') return Response.json(web?.knowledge ?? knowledge);
     if (!internal) return rest(name, body, target.searchParams);
     if (operation === 'kael_edge_start_leased_run' || operation === 'kael_edge_start_photos_run') {
-      return Response.json({ ...await memoryStore(db, actor).startRun(body.p_request_id, body.p_conversation_id, body.p_mode ?? 'client', body.p_user_text), runtime: 'edge_wasm' });
+      const attempt = `${body.p_request_id}:${body.p_holder}`;
+      if (!begun.has(attempt)) begun.set(attempt, { ...await memoryStore(db, actor).startRun(body.p_request_id, body.p_conversation_id, body.p_mode ?? 'client', body.p_user_text), runtime: 'edge_wasm' });
+      if (stalls > 0) { stalls -= 1; return hang(init.signal); }
+      return Response.json(begun.get(attempt));
     }
     if (operation === 'kael_vision_authorize_photos') return Response.json(haiku === 'denied' ? null : { price_checked_at: Math.floor(Date.now() / 1000) - 60 });
     if (operation === 'kael_media_for_run') return Response.json({ id: body.p_media_id, path: `scene/${body.p_media_id}.png`, byte_size: first.bytes.length, content_hash: sha, ...media });
@@ -1308,6 +1316,13 @@ const waited = await hurried(() => stalled.send({ type: 'message', text: 'Máy l
 assert.equal(waited.reply.last.type, 'run_completed');
 assert.match(waited.reply.text, /chưa kiểm chứng được/);
 assert.ok(waited.elapsed > 5000 && waited.elapsed < 20_000, `The source check waited ${waited.elapsed} ms`);
+const slowStart = await openChat({ draft: null, opening: null, stalls: 1 });
+const lateStart = await hurried(() => slowStart.send({ type: 'message', text: 'Vòi bếp nhà mình rỉ nước' }, ['Bạn khóa van dưới bồn trước nhé.']));
+assert.deepEqual([lateStart.reply.status, lateStart.reply.text, slowStart.db.runs.size, slowStart.logs.filter(event => event.event === 'kael_setup_resumed').length], [200, 'Bạn khóa van dưới bồn trước nhé.', 1, 1], 'a start the database finished late is picked up, not abandoned');
+assert.ok(lateStart.elapsed > 9000 && lateStart.elapsed < 20_000, `The late start took ${lateStart.elapsed} ms`);
+const noStart = await openChat({ draft: null, opening: null, stalls: 9 });
+const gaveUp = await hurried(() => noStart.send({ type: 'message', text: 'Vòi bếp nhà mình rỉ nước' }, []));
+assert.deepEqual([gaveUp.reply.status, noStart.named('kael_edge_start_leased_run').length], [503, 2], 'a start is asked for twice at most');
 console.log('Kael web check', agreed.evidence.web_evidence.length, 'confirmed claim, foreign round translated and checked, unverified answers say so');
 const islandHome = 'Nhà mình ở 245/12 đường Hoàng Sa, vòi bếp rỉ nước, mình nên làm gì trước?';
 const blockedChat = async (steps, options = {}, text = islandHome) => {

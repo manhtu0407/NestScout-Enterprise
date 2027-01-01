@@ -1841,8 +1841,20 @@ pub(crate) fn render_offer(market: &Value, offer: &Value) -> Option<String> {
         Some(_) => "Đề xuất đã lưu trên yêu cầu hiện tại nhưng chưa vào được mục Báo giá. Bạn có thể tiếp tục bước tra giá trên cùng yêu cầu.",
         None => "Khi bạn gửi yêu cầu, giá này vào mục Báo giá để bạn chấp nhận trước, rồi NestScout mới tìm thợ và thợ xác nhận.",
     };
-    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}{covered}. Mức này nằm trong giá công bố của cả {} nguồn độc lập ({}) cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc. {next}",
-        vnd(amount), hosts.len(), hosts.join(", ")))
+    let (mut higher, mut lower) = (0, 0);
+    for source in market["selected"].as_array().into_iter().flatten() {
+        let total = |field: &str| source[field].as_u64()?.checked_mul(units);
+        let (host, low, high) = (source["url"].as_str().and_then(source_host)?, total("min_vnd")?, total("max_vnd")?);
+        if hosts.contains(&host) { continue; }
+        if amount < low { higher += 1; } else if amount > high { lower += 1; } else { hosts.push(host); }
+    }
+    let (backing, rest) = if higher + lower == 0 { (format!("cả {} nguồn độc lập", hosts.len()), String::new()) } else {
+        let others = if higher + lower == 1 { "Nguồn" } else { "Các nguồn" };
+        let level = if lower == 0 { "cao hơn" } else if higher == 0 { "thấp hơn" } else { "mức khác" };
+        (format!("{} trên {} nguồn", hosts.len(), hosts.len() + higher + lower), format!("{others} còn lại báo {level}. "))
+    };
+    (hosts.len() >= 2).then(|| format!("**Mức Kael đề xuất:** {} VND cho {units} {unit}{covered}. Mức này nằm trong giá công bố của {backing} ({}) cho cùng phạm vi và số lượng. {rest}Đây là đề xuất tham khảo, chưa ràng buộc. {next}",
+        vnd(amount), hosts.join(", ")))
 }
 
 pub(crate) fn render_market_estimate(estimate: &Value) -> Option<String> {
@@ -2734,6 +2746,26 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         let text = render_offer(&market, &offer).unwrap();
         assert!(text.contains("300.000 VND cho 2 máy, chỉ tính việc: Vệ sinh máy lạnh treo tường") && text.contains("2 nguồn độc lập") && text.contains("chưa ràng buộc"), "{text}");
         assert!(text.contains("dienlanhquanly.com.vn") && !text.contains("untrusted"));
+        let compared = |outside: Value| {
+            let mut selected = vec![json!({"url":"https://dienlanhquanly.com.vn/dich-vu/bang-gia","min_vnd":150000,"max_vnd":230000}), json!({"url":"https://suadienlanhsaigonlimosa.com/bang-gia/","min_vnd":150000,"max_vnd":150000})];
+            selected.extend(outside.as_array().unwrap().iter().cloned());
+            let mut market = market.clone();
+            market["selected"] = json!(selected);
+            render_offer(&market, &offer).unwrap()
+        };
+        let higher = json!({"url":"https://thotop.vn/gia","min_vnd":250000,"max_vnd":250000});
+        let lower = json!({"url":"https://thore.vn/gia","min_vnd":90000,"max_vnd":120000});
+        let agreeing = json!({"url":"https://dungmuc.vn/gia","min_vnd":140000,"max_vnd":160000});
+        for (outside, said) in [
+            (json!([agreeing]), "của cả 3 nguồn độc lập (dienlanhquanly.com.vn, suadienlanhsaigonlimosa.com, dungmuc.vn) cho cùng phạm vi và số lượng. Đây là"),
+            (json!([]), "của cả 2 nguồn độc lập (dienlanhquanly.com.vn, suadienlanhsaigonlimosa.com) cho cùng phạm vi và số lượng. Đây là"),
+            (json!([higher]), "của 2 trên 3 nguồn (dienlanhquanly.com.vn, suadienlanhsaigonlimosa.com) cho cùng phạm vi và số lượng. Nguồn còn lại báo cao hơn. Đây là"),
+            (json!([lower]), "của 2 trên 3 nguồn (dienlanhquanly.com.vn, suadienlanhsaigonlimosa.com) cho cùng phạm vi và số lượng. Nguồn còn lại báo thấp hơn. Đây là"),
+            (json!([higher, lower]), "của 2 trên 4 nguồn (dienlanhquanly.com.vn, suadienlanhsaigonlimosa.com) cho cùng phạm vi và số lượng. Các nguồn còn lại báo mức khác. Đây là"),
+        ] {
+            let text = compared(outside);
+            assert!(text.contains(said), "{text}");
+        }
         assert!(render_offer(&market, &json!({"kind":"kael_price_proposal","binding":true,"amount_minor":300000,"comparable_urls":["https://a.vn/x","https://b.vn/y"]})).is_none());
         assert!(render_offer(&market, &json!({"kind":"kael_price_proposal","binding":false,"amount_minor":300000,"comparable_urls":["https://a.vn/x","https://a.vn/y"]})).is_none());
         assert!(render_offer(&json!({"kind":"insufficient"}), &offer).is_none());

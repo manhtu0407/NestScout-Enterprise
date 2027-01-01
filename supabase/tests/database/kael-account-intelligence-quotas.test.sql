@@ -56,18 +56,28 @@ returns void language plpgsql as $test$
 declare
   v_actor uuid := '10000000-0000-4000-8000-000000007401';
   v_request uuid := gen_random_uuid();
+  v_holder text := 'edge-'||gen_random_uuid();
   v_start jsonb;
 begin
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
   if public.kael_edge_start_account_run(v_actor,v_request,null,'client','Máy lạnh không mát.','worker-holder')->>'status'
     is distinct from 'invalid' then raise exception 'A non-edge holder was admitted'; end if;
-  v_start := public.kael_edge_start_account_run(v_actor,v_request,null,'client','Máy lạnh không mát.','edge-'||gen_random_uuid());
+  v_start := public.kael_edge_start_account_run(v_actor,v_request,null,'client','Máy lạnh không mát.',v_holder);
   if v_start->>'status' is distinct from 'started' or v_start->>'runtime' is distinct from 'edge_wasm'
     or v_start->'quota_exhausted' is distinct from 'false'::jsonb then raise exception 'Account admission failed: %', v_start; end if;
   if not exists (select 1 from nestscout_private.kael_durable_runs where run_id=(v_start->>'run_id')::uuid and journal_state='purged')
     then raise exception 'Account run did not take an edge lease'; end if;
   if public.kael_edge_start_account_run(v_actor,v_request,null,'client','Máy lạnh không mát.','edge-'||gen_random_uuid())->>'status'
     is distinct from 'replay' then raise exception 'A retried request was admitted twice'; end if;
+  update nestscout_private.kael_durable_runs set lease_expires_at=clock_timestamp()+interval '5 seconds' where run_id=(v_start->>'run_id')::uuid;
+  if public.kael_edge_start_account_run(v_actor,v_request,null,'client','Máy lạnh không mát.',v_holder) is distinct from v_start
+    then raise exception 'The same attempt did not get its own late start back'; end if;
+  if (select count(*) from public.kael_messages where run_id=(v_start->>'run_id')::uuid)<>1
+    or not exists (select 1 from nestscout_private.kael_durable_runs where run_id=(v_start->>'run_id')::uuid and lease_expires_at>clock_timestamp()+interval '100 seconds')
+    then raise exception 'A resumed start repeated the message or kept a short lease'; end if;
+  update public.kael_runs set status='completed',finished_at=clock_timestamp() where id=(v_start->>'run_id')::uuid;
+  if public.kael_edge_start_account_run(v_actor,v_request,null,'client','Máy lạnh không mát.',v_holder)->>'status'
+    is distinct from 'replay' then raise exception 'A finished run was started again'; end if;
 end
 $test$;
 select lives_ok('select pg_temp.check_admission()', 'Any consented account is admitted through the existing durable run limits and replays once');

@@ -187,7 +187,7 @@ begin
   result := public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,600000,scope);
   assert result->>'status'='proposed' and result->>'version'='2', 'Three units are priced against three times each comparable range: ' || result::text;
   assert (select q.amount_minor from public.service_quotes q where q.request_id=probe_request and q.version=2)=600000, 'The persisted quote carries the proposed amount';
-  assert (select q.scope from public.service_quotes q where q.request_id=probe_request and q.version=2)=scope || ' · 3 hạng mục. No gas', 'A quote without a size reads as before';
+  assert (select q.scope from public.service_quotes q where q.request_id=probe_request and q.version=2)=scope || ' · 3 máy. No gas', 'A quote counts in the unit its price was given for';
   assert public.kael_issue_evidence_quote(customer,active_run,task,task_version,request_id,unit_run,600000,scope)=result, 'Exact retry of the unit quote returns the same quote';
   assert (select count(*) from public.service_quotes q where q.request_id=probe_request)=2, 'Retries create no further quote';
   update public.kael_tasks k set artifact = jsonb_set(k.artifact,'{price_offer,amount_minor}','650000') where k.id=task;

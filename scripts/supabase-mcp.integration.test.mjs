@@ -2660,8 +2660,7 @@ test('Kael retries and cancels an unmatched dispatch only through confirmed effe
       assert.equal(one(`select count(*) from public.service_invitations where request_id='${first}';`), '0', 'a proposed retry invites nobody');
       assert.equal(one(`select count(*) from public.service_dispatch_rounds where request_id='${first}';`), '1', 'a proposed retry records no round');
       const noWorker = await approve(customer, retryApproval, proposed.conversation);
-      assert.equal(noWorker.end.type, 'run_failed', 'a retry with nobody eligible is a definitive refusal, not a success');
-      assert.match(text(noWorker), /chưa mời thêm thợ/);
+      assert.deepEqual([noWorker.end.type, /^Hiện chưa có thợ phù hợp nào[^]*chưa mời thêm được ai/.test(text(noWorker)), /Đã mời/.test(text(noWorker))], ['run_completed', true, false], 'a retry with nobody eligible says so plainly and claims no invitation');
       assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${retryApproval.id}';`), 'failed');
       assert.equal(one(`select count(*) from public.service_invitations where request_id='${first}';`), '0');
       assert.equal(one(`select count(*) from public.service_dispatch_rounds where request_id='${first}';`), '2', 'the empty search stays on record');

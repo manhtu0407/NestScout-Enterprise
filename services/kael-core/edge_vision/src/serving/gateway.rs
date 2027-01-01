@@ -26,6 +26,7 @@ const MAX_BODY_UNITS: usize = 16_384;
 const MAX_BODY_BYTES: usize = 65_536;
 const PROBE_TTL_MS: f64 = 60_000.0;
 const PROBE_TIMEOUT_MS: f64 = 8000.0;
+const SETUP_TIMEOUT_MS: f64 = 10_000.0;
 const DURABLE_CONNECT_MS: f64 = 15_000.0;
 pub const CANARY: &str = "https://enrnsldktcgccgsqewqv.supabase.co";
 const PRODUCTION: &str = "https://axpdymbusiwxfzurfclg.supabase.co";
@@ -393,8 +394,14 @@ impl Gateway {
         }
         let holder = (edge_agent && !hazard).then(|| format!("edge-{}", uuid()));
         let store = self.store(token, &actor, holder.as_ref().map(|holder| format!("{holder}:1")));
-        let setup = Signal::after(10_000.0);
-        let (capabilities, started) = match self.admit(&store, &turn, &actor, holder.as_deref(), setup).await {
+        let mut setup = Signal::after(SETUP_TIMEOUT_MS);
+        let mut admitted = self.admit(&store, &turn, &actor, holder.as_deref(), setup).await;
+        if let (Some(_), Err(fault)) = (&holder, &admitted) && fault.passing() {
+            log(json!({"event": "kael_setup_resumed", "deployment": self.deployment, "request_id": turn.id, "reason": fault.describe()}));
+            setup = Signal::after(SETUP_TIMEOUT_MS);
+            admitted = self.admit(&store, &turn, &actor, holder.as_deref(), setup).await;
+        }
+        let (capabilities, started) = match admitted {
             Ok(Some(admitted)) => admitted,
             Ok(None) => return Some(failure(401, "unauthenticated")),
             Err(fault) => {

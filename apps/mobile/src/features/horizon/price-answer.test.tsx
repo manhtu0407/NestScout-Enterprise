@@ -18,7 +18,7 @@ const offered = { units: '1', unit: 'máy', next: 'Thợ và bạn cần đồng
 const estimate = (price: string, excluded: string, gap = '') => written('**Ước tính tiền công tại TP.HCM:**', {
   ...offered, price, scope, excluded, gap, uncertainty: 'Giá công công khai tại thời điểm tra cứu. Giá cụ thể là báo giá bạn nhận sau khi gửi yêu cầu.',
 }, ['https://www.mot.vn/gia · https://hai.vn/bang-gia.html']);
-const offer = (units = '1') => written('**Mức Kael đề xuất:**', { ...offered, units, covered: `, chỉ tính việc: ${scope}` }, ['200.000', '2', 'mot.vn, hai.vn']);
+const offer = (units = '1', backing = 'cả 2 nguồn độc lập', rest = '') => written('**Mức Kael đề xuất:**', { ...offered, units, backing, rest, covered: `, chỉ tính việc: ${scope}` }, ['200.000', 'mot.vn, hai.vn']);
 const reply = (text: string) => render(<CitedReply text={text} style={undefined} streaming={false}/>);
 
 test('the price wording the backend writes becomes a price, a suggestion, a scope list and source badges', async () => {
@@ -42,6 +42,12 @@ test('separate price bands keep their warning and a safety sentence, and draw no
   expect(screen.getByText(gap.trim())).toBeTruthy();
   expect(screen.getByText(danger)).toBeTruthy();
   expect(screen.queryByText('250.000', { includeHiddenElements: true })).toBeNull();
+});
+
+test('a suggestion that only some of the sources support names those sources and says what the rest charge', async () => {
+  await reply(`${estimate('100.000 VND và 250.000 VND', 'Không gồm vật tư.')}\n\n${offer('1', '2 trên 3 nguồn', 'Nguồn còn lại báo cao hơn. ')}`);
+  expect(screen.getByText('200.000 VND')).toBeTruthy();
+  expect(screen.getByText('Mức này nằm trong giá công bố của 2 trên 3 nguồn (mot.vn, hai.vn) cho cùng phạm vi và số lượng. Nguồn còn lại báo cao hơn. Đây là đề xuất tham khảo, chưa ràng buộc.')).toBeTruthy();
 });
 
 test('a single published price names its page and date, and the next paragraph stays as written', async () => {
