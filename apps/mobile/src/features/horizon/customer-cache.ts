@@ -24,7 +24,7 @@ const scopeKeys: Readonly<Record<CustomerDataScope, readonly CachedKey[]>> = {
 
 const seededScopes: readonly CustomerDataScope[] = ['requests', 'saved', 'notifications', 'settings'];
 
-type RequestSummary = Pick<ServiceRequest, 'stage' | 'step' | 'status' | 'nextAction' | 'closed' | 'unverifiedProposal'>;
+type RequestSummary = Pick<ServiceRequest, 'stage' | 'step' | 'status' | 'nextAction' | 'closed' | 'unverifiedProposal'> & { showCancel: boolean };
 
 let cached: { owner: string; data: CachedData; summaries?: ReadonlyMap<string, RequestSummary> } | null = null;
 
@@ -33,8 +33,8 @@ export function rememberCustomerData(owner: string, scope: CustomerDataScope, da
   let summaries = cached?.owner === owner ? cached.summaries : undefined;
   if ((scope === 'requests' || scope === 'all') && !data.requestDetailsPending && !data.requestDetailsUnavailable) {
     const progress = progressByRequest(data, new Date());
-    summaries = new Map(Array.from(progress, ([id, { stage, step, status, nextAction, closed, unverifiedProposal }]) =>
-      [id, { stage, step, status, nextAction, closed, unverifiedProposal }]));
+    summaries = new Map(Array.from(progress, ([id, { stage, step, status, nextAction, closed, unverifiedProposal, dispatch }]) =>
+      [id, { stage, step, status, nextAction, closed, unverifiedProposal, showCancel: dispatch?.canCancel === true }]));
   }
   if (data.requestDetailsUnavailable) summaries = undefined;
   cached = { owner, summaries, data: { ...(cached?.owner === owner ? cached.data : {}), ...changed } };

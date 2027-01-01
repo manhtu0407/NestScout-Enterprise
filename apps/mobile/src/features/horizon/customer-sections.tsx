@@ -129,7 +129,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     const known = summaries && data.requests.length > 0 && data.requests.every(request => summaries.has(request.id));
     const requests = known ? toRequestViews({ requests: data.requests, activity: data.activity, quotes: [] }, now, language)
       .map(request => ({ ...request, ...summaries.get(request.id) })) : [];
-    return <RequestsScreen loading requests={requests} onBack={onBack} />;
+    return <RequestsScreen loading requests={requests} onBack={onBack} showKael={Boolean(onAskKael)} />;
   }
 
   if (!customer.loaded) {

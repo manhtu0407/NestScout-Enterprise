@@ -21,7 +21,7 @@ import { ScreenHeader, SupportEmpty } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
 import { evenFrames, fluidTrackStyle, useFluidTabs } from './fluid-tabs';
 import { formatVisit, PreferredVisitPicker } from './preferred-visit-picker';
-import { RequestDispatchPanel } from './request-dispatch-panel';
+import { CancelRequestButton, RequestDispatchPanel } from './request-dispatch-panel';
 import { SubmissionDecisionPanel, type SubmissionDecision } from './submission-decision-panel';
 import { WorkerReviewPanel, type RequestWorker } from './worker-review-panel';
 import { workflowMessage } from './workflow-messages';
@@ -40,6 +40,7 @@ export type ServiceRequest = {
   meta: string;
   status: string;
   stage: RequestStage;
+  showCancel?: boolean;
   quoteCount?: number;
   unverifiedProposal?: boolean;
   awaitingScope?: boolean;
@@ -81,6 +82,7 @@ const englishWorkflowSteps = ['Submitted', 'Quoted', 'Accepted', 'Matched', 'In 
 
 type Props = {
   loading?: boolean;
+  showKael?: boolean;
   requests?: readonly ServiceRequest[];
   onBack: () => void;
   onViewQuotes?: () => void;
@@ -103,7 +105,7 @@ type Props = {
   activity?: { userId: string; financeEnabled?: boolean; data: CustomerActivity; onRefresh: () => void };
 };
 
-function RequestCard({ loading, request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable, activity }: CardProps) {
+function RequestCard({ loading, showKael, request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable, activity }: CardProps) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const photos = useMemo(() => (request.photos ?? []).map(photo => ({ uri: photo.uri, headers: { ...photo.headers } })), [request.photos]);
@@ -160,7 +162,7 @@ function RequestCard({ loading, request, expanded, onToggle, onViewQuotes, onAsk
           </View>
           {request.quoteCount && request.unverifiedProposal ? <Chip label={localize('Đề xuất giá', 'Price proposal')} /> : null}
         </View>
-        {loading ? <View style={[styles.action, styles.actionSecondary]} /> : <>
+        {loading ? request.showCancel && !cancelled ? <CancelRequestButton title={request.title} /> : null : <>
         {submission && onDecideSubmission ? expanded
         ? <SubmissionDecisionPanel key={submission.id} evidence={submission.evidence} reviewDueAt={submission.reviewDueAt} revisionUsed={submission.revisionUsed} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} />
           : <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem kết quả và nghiệm thu ${request.title}`, "Review and approve work for " + (request.title))} onPress={onToggle} style={styles.action}>
@@ -200,8 +202,9 @@ function RequestCard({ loading, request, expanded, onToggle, onViewQuotes, onAsk
             onEscalate={() => onEscalate ? onEscalate(request) : Promise.resolve()}
           />
         ) : null}
+        </>}
         {cancelled ? null : <View style={styles.progress}>
-          <PressScale accessibilityRole="button" accessibilityLabel={caption} accessibilityHint={localize('Xem đủ các bước', 'Show every step')} accessibilityState={{ expanded: stepsOpen }} onPress={() => setStepsOpen(open => !open)} style={styles.progressToggle}>
+          <PressScale disabled={loading} accessibilityRole="button" accessibilityLabel={caption} accessibilityHint={localize('Xem đủ các bước', 'Show every step')} accessibilityState={{ expanded: stepsOpen, disabled: loading }} onPress={() => setStepsOpen(open => !open)} style={styles.progressToggle}>
             <View style={styles.segments}>
               {workflowSteps.map((label, index) => (
                 <View key={label} style={[styles.segment, index < request.step && styles.segmentDone, index === request.step && styles.segmentCurrent]} />
@@ -233,7 +236,7 @@ function RequestCard({ loading, request, expanded, onToggle, onViewQuotes, onAsk
             })}
           </FadeIn> : null}
         </View>}
-        {expanded ? (
+        {!loading && expanded ? (
           <View style={styles.detail}>
             <Text style={styles.detailTitle}>{localize("Thông tin yêu cầu", "Request details")}</Text>
             {request.orderReference ? <OrderReference reference={request.orderReference} language={language} /> : null}
@@ -293,10 +296,9 @@ function RequestCard({ loading, request, expanded, onToggle, onViewQuotes, onAsk
             {cancelled ? null : <Text style={styles.note}>{localize("Chấp nhận báo giá chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "Accepting the quote does not charge you. Only verified payments are recorded.")}</Text>}
           </View>
         ) : null}
-        {onAskKael ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Hỏi Kael về ${request.title}`, "Ask Kael about " + (request.title))} onPress={() => onAskKael(request)} style={[styles.action, styles.actionSecondary]}>
+        {onAskKael || (loading && showKael) ? <PressScale disabled={loading} accessibilityState={{ disabled: loading }} accessibilityRole="button" accessibilityLabel={localize(`Hỏi Kael về ${request.title}`, "Ask Kael about " + (request.title))} onPress={() => onAskKael?.(request)} style={[styles.action, styles.actionSecondary]}>
           <Text style={[styles.actionLabel, styles.actionSecondaryLabel]}>{localize("Hỏi Kael", "Ask Kael")}</Text>
         </PressScale> : null}
-        </>}
       </View>
     </View>
   );
@@ -310,6 +312,7 @@ function Info({ label, value }: { label: string; value: string }) {
 
 type CardProps = {
   loading: boolean;
+  showKael: boolean;
   request: ServiceRequest;
   expanded: boolean;
   onToggle: () => void;
@@ -330,7 +333,7 @@ type CardProps = {
   activity?: { userId: string; financeEnabled?: boolean; data: CustomerActivity; onRefresh: () => void };
 };
 
-export function RequestsScreen({ loading = false, requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable, activity, financeFailed }: Props) {
+export function RequestsScreen({ loading = false, showKael = false, requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable, activity, financeFailed }: Props) {
   const localize = useLocalizedCopy();
   const focused = requests.find(request => request.id === focusId);
   const [expandedIds, setExpandedIds] = useState<readonly string[]>(focused ? [focused.id] : []);
@@ -407,6 +410,7 @@ export function RequestsScreen({ loading = false, requests = [], onBack, onViewQ
               key={request.id}
               request={request}
               loading={loading}
+              showKael={showKael}
               expanded={expandedIds.includes(request.id)}
               onToggle={() => setExpandedIds(current => (current.includes(request.id) ? current.filter(id => id !== request.id) : [...current, request.id]))}
               onViewQuotes={onViewQuotes}

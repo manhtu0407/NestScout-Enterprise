@@ -180,6 +180,8 @@ test('returning to requests shows the last verified tabs and cards before enabli
     expect(screen.getByLabelText('Đang chờ, 1')).toBeTruthy();
     expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Sửa vòi nước/ })).toBeDisabled();
+    expect(screen.getByLabelText('Hỏi Kael về Sửa vòi nước')).toBeDisabled();
+    expect(screen.getByLabelText('Bước 1/6 · Đã gửi')).toBeDisabled();
     expect(screen.queryByText('Hủy yêu cầu')).toBeNull();
     jest.mocked(useCustomerData).mockReturnValue(controller({ data }));
     await view.rerender(<CustomerSection {...props} />);
