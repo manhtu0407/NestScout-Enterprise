@@ -33,6 +33,7 @@ const ROOM: usize = INPUT_BOUND - 1500;
 const NO_CARD: &str = "Your last answer was not shown: it tells me to confirm on a card, but you opened no card in this turn and none is on screen. If I asked for that action or clearly want it, open the card now with the matching tool, creating its workflow_action task first when it needs one. If a fact is missing, ask only for that fact. Otherwise answer again without mentioning any card and name the exact place in the app instead. Do not mention this correction.";
 const NO_QUESTION: &str = "Your last answer was not shown: it points to choices on screen, but no question was shown in this turn. Either show it now with ask_user_choice, or ask in plain words. Do not mention this correction.";
 const NO_PRICE: &str = "Your last answer was not shown: I asked what a job costs, but no price was looked up in this turn. If I asked about a job that has no quote yet, call knowledge_search and then price_estimate_preview now, with the quantity I gave anywhere in this conversation; ask only for the quantity when I never gave it. If I asked about an order that was already sent, read customer_requests and answer from it. Otherwise answer again. Do not mention this correction.";
+const PRICE_FIRST: &str = "The customer asked what this costs and no price was looked up yet, so the visit time waits. Call price_estimate_preview now with the quantity already given, after knowledge_search when you still need its case. If the price needs one more fact, ask only for that fact. Once the price result is known, tell it and then ask about the visit. Never mention this refusal.";
 const NO_ORDER: &str = "Your last answer was not shown: it states facts about my orders or says one is missing, but no order was read in this turn, so it may be wrong. Read my orders now with customer_requests, or worker_jobs when I am working as a Worker. Then answer my last message only from what that read says now, with the exact next step and button it names, even when it differs from what you said earlier.";
 const PRICE_TOOLS: [&str; 7] = ["price_estimate_preview", "price_proposal_prepare", "pricing_recovery_start", "pricing_recovery_issue", "customer_requests", "service_request_submit", "service_quote_decision"];
 const LEVELS: [(usize, usize); 6] = [(usize::MAX, usize::MAX), (12_000, usize::MAX), (6000, 6000), (3000, 3000), (1200, 1500), (0, 700)];
@@ -182,6 +183,7 @@ pub struct Session {
     pub claims: RefCell<Option<Vec<Value>>>,
     pub question: Cell<bool>,
     pub parted: Cell<bool>,
+    pub price_held: Cell<bool>,
     pub terms: Cell<bool>,
     pub photos: RefCell<Option<String>>,
     pub asked: RefCell<Option<String>>,
@@ -280,7 +282,7 @@ fn open(turn: Turn) -> (Session, Vec<Provider>, Option<PhotoAnswer>) {
         tally: RefCell::new(Outcome { error: None, ..Outcome::failed("internal") }), message: RefCell::default(), earlier: RefCell::default(), reading: RefCell::default(), lead: RefCell::default(), kept: RefCell::default(),
         hidden: RefCell::default(), rescued: Cell::default(), recalls: RefCell::default(), executed: RefCell::default(), used: Cell::default(), focus: RefCell::default(),
         estimate: RefCell::default(), refusal: RefCell::default(), researched: Cell::default(), priced: RefCell::default(), proposal: RefCell::default(), repricing: RefCell::default(), items: RefCell::default(), claims: RefCell::default(),
-        question: Cell::default(), parted: Cell::default(), terms: Cell::default(), photos: RefCell::default(), asked: RefCell::default(), prompt: RefCell::default(),
+        question: Cell::default(), parted: Cell::default(), price_held: Cell::default(), terms: Cell::default(), photos: RefCell::default(), asked: RefCell::default(), prompt: RefCell::default(),
     };
     (session, providers, answer)
 }
@@ -1032,7 +1034,7 @@ impl Session {
         let execution = match &decision {
             Decision::Deny(reason, _) => Execution { outcome: "denied", task: None, content: json!({"error": reason, "operation": clip(name, 64), "notice": DENIED}) },
             Decision::Execute(tool) | Decision::Approval(tool) => {
-                let previous = if tools::is_knowledge(tool.id) { None } else { self.executed.borrow().iter().find(|(known, execution)| *known == key && execution.content["error"] != "different_jobs_in_one_line").map(|(_, execution)| execution.clone()) };
+                let previous = if tools::is_knowledge(tool.id) { None } else { self.executed.borrow().iter().find(|(known, execution)| *known == key && !matches!(execution.content["error"].as_str(), Some("different_jobs_in_one_line" | "price_comes_first"))).map(|(_, execution)| execution.clone()) };
                 match previous {
                     Some(mut previous) => {
                         previous.content["duplicate_call"] = json!(true);
@@ -1040,7 +1042,7 @@ impl Session {
                     }
                     None => {
                         self.used.set(self.used.get() + 1);
-                        let execution = self.act(tool, input).await?;
+                        let execution = if self.price_owed(tool, input, offered) { Execution { outcome: "denied", task: None, content: json!({"error": "price_comes_first", "notice": PRICE_FIRST}) } } else { self.act(tool, input).await? };
                         if name == "ask_user_choice" && execution.succeeded() {
                             self.question.set(true);
                             *self.prompt.borrow_mut() = execution.content["question"].as_str().or(self.worded(name, input)["question"].as_str()).map(str::to_owned);
@@ -1230,6 +1232,14 @@ impl Session {
         if self.desk.tasks.all().iter().any(offered) || self.staff_quote() { return false; }
         self.reading()["price"] == "now" && !talk.priced && !self.question.get() && talk.offered.iter().any(|tool| tool.id == "price_estimate_preview") && !talk.called(&PRICE_TOOLS)
             && self.opened + self.desk.config.limits.run_deadline_ms - mono() > PRICE_ROOM_MS
+    }
+
+    fn price_owed(&self, tool: &Tool, args: &Value, offered: &[Tool]) -> bool {
+        tool.id == "ask_user_choice" && self.sovereign.is_some() && self.desk.actor.is_customer() && offered.iter().any(|tool| tool.id == "price_estimate_preview")
+            && !self.question.get() && !self.researched.get() && self.estimate().is_none() && self.refusal.borrow().is_none()
+            && self.opened + self.desk.config.limits.run_deadline_ms - mono() > PRICE_ROOM_MS
+            && self.holds("price_before_visit", json!({"tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message(), "args": args}))
+            && !self.price_held.replace(true)
     }
 
     fn unread_order(&self, talk: &Talk, answered: bool) -> bool {

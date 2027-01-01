@@ -1026,20 +1026,33 @@ mod turn {
         said.iter().find(|clause| { let spoken = words(clause); options.iter().filter(|option| option.iter().any(|word| spoken.contains(word))).count() >= 2 }).cloned()
     }
 
+    fn asks_about_the_visit(args: &Value) -> bool {
+        static WHEN: OnceLock<Regex> = OnceLock::new();
+        let when = WHEN.get_or_init(|| Regex::new(r"\b(?:tho|hen|ghe|qua|den|toi)\b.*\b(?:luc|khi|ngay|hom|buoi|gio|may) (?:nao|gio|may)\b").expect("a question about the visit"));
+        args["allow_date"] == true || when.is_match(&normalize(args["question"].as_str().unwrap_or_default()))
+    }
+
+    pub(crate) fn price_before_visit(input: &Value, conversation: &str) -> bool {
+        let (reading, latest) = (&input["reading"], input["latest"].as_str().unwrap_or_default());
+        if reading["price"] != "now" || !matches!(reading["danger"].as_str(), None | Some("none")) || !asks_about_the_visit(&input["args"]) { return false; }
+        let near = meant(&input["tasks"], conversation, reading, latest).map_or(Value::Null, |task| task["artifact"].clone());
+        let artifact = sketched(&near, reading, latest);
+        artifact["draft"].is_object() && !artifact["price_offer"].is_object() && !artifact["pricing_recovery"].is_object()
+            && matches!(current(&artifact)["danger"].as_str(), None | Some("none" | "cleared")) && crate::market_evidence::staff_quotes(&artifact).is_none()
+    }
+
     pub(crate) fn already_given(input: &Value, conversation: &str) -> Option<Value> {
         static DATED: OnceLock<Regex> = OnceLock::new();
         static OTHERWISE: OnceLock<Regex> = OnceLock::new();
-        static WHEN: OnceLock<Regex> = OnceLock::new();
         let (args, latest) = (&input["args"], input["latest"].as_str().unwrap_or_default());
         let task = meant(&input["tasks"], conversation, &input["reading"], latest)?;
         let draft = &task["artifact"]["draft"];
         let (time, place) = (draft["preferred_time"].as_str().unwrap_or_default(), draft["location"].as_str().unwrap_or_default());
         let asked = normalize(args["question"].as_str().unwrap_or_default());
-        let when = WHEN.get_or_init(|| Regex::new(r"\b(?:tho|hen|ghe|qua|den|toi)\b.*\b(?:luc|khi|ngay|hom|buoi|gio|may) (?:nao|gio|may)\b").expect("a question about the visit"));
         let otherwise = OTHERWISE.get_or_init(|| Regex::new(r"\b(?:dời|hẹn lại|(?:đổi|chọn|chỉnh|sửa)(?: lại)? (?:lịch|giờ|hẹn|ngày|buổi)|(?:hôm|ngày|giờ|lúc|bữa|buổi|khi) khác|bận|kẹt|(?:sớm|trễ|muộn) hơn|chưa (?:biết|chắc|chốt)|doi (?:lai )?(?:lich|gio|hen|ngay)|hen lai|(?:hom|ngay|gio|luc|bua|buoi|khi) khac|chua (?:biet|chac|chot))\b").expect("a visit the customer wants moved"));
         let dated = DATED.get_or_init(|| Regex::new(r"\b[0-9]{1,2}/[0-9]{1,2}\b").expect("a calendar day"));
         let settled = names_an_hour(time) && dated.is_match(time) || soonest(&written(time)).is_some();
-        let given = if (args["allow_date"] == true || when.is_match(&asked)) && settled && !otherwise.is_match(&written(latest)) { ("preferred_time", time) }
+        let given = if asks_about_the_visit(args) && settled && !otherwise.is_match(&written(latest)) { ("preferred_time", time) }
             else if has_phrase(&asked, "dia chi") && crate::memory::masked(place).contains(crate::memory::ADDRESS) { ("location", place) }
             else if let Some(open) = left_open(args, &asked, &[unknowns(latest), unknowns(draft["description"].as_str().unwrap_or_default())].concat()) { return Some(json!({"task_id": task["id"], "field": "unknown", "value": open, "missing": draft["missing"]})); }
             else { return None; };
@@ -1478,6 +1491,26 @@ mod tests {
         for latest in ["tường gạch nha", "mình hổng chắc giá treo có vừa không, tường gạch nha", "không biết bao nhiêu tiền", "tường gạch hay thạch cao thì giá khác nhau không"] {
             assert_eq!(asked("", home, latest, wall()), None, "{latest}");
         }
+    }
+
+    #[test]
+    fn a_question_about_the_visit_waits_until_the_price_the_customer_asked_for_is_looked_up() {
+        let job = |description: &str, service: &str, offer: Value| json!([{"id": "t1", "kind": "service_request", "status": "running", "conversation_id": "c1", "updated_at": "1",
+            "artifact": {"draft": {"description": description, "service_id": service, "location": "", "preferred_time": "", "missing": ["location", "preferred_time"]}, "price_offer": offer}}]);
+        let sofa = || job("Giặt sofa vải tại nhà, 1 cái. Sofa bị đổ nước mắm.", "sofa", Value::Null);
+        let waits = |tasks: Value, service: &str, price: &str, danger: &str, args: Value| {
+            let latest = "sofa vải nhà tớ bị đổ nước mắm hôi quá, giặt tận nhà nhiêu tiền vậy";
+            let reading = json!({"scope": "service", "service": service, "danger": danger, "price": price, "ask": []});
+            price_before_visit(&json!({"tasks": tasks, "latest": latest, "reading": reading, "args": args}), "c1")
+        };
+        let visit = || json!({"question": "Bạn muốn thợ đến giặt vào lúc nào?", "options": ["Sáng mai", "Chiều mai"]});
+        assert!(waits(sofa(), "sofa", "now", "none", visit()));
+        assert!(waits(json!([]), "sofa", "now", "none", json!({"question": "Chọn ngày giúp mình nhé", "allow_date": true})));
+        assert!(!waits(sofa(), "sofa", "now", "none", json!({"question": "Sofa nhà bạn mấy chỗ ngồi?", "options": ["2 chỗ", "3 chỗ"]})));
+        assert!(!waits(sofa(), "sofa", "after", "none", visit()));
+        assert!(!waits(sofa(), "sofa", "now", "unclear", visit()));
+        assert!(!waits(job("Giặt sofa vải tại nhà, 1 cái", "sofa", json!({"amount": 1})), "sofa", "now", "none", visit()));
+        assert!(!waits(job("Chuyển nhà trọ bằng xe ba gác", "other", Value::Null), "other", "now", "none", visit()));
     }
 
     #[test]

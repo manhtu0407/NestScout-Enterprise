@@ -797,6 +797,18 @@ const skipped = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')]
 const skippedRun = await skipped.run();
 assert.match(skippedRun.turn.text, /Ước tính tiền công/, 'a price question is looked up even when the first answer skipped it');
 assert.deepEqual([skippedRun.turn.text.includes(vaguePrice), skippedRun.logs.filter(event => event.event === 'kael_price_unanswered').length], [false, 1]);
+const visitFirst = ['ask_user_choice', { question: 'Bạn muốn thợ đến vào lúc nào?', options: ['Sáng mai', 'Chiều mai'] }, 'Mình đã ghi 1 vòi bếp rò rỉ nước vào bản nháp. Gửi yêu cầu xong mới có báo giá, bạn chấp nhận giá trước rồi NestScout mới tìm thợ.'];
+const tapDraft = (job = {}) => [['task_create', { title: 'Sửa 1 vòi bếp đang rò rỉ nước', kind: 'service_request', status: 'running', note: '' }],
+  () => ['service_request_draft', { task_id: [...job.chat.db.tasks.keys()].at(-1), description: 'Sửa 1 vòi bếp đang rò rỉ nước', location: '', preferred_time: '', service_id: 'water', missing: ['location', 'preferred_time'] }]];
+const [hastyJob, calmJob] = [{}, {}];
+const hasty = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], [...tapDraft(hastyJob), visitFirst, ...priceFlow().slice(0, 2), visitFirst], priceAsk, null, null, dripKnowledge, readTap);
+hastyJob.chat = hasty;
+const hastyRun = await hasty.run();
+assert.deepEqual([hasty.queries.length, hastyRun.question?.prompt], [2, 'Bạn muốn thợ đến vào lúc nào?'], 'a question about the visit waits for the price, then is asked');
+assert.match(hastyRun.turn.text, /Ước tính tiền công/);
+const unhurried = await researchTurn([], [...tapDraft(calmJob), visitFirst, visitFirst], priceAsk, null, null, dripKnowledge, readTap);
+calmJob.chat = unhurried;
+assert.deepEqual([(await unhurried.run()).question?.prompt, unhurried.queries.length], ['Bạn muốn thợ đến vào lúc nào?', 0], 'the visit question is held back once and never loops');
 const stubborn = await researchTurn([], [vaguePrice, vaguePrice], priceAsk, null, null, dripKnowledge, readTap);
 const stubbornRun = await stubborn.run();
 assert.deepEqual([stubbornRun.logs.filter(event => event.event === 'kael_price_unanswered').length, stubborn.queries.length, stubbornRun.turn.text], [1, 0, vaguePrice], 'the correction runs once and never loops');
