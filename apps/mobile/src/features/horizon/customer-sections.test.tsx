@@ -5,6 +5,7 @@ import { WorkflowError, recordConsent, setPreferredVisit, submitSupportRequest, 
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 import type { CustomerData, CustomerDataController } from './use-customer-data';
+import { forgetCustomerData, rememberCustomerData } from './customer-cache';
 import { CustomerSection } from './customer-sections';
 import { useCustomerData } from './use-customer-data';
 import { setDevicePush, useDevicePush } from './device-push';
@@ -124,7 +125,7 @@ test('a signed-in user whose identity is still being checked sees loading, then 
   jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
   mockAccess = { identity: 'unverified', identityPending: true, userId: 'user-1', phase: 'resolving' };
   const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Đang tải')).toBeTruthy();
+  expect(screen.getByLabelText('Đang tải yêu cầu')).toBeTruthy();
   expect(screen.queryByText('Cần đăng nhập')).toBeNull();
   mockAccess = { identity: 'unverified', identityPending: false, userId: null, phase: 'guest' };
   await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
@@ -169,12 +170,35 @@ test('a verified Production Customer retains request activity without finance ca
   }
 });
 
-test('a verified request stays visible while its details load and after they fail, with retry and no invented status', async () => {
+test('returning to requests shows the last verified tabs and cards before enabling actions', async () => {
+  const data = { ...empty, requests: [request] };
+  rememberCustomerData('user-1', 'requests', data, null);
+  try {
+    jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...data, requestDetailsPending: true } }));
+    const props = { id: 'requests' as const, onBack: jest.fn(), onNavigate: jest.fn(), onAskKael: jest.fn() };
+    const view = await render(<CustomerSection {...props} />);
+    expect(screen.getByLabelText('Đang chờ, 1')).toBeTruthy();
+    expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Sửa vòi nước/ })).toBeDisabled();
+    expect(screen.queryByText('Hủy yêu cầu')).toBeNull();
+    jest.mocked(useCustomerData).mockReturnValue(controller({ data }));
+    await view.rerender(<CustomerSection {...props} />);
+    expect(screen.getByRole('button', { name: /^Sửa vòi nước/ })).toBeEnabled();
+  } finally {
+    forgetCustomerData();
+  }
+});
+
+test('requests start on the tabbed screen without guessed counts or actions and retain verified descriptions on failure', async () => {
   const refresh = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], requestDetailsPending: true } }));
   const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
-  expect(screen.getByText('Đang tải trạng thái yêu cầu')).toBeTruthy();
+  expect(screen.getByLabelText('Đang chờ, …')).toBeTruthy();
+  expect(screen.getByLabelText('Đang làm, …')).toBeTruthy();
+  expect(screen.getByLabelText('Đã xong, …')).toBeTruthy();
+  expect(screen.queryByText('Đang tải trạng thái yêu cầu')).toBeNull();
+  expect(screen.queryByText('Chưa xác minh được trạng thái')).toBeNull();
+  expect(screen.queryByText('Đang chờ báo giá')).toBeNull();
   expect(screen.queryByText('Không có yêu cầu nào')).toBeNull();
   jest.mocked(useCustomerData).mockReturnValue(controller({ status: 'error', refresh, data: { ...empty, requests: [request], requestDetailsUnavailable: true } }));
   await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);

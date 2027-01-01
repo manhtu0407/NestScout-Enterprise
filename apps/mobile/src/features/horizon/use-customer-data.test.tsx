@@ -5,7 +5,7 @@ import {
   readCustomerBookingHolds, readCustomerBookingStatus, readCustomerSettlementStatus, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
 } from '@/features/shared';
 
-import { SectionCacheGuard, forgetCustomerData } from './customer-cache';
+import { SectionCacheGuard, forgetCustomerData, requestSummaries } from './customer-cache';
 import { useCustomerData } from './use-customer-data';
 
 let mockUserId: string | null = 'customer-1';
@@ -240,6 +240,9 @@ test('remembered requests stay unverified and remembered quotes are never offere
   const requests = await renderHook(() => useCustomerData('customer-1', 'requests'));
   expect(requests.result.current.data.requests).toHaveLength(1);
   expect(requests.result.current.data.requestDetailsPending).toBe(true);
+  expect(requestSummaries('customer-1')?.get('r1')).toMatchObject({ stage: 'waiting', step: 0 });
+  expect(requestSummaries('customer-1')?.get('r1')).not.toHaveProperty('dispatch');
+  expect(requestSummaries('customer-2')).toBeUndefined();
   const quotes = await renderHook(() => useCustomerData('customer-1', 'quotes'));
   expect(quotes.result.current.loaded).toBe(false);
 });

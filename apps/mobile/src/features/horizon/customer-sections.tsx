@@ -22,6 +22,7 @@ import { SavedWorkersScreen } from './saved-workers-screen';
 import { SecurityScreen } from './security-screen';
 import { SettingsScreen, defaultSettings } from './settings-screen';
 import { SupportCard, SupportEmpty, SupportRow, SupportShell, supportStyles } from './support-shell';
+import { requestSummaries } from './customer-cache';
 import { useCustomerData } from './use-customer-data';
 import { helpPrompt, quotePrompt, requestPrompt, savedWorkerPrompt } from './kael-handoff';
 import { trailRoleOf } from './trail-host';
@@ -100,6 +101,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   }
 
   if (userId === null && (access.phase === 'bootstrapping' || (access.userId !== null && access.identityPending))) {
+    if (id === 'requests') return <RequestsScreen loading onBack={onBack} />;
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
@@ -122,25 +124,33 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     </StateShell>;
   }
 
+  if (id === 'requests' && (!customer.loaded || data.requestDetailsPending)) {
+    const summaries = requestSummaries(userId);
+    const known = summaries && data.requests.length > 0 && data.requests.every(request => summaries.has(request.id));
+    const requests = known ? toRequestViews({ requests: data.requests, activity: data.activity, quotes: [] }, now, language)
+      .map(request => ({ ...request, ...summaries.get(request.id) })) : [];
+    return <RequestsScreen loading requests={requests} onBack={onBack} />;
+  }
+
   if (!customer.loaded) {
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
   }
 
-  if (id === 'requests' && (data.requestDetailsPending || data.requestDetailsUnavailable)) {
+  if (id === 'requests' && data.requestDetailsUnavailable) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty art={data.requestDetailsPending ? 'loading' : 'offline'} title={data.requestDetailsPending ? localize('Đang tải trạng thái yêu cầu', "Loading request status") : localize('Không tải được trạng thái yêu cầu', "Could not load request status")}
-        body={data.requestDetailsPending ? localize('Thao tác sẽ hiện khi tải xong.', "Actions appear once loaded.") : localize('Kiểm tra kết nối rồi thử lại.', "Check your connection and try again.")} />
+      <SupportEmpty art="offline" title={localize('Không tải được trạng thái yêu cầu', "Could not load request status")}
+        body={localize('Kiểm tra kết nối rồi thử lại.', "Check your connection and try again.")} />
       {data.requests.length > 0 ? <SupportCard>{data.requests.map(request => <SupportRow key={request.id} icon="clock" title={request.description} detail={localize("Chưa xác minh được trạng thái", "Status could not be verified")} />)}</SupportCard> : null}
-      {data.requestDetailsUnavailable ? <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={customer.refresh} style={supportStyles.primary}>
+      <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={customer.refresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>
-      </PressScale> : null}
+      </PressScale>
     </StateShell>;
   }
 
   if (id === 'requests') {
-    return <RequestsScreen
+    return <RequestsScreen key={focusId}
       requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now, language)}
       focusId={focusId}
       bookingStatusUnavailable={data.bookingStatusUnavailable}

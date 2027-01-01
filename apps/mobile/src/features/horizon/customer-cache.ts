@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 
 import { useAccess } from '@/features/access';
 
+import { progressByRequest } from './request-views';
+import type { ServiceRequest } from './requests-screen';
 import type { CustomerData, CustomerDataScope } from './use-customer-data';
 import { forgetWorkerData } from './use-worker-data';
 
@@ -22,11 +24,24 @@ const scopeKeys: Readonly<Record<CustomerDataScope, readonly CachedKey[]>> = {
 
 const seededScopes: readonly CustomerDataScope[] = ['requests', 'saved', 'notifications', 'settings'];
 
-let cached: { owner: string; data: CachedData } | null = null;
+type RequestSummary = Pick<ServiceRequest, 'stage' | 'step' | 'status' | 'nextAction' | 'closed' | 'unverifiedProposal'>;
+
+let cached: { owner: string; data: CachedData; summaries?: ReadonlyMap<string, RequestSummary> } | null = null;
 
 export function rememberCustomerData(owner: string, scope: CustomerDataScope, data: CustomerData, previous: CustomerData | null): void {
   const changed = Object.fromEntries(scopeKeys[scope].filter(key => previous === null || previous[key] !== data[key]).map(key => [key, data[key]]));
-  cached = { owner, data: { ...(cached?.owner === owner ? cached.data : {}), ...changed } };
+  let summaries = cached?.owner === owner ? cached.summaries : undefined;
+  if ((scope === 'requests' || scope === 'all') && !data.requestDetailsPending && !data.requestDetailsUnavailable) {
+    const progress = progressByRequest(data, new Date());
+    summaries = new Map(Array.from(progress, ([id, { stage, step, status, nextAction, closed, unverifiedProposal }]) =>
+      [id, { stage, step, status, nextAction, closed, unverifiedProposal }]));
+  }
+  if (data.requestDetailsUnavailable) summaries = undefined;
+  cached = { owner, summaries, data: { ...(cached?.owner === owner ? cached.data : {}), ...changed } };
+}
+
+export function requestSummaries(owner: string) {
+  return cached?.owner === owner ? cached.summaries : undefined;
 }
 
 export function recallCustomerData(owner: string, scope: CustomerDataScope): CachedData | null {

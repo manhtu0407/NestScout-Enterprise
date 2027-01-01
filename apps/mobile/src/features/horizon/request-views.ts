@@ -180,7 +180,7 @@ type Records = {
   dispatch?: ReadonlyMap<string, DispatchSummary>;
 };
 
-function progressByRequest({ requests, quotes, activity, dispatch, holds }: Records, now: Date): Map<string, RequestProgress> {
+export function progressByRequest({ requests, quotes, activity, dispatch, holds }: Records, now: Date): Map<string, RequestProgress> {
   const quotesByRequest = groupBy(quotes, quote => quote.request_id);
   const jobByRequest = new Map(activity.jobs.map(job => [job.request_id, job]));
   const holdByRequest = new Map((holds ?? []).map(hold => [hold.request_id, hold]));

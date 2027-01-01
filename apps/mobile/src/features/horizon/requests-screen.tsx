@@ -80,6 +80,7 @@ const englishTabs: Readonly<Record<RequestStage, { label: string; emptyTitle: st
 const englishWorkflowSteps = ['Submitted', 'Quoted', 'Accepted', 'Matched', 'In progress', 'Review'];
 
 type Props = {
+  loading?: boolean;
   requests?: readonly ServiceRequest[];
   onBack: () => void;
   onViewQuotes?: () => void;
@@ -102,7 +103,7 @@ type Props = {
   activity?: { userId: string; financeEnabled?: boolean; data: CustomerActivity; onRefresh: () => void };
 };
 
-function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable, activity }: CardProps) {
+function RequestCard({ loading, request, expanded, onToggle, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, bookingStatusUnavailable, activity }: CardProps) {
   const localize = useLocalizedCopy();
   const { language } = usePreferences();
   const photos = useMemo(() => (request.photos ?? []).map(photo => ({ uri: photo.uri, headers: { ...photo.headers } })), [request.photos]);
@@ -131,7 +132,8 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
         <PressScale
           accessibilityRole="button"
           accessibilityLabel={`${request.title}, ${request.meta}, ${status}`}
-          accessibilityState={{ expanded }}
+          disabled={loading}
+          accessibilityState={{ expanded, busy: loading, disabled: loading }}
           onPress={onToggle}
           style={styles.cardTop}
         >
@@ -158,6 +160,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
           </View>
           {request.quoteCount && request.unverifiedProposal ? <Chip label={localize('Đề xuất giá', 'Price proposal')} /> : null}
         </View>
+        {loading ? <View style={[styles.action, styles.actionSecondary]} /> : <>
         {submission && onDecideSubmission ? expanded
         ? <SubmissionDecisionPanel key={submission.id} evidence={submission.evidence} reviewDueAt={submission.reviewDueAt} revisionUsed={submission.revisionUsed} onDecide={(decision, reason) => onDecideSubmission(request, decision, reason)} />
           : <PressScale accessibilityRole="button" accessibilityLabel={localize(`Xem kết quả và nghiệm thu ${request.title}`, "Review and approve work for " + (request.title))} onPress={onToggle} style={styles.action}>
@@ -293,6 +296,7 @@ function RequestCard({ request, expanded, onToggle, onViewQuotes, onAskKael, onS
         {onAskKael ? <PressScale accessibilityRole="button" accessibilityLabel={localize(`Hỏi Kael về ${request.title}`, "Ask Kael about " + (request.title))} onPress={() => onAskKael(request)} style={[styles.action, styles.actionSecondary]}>
           <Text style={[styles.actionLabel, styles.actionSecondaryLabel]}>{localize("Hỏi Kael", "Ask Kael")}</Text>
         </PressScale> : null}
+        </>}
       </View>
     </View>
   );
@@ -305,6 +309,7 @@ function Info({ label, value }: { label: string; value: string }) {
 }
 
 type CardProps = {
+  loading: boolean;
   request: ServiceRequest;
   expanded: boolean;
   onToggle: () => void;
@@ -325,7 +330,7 @@ type CardProps = {
   activity?: { userId: string; financeEnabled?: boolean; data: CustomerActivity; onRefresh: () => void };
 };
 
-export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable, activity, financeFailed }: Props) {
+export function RequestsScreen({ loading = false, requests = [], onBack, onViewQuotes, onAskKael, onSetPreferredVisit, onDecideSubmission, onToggleSaveWorker, onReviewWorker, onRetryDispatch, onSetRequestService, onCancelRequest, onReassign, onEscalate, jobChanges, deposit, focusId, bookingStatusUnavailable, settlementStatusUnavailable, activity, financeFailed }: Props) {
   const localize = useLocalizedCopy();
   const focused = requests.find(request => request.id === focusId);
   const [expandedIds, setExpandedIds] = useState<readonly string[]>(focused ? [focused.id] : []);
@@ -335,6 +340,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
   const frames = useMemo(() => evenFrames(trackWidth, metrics.tabsPadding, tabs.length), [trackWidth]);
   const fluid = useFluidTabs({ frames, index, onChange: setIndex, draggable: true, reduceMotion });
 
+  const pending = loading && requests.length === 0;
   const current = tabs[index] ?? tabs[0];
   const visible = requests.filter(request => request.stage === current?.stage).sort((a, b) => Number(b === focused) - Number(a === focused));
   const tabsTarget = useOnboardingTarget('requests-tabs');
@@ -352,7 +358,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
           />
         )}
         {tabs.map((tab, tabIndex) => {
-          const count = requests.filter(request => request.stage === tab.stage).length;
+          const count = pending ? '…' : requests.filter(request => request.stage === tab.stage).length;
           const selected = tabIndex === index;
           const lit = tabIndex === fluid.activeIndex;
           return (
@@ -378,11 +384,29 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
         {bookingStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái đặt lịch. Kiểm tra kết nối rồi thử lại.", "Could not load the booking status. Check your connection, then reopen this section.")}</Text> : null}
         {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái quyết toán. Kiểm tra kết nối rồi thử lại.", "Could not load the settlement status. Check your connection, then reopen this section.")}</Text> : null}
         {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không xác minh được quyền tài chính. Mở lại mục này để thử lại.", "Could not verify finance access. Reopen this section to try again.")}</Text> : null}
-        {visible.length > 0 ? (
+        {pending ? (
+          <View accessibilityRole="progressbar" accessibilityLabel={localize('Đang tải yêu cầu', 'Loading requests')} style={styles.placeholders}>
+            {[0, 1].map(index => <View key={index} style={[styles.card, styles.cardBody]}>
+              <View style={styles.cardTop}>
+                <View style={styles.toggle} />
+                <View style={styles.cardCopy}>
+                  <View style={[styles.line, styles.shortLine]} />
+                  <View style={styles.line} />
+                </View>
+              </View>
+              <View style={[styles.line, styles.shortLine]} />
+              <View style={styles.line} />
+              <View style={styles.line} />
+              <View style={styles.progressToggle} />
+              <View style={[styles.action, styles.actionSecondary]} />
+            </View>)}
+          </View>
+        ) : visible.length > 0 ? (
           visible.map(request => (
             <RequestCard
               key={request.id}
               request={request}
+              loading={loading}
               expanded={expandedIds.includes(request.id)}
               onToggle={() => setExpandedIds(current => (current.includes(request.id) ? current.filter(id => id !== request.id) : [...current, request.id]))}
               onViewQuotes={onViewQuotes}
@@ -429,6 +453,9 @@ const styles = StyleSheet.create({
   tabLabelActive: { color: colors.tabTextActive },
   list: { flex: 1 },
   listContent: { gap: metrics.listGap, paddingTop: metrics.listPaddingTop, paddingBottom: metrics.listPaddingBottom },
+  placeholders: { gap: metrics.listGap },
+  line: { height: metrics.tabFontSize, borderRadius: metrics.tabFontSize, backgroundColor: colors.toggleFill },
+  shortLine: { width: '62%' },
   card: { overflow: 'hidden', borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill },
   cardBody: { padding: metrics.cardPadding, gap: metrics.cardGap },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: metrics.cardGap },
