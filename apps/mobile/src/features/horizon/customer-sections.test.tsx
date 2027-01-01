@@ -1,3 +1,5 @@
+import { deviceStorage } from '@/lib/device-storage';
+import { readPreview } from './request-preview';
 import { Linking } from 'react-native';
 import { renderHook, act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
@@ -121,11 +123,12 @@ beforeEach(() => {
   mockSetAiConsent.mockResolvedValue(undefined);
 });
 
-test('a signed-in user whose identity is still being checked sees loading, then a true guest sees sign-in required', async () => {
+test('a signed-in user whose identity is still being checked sees tabs, then a true guest sees sign-in required', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
   mockAccess = { identity: 'unverified', identityPending: true, userId: 'user-1', phase: 'resolving' };
   const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByLabelText('Đang kiểm tra tài khoản')).toBeTruthy();
+  expect(screen.getAllByRole('tab')).toHaveLength(3);
+  expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.queryByText('Cần đăng nhập')).toBeNull();
   mockAccess = { identity: 'unverified', identityPending: false, userId: null, phase: 'guest' };
   await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
@@ -191,11 +194,45 @@ test('returning to requests shows the last verified tabs and cards before enabli
   }
 });
 
+test('a cold launch restores only recent cards of the verified owner and keeps actions locked', async () => {
+  let stored: string | null = null;
+  const save = jest.spyOn(deviceStorage, 'setItem').mockImplementation(async (_, value) => { stored = value; });
+  const read = jest.spyOn(deviceStorage, 'getItem').mockImplementation(async () => stored);
+  const remove = jest.spyOn(deviceStorage, 'removeItem').mockImplementation(async () => { stored = null; });
+  try {
+    rememberCustomerData('user-1', 'requests', { ...empty, requests: [{ ...request, location: 'private address' }] }, null);
+    expect(stored).not.toContain('private address');
+    expect(await readPreview('other', 'vi')).toEqual([]);
+    jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
+    const props = { id: 'requests' as const, onBack: jest.fn(), onNavigate: jest.fn() };
+    mockAccess = { identity: 'unverified', userId: null, phase: 'bootstrapping' };
+    const view = await render(<CustomerSection {...props} />);
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.queryByText('Sửa vòi nước')).toBeNull();
+    mockAccess = { identity: 'verified', userId: 'user-1', phase: 'client' };
+    await view.rerender(<CustomerSection {...props} />);
+    expect(await screen.findByRole('button', { name: /^Sửa vòi nước/ })).toBeDisabled();
+    expect(screen.getByLabelText('Đang chờ, 1')).toBeTruthy();
+    stored = JSON.stringify({ ...JSON.parse(stored ?? '{}'), saved: Date.now() - 16 * 60_000 });
+    expect(await readPreview('user-1', 'vi')).toEqual([]);
+    stored = '{';
+    expect(await readPreview('user-1', 'vi')).toEqual([]);
+    forgetCustomerData();
+    expect(stored).toBeNull();
+  } finally {
+    save.mockRestore();
+    read.mockRestore();
+    remove.mockRestore();
+  }
+});
+
 test('a direct launch waits for real counts without rendering placeholder cards and keeps retry on failure', async () => {
   const refresh = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], requestDetailsPending: true } }));
   const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.getByLabelText('Đang chờ')).toBeTruthy();
+  expect(screen.queryByText('Chưa có yêu cầu đang chờ')).toBeNull();
+  expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.queryByLabelText('Đang tải yêu cầu')).toBeNull();
   expect(screen.queryByText('Đang tải trạng thái yêu cầu')).toBeNull();
   expect(screen.queryByText('Chưa xác minh được trạng thái')).toBeNull();

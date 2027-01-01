@@ -69,8 +69,8 @@ describe('hanging backend', () => {
     expect(screen.getByTestId('access-navigator')).toBeTruthy();
   });
 
-  test('opening the app mounts the home screen at once, with no loading screen while the session and account are read', async () => {
-    mockPathname = '/';
+  test.each(['/', '/requests'])('mounts %s while restoring the account', async path => {
+    mockPathname = path;
     let settlePreference: ((value: null) => void) | undefined;
     let settleRestore: ((value: { userId: string }) => void) | undefined;
     const signedIn = createFakeAccessServices({ session: { userId: 'user-a' }, restore: () => new Promise(resolve => { settleRestore = resolve; }) });

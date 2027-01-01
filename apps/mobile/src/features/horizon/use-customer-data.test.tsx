@@ -8,6 +8,7 @@ import {
 import { SectionCacheGuard, forgetCustomerData, requestSummaries } from './customer-cache';
 import { useCustomerData } from './use-customer-data';
 
+jest.mock('@/lib/device-storage', () => ({ deviceStorage: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() } }));
 let mockUserId: string | null = 'customer-1';
 jest.mock('@/features/access', () => ({ useAccess: () => ({ userId: mockUserId }) }));
 jest.mock('@/features/shared', () => ({

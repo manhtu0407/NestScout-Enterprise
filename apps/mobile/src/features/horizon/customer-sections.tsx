@@ -5,7 +5,7 @@ import { useFinanceCapability } from './use-finance-capability';
 
 import { formatNational, toNationalDigits, useAccess } from '@/features/access';
 import { useTrailActions } from '@/features/onboarding';
-import { LoadingView, PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, forgetMyLocations, readDeletionRequest, readReviewReactions, toggleReviewReaction, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
+import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, forgetMyLocations, readDeletionRequest, readReviewReactions, toggleReviewReaction, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
 
 import { navigationTitle, type UserProfile } from './content';
 import { HelpScreen } from './help-screen';
@@ -22,6 +22,7 @@ import { SavedWorkersScreen } from './saved-workers-screen';
 import { SecurityScreen } from './security-screen';
 import { SettingsScreen, defaultSettings } from './settings-screen';
 import { SupportCard, SupportEmpty, SupportRow, SupportShell, supportStyles } from './support-shell';
+import { useRequestPreview } from './request-preview';
 import { requestSummaries } from './customer-cache';
 import { useCustomerData } from './use-customer-data';
 import { helpPrompt, quotePrompt, requestPrompt, savedWorkerPrompt } from './kael-handoff';
@@ -50,6 +51,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   const userId = access.identity === 'verified' ? access.userId : null;
   const finance = useFinanceCapability(id === 'requests' || id === 'settings' ? userId : null, 'customer');
   const customer = useCustomerData(userId, id === 'personal-info' || id === 'security' ? 'settings' : id);
+  const preview = useRequestPreview(id === 'requests' && (!customer.loaded || customer.data.requestDetailsPending) ? userId : null, language);
   const reviewReactions = useMemo(() => userId === null ? undefined : {
     load: (reviewIds: readonly string[], signal: AbortSignal) => readReviewReactions(userId, reviewIds, signal),
     toggle: (reviewId: string, reaction: ReviewReactionId, signal: AbortSignal) => toggleReviewReaction(userId, reviewId, reaction, signal),
@@ -100,8 +102,8 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     return <HelpScreen onBack={onBack} onAskKael={onAskKael && (() => onAskKael(localize(helpPrompt.vi, helpPrompt.en)))} onSubmitSupport={submitSupport} guides={guides} />;
   }
 
-  if (userId === null && (access.phase === 'bootstrapping' || (access.userId !== null && access.identityPending))) {
-    if (id === 'requests') return <LoadingView label={localize("Đang kiểm tra tài khoản", "Checking your account")} />;
+  if (userId === null && (access.phase === 'bootstrapping' || (id === 'requests' && access.phase === 'resolving') || (access.userId !== null && access.identityPending))) {
+    if (id === 'requests') return <RequestsScreen loading onBack={onBack} />;
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
@@ -127,7 +129,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   if (id === 'requests' && (!customer.loaded || data.requestDetailsPending)) {
     const summaries = requestSummaries(userId);
     if (!summaries || !customer.loaded || !data.requests.every(request => summaries.has(request.id))) {
-      return <LoadingView label={localize('Đang mở yêu cầu', 'Opening requests')} />;
+      return <RequestsScreen loading requests={preview} onBack={onBack} showKael={Boolean(onAskKael)} />;
     }
     const requests = toRequestViews({ requests: data.requests, activity: data.activity, quotes: [] }, now, language)
       .map(request => ({ ...request, ...summaries.get(request.id) }));
