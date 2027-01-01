@@ -1019,6 +1019,14 @@ fn price_requested(text: &str) -> bool {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn price_question(text: &str) -> bool { price_requested(text) }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn price_wanted_again(latest: &str) -> bool {
+    static AGAIN: OnceLock<Regex> = OnceLock::new();
+    let plain = normalize(latest).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    !crate::understanding::changes_a_sent_order(latest) && (price_requested(latest)
+        || AGAIN.get_or_init(|| Regex::new(r"\b(?:tra|thu|lam|kiem) (?:lai|them|tiep)\b|\btim (?:lai|tiep)\b|\bnguon khac\b|^(?:(?:ok|oke|u|uh|da|vang|duoc|roi|vay|thi) )*tiep(?: (?:tuc|di|nha|nhe|giup|gium|minh))*$|\b(?:try|search|check|look) again\b|\bretry\b").expect("a price search asked for again")).is_match(&plain))
+}
+
 pub(crate) fn request_matches_quantity(scope: &Scope, latest_text: &str, units: u64) -> bool {
     let request = normalize(latest_text);
     if !price_requested(latest_text) {
@@ -1398,6 +1406,7 @@ pub(crate) fn recovery_route(tasks: &Value, conversation: &str, latest: &str) ->
         "chot gia", "chot lai gia", "cho gia", "xin gia", "lay gia", "co gia", "gia nhiu", "gia nhieu", "gia bao nhieu", "gia bn", "bao nhieu tien", "nhieu tien", "nhiu tien", "bn tien", "gia chua", "gia the nao", "gia sao"]
         .iter().any(|phrase| has_phrase(&request, phrase));
     if !explicit || price_refused(&request) || !price_requested(latest) { return skip("price_intent_absent"); }
+    if crate::understanding::changes_a_sent_order(latest) { return skip("order_change_first"); }
     let mine = || tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation);
     let titles = quoted_titles(latest);
     let titled = |task: &Value| {
@@ -2012,6 +2021,12 @@ mod tests {
             "Khỏi cần tra lại giá nhé", "Đừng báo giá vội", "Báo giá thì không cần đâu"] {
             assert_eq!(route(json!([tap.clone()]), latest)["reason"], "price_intent_absent", "{latest}");
         }
+        for latest in ["à quên, vòi bằng đồng nha, báo giá giúp mình", "Dời qua 2h chiều mai rồi báo giá giúp mình"] {
+            assert_eq!(route(json!([tap.clone()]), latest)["reason"], "order_change_first", "{latest}");
+            assert!(!price_wanted_again(latest), "{latest}");
+        }
+        for latest in ["tra lại giá", "thử lại đi", "tìm thêm nguồn khác giùm", "ok tiếp đi", "nhiêu tiền vậy"] { assert!(price_wanted_again(latest), "{latest}"); }
+        for latest in ["à quên, cửa gỗ nha, nhà có chó nữa á", "tìm thêm thợ giùm mình", "bao giờ thợ tới", "hủy yêu cầu", "nhà mình ở hẻm nhỏ"] { assert!(!price_wanted_again(latest), "{latest}"); }
         for latest in ["Đúng, báo giá giúp tôi", "Chưa có báo giá, tra lại giá giúp tôi", "Không biết giá bao nhiêu, báo giá giúp mình"] {
             assert_eq!(route(json!([tap.clone()]), latest)["route"], "recovery", "{latest}");
         }

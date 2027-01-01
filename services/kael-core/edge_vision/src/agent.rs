@@ -4,7 +4,7 @@ use crate::community_screen::{rules_only_verdict, verdict_request};
 use crate::domain_contract::{Scope, active_outlet_hazard, hazard_reply, outlet_hazard_reply, unanswered};
 use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
-use crate::market_evidence::{acknowledgement_only, answers_open_draft, completed_args, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, priced_intent, proposal, question_below, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_single_source, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
+use crate::market_evidence::{acknowledgement_only, answers_open_draft, completed_args, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, price_wanted_again, priced_intent, proposal, question_below, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_single_source, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
 use crate::memory;
 use crate::policy::{Class, find_tool, registry, validate_arguments};
 use crate::order_reference;
@@ -99,6 +99,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
                     "case_id":case,"query":query,"read_only":true}));
             }
             let [task] = drafts.as_slice() else { return None; };
+            if !price_wanted_again(latest) { return None; }
             let ready = &task["artifact"]["diagnostic_readiness"];
             let case = ready["case_id"].as_str()?;
             if !draft_matches(task, conversation, case) || ready["scope_ready"] != true

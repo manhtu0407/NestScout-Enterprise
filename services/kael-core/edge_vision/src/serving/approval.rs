@@ -8,7 +8,7 @@ use super::config::Config;
 use super::host::{Signal, log};
 use super::reply::failure_message;
 use super::runtime::Outcome;
-use super::store::{Fault, Store};
+use super::store::{Fault, Store, TaskSave};
 use super::text::{clip, text_or};
 use super::tools::{Actor, confirmable};
 use super::workflow::{Effect, perform, pricing_allowed, record_visit, withdraw};
@@ -191,11 +191,23 @@ impl Answer<'_> {
         let failed = withdraw(old, &self.store.rest, self.signal).await.err();
         let code = self.code("service_request_cancel", &Value::Null, id).await;
         self.store.record_tool(self.run, &format!("{label}:replaced"), &granted["task_id"], "service_request_cancel", "consequential", if failed.is_some() { "failed" } else { "succeeded" }, self.fingerprint, failed).await?;
+        if failed.is_none() { self.drop_pricing(id).await; }
         Ok(match failed {
             None => format!("\n\nĐơn này thay cho đơn cũ{code}; đơn cũ đã được hủy."),
             Some("replaced_order_taken") => format!("\n\nĐơn cũ{code} vừa có thợ nhận nên chưa hủy, và bạn đang có hai đơn cho cùng việc này. Bạn nhắn \"hủy đơn mới\" hoặc \"hủy đơn cũ\" để mình hủy đơn bạn không cần."),
             Some(_) => format!("\n\nĐơn cũ{code} chưa hủy được, nên bạn đang có hai đơn cho cùng việc này. Bạn nhắn \"hủy đơn cũ\" để mình hủy giúp."),
         })
+    }
+
+    async fn drop_pricing(&self, request: &str) {
+        let Ok(context) = self.store.load_context(self.conversation, self.actor.mode, 1, self.signal).await else {
+            return log(json!({"event": "kael_pricing_left_open", "run_id": self.run}));
+        };
+        for task in context.tasks.iter().filter(|task| task["artifact"]["pricing_recovery"]["request_id"] == request && matches!(task["status"].as_str(), Some("running" | "waiting_for_input" | "paused"))) {
+            let saved = self.store.save_task(TaskSave { task: Some(task), conversation: text_or(&task["conversation_id"], self.conversation), run: self.run, title: task["title"].clone(), kind: task["kind"].clone(), status: json!("cancelled"),
+                summary: json!("Yêu cầu này đã hủy nên không cần báo giá nữa"), artifact: task["artifact"].clone(), event: "request_cancelled".to_owned() }).await.unwrap_or_default();
+            if saved["status"] == "ok" { self.publish(&saved["task"]); } else { log(json!({"event": "kael_pricing_left_open", "run_id": self.run})); }
+        }
     }
 
     async fn schedule(&self, said: &str, request: &str) {
@@ -299,6 +311,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
             answer.say(&mut outcome, &format!("{text}{replaced}"));
             if submit && !reconciling { answer.schedule(text_or(&args["preferred_time"], ""), resource).await; }
+            if tool == "service_request_cancel" { answer.drop_pricing(text_or(&args["request_id"], "")).await; }
             if submit { answer.issue_price(&mut outcome, &completion["task"], resource).await; }
             if tool == "worker_job_advance" || (tool == "worker_offer_decision" && args["other_time"].is_string()) || (tool == "work_submission_decision" && args["decision"] == "accepted") || (tool == "job_change_decision" && args["decision"] == "declined") { *answer.advanced.borrow_mut() = Some(args.clone()); }
         }

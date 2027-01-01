@@ -899,14 +899,15 @@ const cancelledRun = await cancelled.run();
 assert.equal(cancelled.queries.length, 0);
 assert.equal(cancelled.context.quotes.length, 0);
 assert.deepEqual(cancelledRun.logs.filter(event => event.event === 'kael_recovery_route').map(event => event.reason), ['no_eligible_submitted_request']);
-const sendJob = async (searches, draft, known = {}) => {
+const sendJob = async (searches, draft, known = {}, later = {}) => {
   let requests;
   const submit = body => {
-    requests.set(sourceRequest, { id: sourceRequest, owner: users.customer.id, key: body.p_submission_key });
-    return sourceRequest;
+    const id = later.rest && requests.has(sourceRequest) ? crypto.randomUUID() : sourceRequest;
+    requests.set(id, { id, owner: users.customer.id, key: body.p_submission_key });
+    return id;
   };
-  const chat = await openChat({ features: null, now: december, effects: 'service_request_submit,service_quote_decision', draft, recovery: recoveryRpc, market: searches,
-    rest: (path, body) => Response.json(path === 'rpc/submit_service_request' ? submit(body) : path === 'service_requests' ? [{ order_reference: ownCode }] : []),
+  const chat = await openChat({ features: null, now: december, effects: later.effects ?? 'service_request_submit,service_quote_decision', draft, recovery: recoveryRpc, market: searches,
+    rest: (path, body) => later.rest?.(path, body) ?? Response.json(path === 'rpc/submit_service_request' ? submit(body) : path === 'service_requests' ? [{ order_reference: ownCode }] : []),
     setup: (db, opening) => {
       ({ requests } = db);
       return { quotes: [], attempts: [], conversation: opening.conversation_id };
@@ -928,6 +929,20 @@ assert.match(pricedOnSend.sent.text, /\n\n\*\*Ước tính tiền công tại TP
 const unsearchedOnSend = await sendJob([], dripJob);
 assert.deepEqual([unsearchedOnSend.queries.length, unsearchedOnSend.context.quotes.length], [1, 0]);
 assert.match(unsearchedOnSend.sent.text, /\n\nKael chưa hoàn tất lượt tra giá/);
+const tapsWithdrawn = new Set();
+const unpricedTap = await sendJob([[priceRow('giasua.vn', '150.000–250.000')]], { ...dripJob, preferred_time: '9h Thứ Tư 09/12/2026' }, {}, { effects: 'service_request_submit,service_request_cancel,service_quote_decision', rest: (path, body) => {
+  if (path === 'rpc/cancel_service_request') { tapsWithdrawn.add(body.p_request_id); return Response.json(body.p_request_id); }
+  if (path === 'rpc/get_dispatch_summary') return Response.json(body.p_request_ids.map(id => ({ request_id: id, state: tapsWithdrawn.has(id) ? 'cancelled' : 'not_dispatched', can_cancel: !tapsWithdrawn.has(id) })));
+  return path === 'service_requests' ? Response.json([{ id: sourceRequest, description: dripJob.description, cancelled_at: tapsWithdrawn.size ? '2026-12-08T03:00:00Z' : null, order_reference: ownCode }]) : undefined;
+} });
+const [pendingPrice] = unpricedTap.context.attempts;
+const searchesSoFar = unpricedTap.queries.length;
+const brassTap = await unpricedTap.send({ type: 'message', text: 'à quên, vòi bằng đồng nha, nhà có chó nữa á' }, [['task_create', { title: dripJob.description, kind: 'service_request', status: 'running', note: '' }],
+  () => ['service_request_draft', { task_id: [...unpricedTap.db.tasks.keys()].at(-1), ...dripJob, description: `${dripJob.description}, vòi đồng. Nhà có chó`, preferred_time: '9h Thứ Tư 09/12/2026', service_id: 'water', missing: [] }],
+  () => ['service_request_submit', { task_id: [...unpricedTap.db.tasks.keys()].at(-1) }], 'Mình thêm vào rồi, bạn trượt thẻ để thay đơn nhé.']);
+assert.deepEqual([unpricedTap.queries.length, brassTap.approval?.details['Thay cho đơn'].startsWith(ownCode), /Nhà có chó/.test(brassTap.approval?.details['Mô tả'])], [searchesSoFar, true, true], 'a detail told while a price is pending is saved, never answered with another price search');
+await unpricedTap.send({ type: 'approve', approval_id: brassTap.approval.id, fingerprint: brassTap.approval.fingerprint }, []);
+assert.deepEqual([[...tapsWithdrawn], unpricedTap.db.tasks.get(pendingPrice).status, unpricedTap.context.attempts.length], [[sourceRequest], 'cancelled', 2], 'the price task of a replaced order closes and the new order gets its own');
 const bookedOnSend = await sendJob([], { ...dripJob, preferred_time: 'Thứ Tư 09/12/2026, 9 giờ sáng' });
 assert.deepEqual(bookedOnSend.named('set_request_preferred_visit').map(call => call.body), [{ p_request_id: sourceRequest, p_at: '2026-12-09T02:00:00.000Z' }]);
 const looseOnSend = await sendJob([], { ...dripJob, preferred_time: 'Sáng Thứ Tư 09/12/2026' });
