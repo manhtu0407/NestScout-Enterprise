@@ -33,7 +33,15 @@ const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
   cancelled: 'Đã hủy',
 };
 
-export function kaelTaskOutcome({ kind, status, summary }: Pick<KaelTask, 'kind' | 'status' | 'summary'>): string {
+type TaskResult = Pick<KaelTask, 'kind' | 'status' | 'summary'>;
+
+function stoppedByUser({ kind, status, summary }: TaskResult): boolean {
+  return kind !== 'service_request' && status === 'waiting_for_input' && summary.startsWith('Bạn đã dừng');
+}
+
+export function kaelTaskOutcome(task: TaskResult): string {
+  const { kind, status, summary } = task;
+  if (stoppedByUser(task)) return 'Đã dừng theo ý bạn';
   if (status === 'waiting_for_input' && summary.startsWith('Hệ thống chưa thực hiện')) return 'Chưa thực hiện được';
   if (status !== 'completed') return kaelTaskStatusLabels[status];
   const done = summary.split(/[;.,]/u)[0]?.trim() ?? '';
@@ -119,7 +127,7 @@ export function KaelTaskList({ tasks, processingTaskId = null, processingLabel =
       const stalled = idle && !transient && stalledStatuses.includes(task.status);
       const lapsed = idle && !transient && approvals !== undefined && task.status === 'waiting_for_approval' && !approvals.some(approval => approval.task_id === task.id);
       const uncertain = idle && !transient && approvals?.some(approval => approval.task_id === task.id && approval.kind === 'reconcile') === true;
-      const look = transient ? activeLook : uncertain ? unclearLook : stalled ? stalledLook : lapsed ? lapsedLook : taskLooks[task.status];
+      const look = transient ? activeLook : uncertain ? unclearLook : stalled ? stalledLook : lapsed ? lapsedLook : taskLooks[stoppedByUser(task) ? 'cancelled' : task.status];
       const label = transient ? processingLabel : uncertain ? 'Chưa rõ kết quả' : stalled ? 'Đang chờ bạn nhắn tiếp' : lapsed ? 'Cần chuẩn bị lại' : kaelTaskOutcome(task);
       return <TaskRow key={task.id} look={look} title={task.title} status={label} divided={folds || index > 0}/>;
     })}

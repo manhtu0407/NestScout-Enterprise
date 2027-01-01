@@ -116,6 +116,11 @@ test('a long task title is never cut and the picture follows the status as it ch
   const waiting = pictureOf(`${title}: Cần thêm thông tin`);
   await view.rerender(<KaelTaskList tasks={[{ ...task, kind: 'workflow_action', status: 'waiting_for_input', summary: 'Hệ thống chưa thực hiện thao tác; chưa có gì thay đổi' }]}/>);
   expect(screen.getByLabelText(`${title}: Chưa thực hiện được`)).toBeTruthy();
+  const stopped = { ...task, status: 'waiting_for_input' as const, summary: 'Bạn đã dừng bước gửi; bản nháp vẫn được giữ' };
+  await view.rerender(<KaelTaskList tasks={[{ ...stopped, kind: 'workflow_action' }]}/>);
+  expect(pictureOf(`${title}: Đã dừng theo ý bạn`)).not.toBe(waiting);
+  await view.rerender(<KaelTaskList tasks={[stopped]}/>);
+  expect(pictureOf(`${title}: Cần thêm thông tin`)).toBe(waiting);
   await view.rerender(<KaelTaskList tasks={[{ ...task, status: 'completed' }]}/>);
   expect(pictureOf(`${title}: Yêu cầu đã gửi`)).not.toBe(waiting);
 });
