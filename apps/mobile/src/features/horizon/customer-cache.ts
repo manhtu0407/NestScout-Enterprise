@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 
 import { useAccess } from '@/features/access';
 
 import { progressByRequest } from './request-views';
-import { clearPreview, savePreview, type RequestSummary } from './request-preview';
+import { clearPreview, savePreview, shareRequestPreview, type RequestSummary } from './request-preview';
 import type { CustomerData, CustomerDataScope } from './use-customer-data';
 import { forgetWorkerData } from './use-worker-data';
 
@@ -59,7 +60,10 @@ export function forgetCustomerData(): void {
 }
 
 export function SectionCacheGuard() {
-  const { userId, phase } = useAccess();
+  const { userId, phase, identity } = useAccess();
+  useEffect(() => {
+    if (Platform.OS === 'web' && userId && identity === 'verified') return shareRequestPreview(userId);
+  }, [userId, identity]);
   useEffect(() => {
     if (phase === 'guest' && !userId) void clearPreview();
   }, [phase, userId]);

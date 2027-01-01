@@ -415,7 +415,7 @@ export function RequestsScreen({ loading = false, showKael = false, requests = [
             />
           ))
         ) : (
-          current && !loading ? <SupportEmpty art={current.emptyArt} title={localize(current.emptyTitle, englishTabs[current.stage].emptyTitle)} body={localize(current.emptyBody, englishTabs[current.stage].emptyBody)} /> : null
+          current && countsKnown ? <SupportEmpty art={current.emptyArt} title={localize(current.emptyTitle, englishTabs[current.stage].emptyTitle)} body={localize(current.emptyBody, englishTabs[current.stage].emptyBody)} /> : null
         )}
       </ScrollView>
       </SwipeView>

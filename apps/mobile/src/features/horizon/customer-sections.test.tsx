@@ -1,5 +1,6 @@
+import { requestServiceCategory } from './request-views';
 import { deviceStorage } from '@/lib/device-storage';
-import { readPreview } from './request-preview';
+import { readPreview, shareRequestPreview, subscribeRequestPreview } from './request-preview';
 import { Linking } from 'react-native';
 import { renderHook, act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
@@ -184,6 +185,9 @@ test('returning to requests shows the last verified tabs and cards before enabli
     expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Sửa vòi nước/ })).toBeDisabled();
     expect(screen.getByLabelText('Hỏi Kael về Sửa vòi nước')).toBeDisabled();
+    await fireEvent.press(screen.getByLabelText('Đang làm, 0'));
+    expect(screen.getByText('Chưa có việc đang làm')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Đang chờ, 1'));
     expect(screen.getByLabelText('Bước 1/6 · Đã gửi')).toBeDisabled();
     expect(screen.queryByText('Hủy yêu cầu')).toBeNull();
     jest.mocked(useCustomerData).mockReturnValue(controller({ data }));
@@ -191,6 +195,57 @@ test('returning to requests shows the last verified tabs and cards before enabli
     expect(screen.getByRole('button', { name: /^Sửa vòi nước/ })).toBeEnabled();
   } finally {
     forgetCustomerData();
+  }
+});
+
+test('a new web tab accepts only recent previews from its owner and ignores late older responses', () => {
+  const channels: { name: string; onmessage?: (event: { data: string }) => void; postMessage: jest.Mock; close: jest.Mock }[] = [];
+  const storage = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+  const broadcast = Object.getOwnPropertyDescriptor(globalThis, 'BroadcastChannel');
+  const getItem = jest.fn();
+  Object.defineProperty(window, 'sessionStorage', { configurable: true, value: { getItem } });
+  Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: class {
+    postMessage = jest.fn();
+    close = jest.fn();
+    readonly name: string;
+    constructor(name: string) { this.name = name; channels.push(this); }
+  } });
+  try {
+    const show = jest.fn();
+    const stop = shareRequestPreview('owner');
+    const close = subscribeRequestPreview('owner', 'vi', show);
+    const [source, receiver] = channels;
+    expect(receiver!.name).toBe(source!.name);
+    expect(receiver!.postMessage).toHaveBeenCalledWith('read');
+    const value = (owner: string, age: number) => JSON.stringify({
+      owner, saved: Date.now() - age, target: process.env.EXPO_PUBLIC_NESTSCOUT_TARGET ?? 'local',
+      rows: [{ id: request.id, title: request.description, created: request.created_at, service: requestServiceCategory(request.description),
+        stage: 'waiting', step: 1, status: 'Đã gửi', nextAction: '', dispatch: { canCancel: true } }],
+    });
+    for (const invalid of ['{', value('other', 1000), value('owner', 16 * 60_000)]) {
+      getItem.mockReturnValue(invalid);
+      source!.onmessage!({ data: 'read' });
+      receiver!.onmessage!({ data: invalid });
+    }
+    expect(source!.postMessage).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    const recent = value('owner', 1000);
+    getItem.mockReturnValue(recent);
+    source!.onmessage!({ data: 'read' });
+    expect(source!.postMessage).toHaveBeenCalledWith(recent);
+    receiver!.onmessage!({ data: recent });
+    receiver!.onmessage!({ data: value('owner', 60_000) });
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.calls[0][0][0]).toMatchObject({ title: request.description });
+    expect(show.mock.calls[0][0][0]).not.toHaveProperty('dispatch');
+    stop?.();
+    close?.();
+    expect(channels.every(channel => channel.close.mock.calls.length === 1)).toBe(true);
+  } finally {
+    if (storage) Object.defineProperty(window, 'sessionStorage', storage);
+    else Reflect.deleteProperty(window, 'sessionStorage');
+    if (broadcast) Object.defineProperty(globalThis, 'BroadcastChannel', broadcast);
+    else Reflect.deleteProperty(globalThis, 'BroadcastChannel');
   }
 });
 

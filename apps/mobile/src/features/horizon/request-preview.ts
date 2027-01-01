@@ -42,33 +42,81 @@ export async function savePreview(owner: string, requests: CustomerData['request
   } catch { await clearPreview(); }
 }
 
-export async function readPreview(owner: string, language: Parameters<typeof relativeTimeLabel>[2]): Promise<ServiceRequest[]> {
+type PreviewLanguage = Parameters<typeof relativeTimeLabel>[2];
+
+function decode(value: string | null, owner: string, language: PreviewLanguage) {
   try {
-    const value = Platform.OS === 'web' ? window.sessionStorage.getItem(key) : await deviceStorage.getItem(key);
-    if (!value) return [];
+    if (!value) return null;
     const snapshot = JSON.parse(value);
     const now = new Date();
     const age = now.getTime() - snapshot.saved;
     if (snapshot.owner !== owner || snapshot.target !== target || !(age >= 0 && age < lifetime) ||
-      !Array.isArray(snapshot.rows) || snapshot.rows.length > 100 || !snapshot.rows.every(valid)) return [];
-    return snapshot.rows.map(({ id, title, service, created, stage, step, status, nextAction, closed, showCancel, unverifiedProposal }: Row) => {
+      !Array.isArray(snapshot.rows) || snapshot.rows.length > 100 || !snapshot.rows.every(valid)) return null;
+    const rows: ServiceRequest[] = snapshot.rows.map(({ id, title, service, created, stage, step, status, nextAction, closed, showCancel, unverifiedProposal }: Row) => {
       const sent = relativeTimeLabel(created, now, language);
       const meta = language === 'en' ? 'Sent ' + sent.toLocaleLowerCase('en') : 'Gửi ' + sent.toLocaleLowerCase('vi-VN');
       return { id, title, service, stage, step, status, nextAction, meta, createdLabel: sent, description: title,
         closed: closed === 'cancelled' ? closed : undefined, showCancel: showCancel === true, unverifiedProposal: unverifiedProposal === true };
     });
+    return { rows, saved: Number(snapshot.saved) };
+  } catch { return null; }
+}
+
+export async function readPreview(owner: string, language: PreviewLanguage): Promise<ServiceRequest[]> {
+  try {
+    const value = Platform.OS === 'web' ? window.sessionStorage.getItem(key) : await deviceStorage.getItem(key);
+    return decode(value, owner, language)?.rows ?? [];
   } catch { return []; }
 }
 
-export function useRequestPreview(owner: string | null, language: Parameters<typeof relativeTimeLabel>[2]) {
+function openChannel(owner: string) {
+  try {
+    return new BroadcastChannel([key, target, owner].join(':'));
+  } catch { return null; }
+}
+
+export function shareRequestPreview(owner: string) {
+  const channel = openChannel(owner);
+  if (!channel) return;
+  channel.onmessage = ({ data }) => {
+    if (data !== 'read') return;
+    try {
+      const value = window.sessionStorage.getItem(key);
+      if (decode(value, owner, 'vi')) channel.postMessage(value);
+    } catch { return; }
+  };
+  return () => channel.close();
+}
+
+export function subscribeRequestPreview(owner: string, language: PreviewLanguage, show: (rows: ServiceRequest[]) => void) {
+  let latest = 0;
+  const accept = (value: string | null) => {
+    const preview = decode(value, owner, language);
+    if (!preview || preview.saved <= latest) return;
+    latest = preview.saved;
+    show(preview.rows);
+  };
+  try { accept(window.sessionStorage.getItem(key)); } catch { return; }
+  const channel = openChannel(owner);
+  if (!channel) return;
+  channel.onmessage = ({ data }) => {
+    if (typeof data === 'string' && data !== 'read') accept(data);
+  };
+  channel.postMessage('read');
+  return () => channel.close();
+}
+
+export function useRequestPreview(owner: string | null, language: PreviewLanguage) {
   const [preview, setPreview] = useState<{ owner: string; rows: ServiceRequest[] }>();
   useEffect(() => {
     if (!owner) return;
     let active = true;
-    void readPreview(owner, language).then(rows => {
+    const show = (rows: ServiceRequest[]) => {
       if (active) setPreview({ owner, rows });
-    });
-    return () => { active = false; };
+    };
+    const close = Platform.OS === 'web' ? subscribeRequestPreview(owner, language, show) : undefined;
+    if (Platform.OS !== 'web') void readPreview(owner, language).then(show);
+    return () => { active = false; close?.(); };
   }, [owner, language]);
   return preview?.owner === owner ? preview.rows : [];
 }
