@@ -196,6 +196,13 @@ pub(crate) fn denies_an_order(text: &str) -> bool {
 
 pub(crate) fn price_line(summary: &str, reason: &str, reply: &str) -> Option<String> {
     static REFUSED: OnceLock<Regex> = OnceLock::new();
+    static FEW: OnceLock<Regex> = OnceLock::new();
+    let few = FEW.get_or_init(|| Regex::new(r"\b(?:chua|khong)(?: \w+){0,3} du(?: \w+){0,2} nguon\b").expect("too few price sources"));
+    let parts = sentences(summary);
+    if parts.first().is_some_and(|first| few.is_match(&spoken(first).join(" "))) && sentences(reply).into_iter().any(|sentence| few.is_match(&spoken(sentence).join(" "))) {
+        if spoken(reply).join(" ").contains("tra lai gia") { return None; }
+        return Some(parts.into_iter().skip(1).collect::<String>().trim().to_owned()).filter(|rest| !rest.is_empty());
+    }
     if !STAFF_QUOTES.contains(&reason) { return Some(summary.to_owned()); }
     let refused = REFUSED.get_or_init(|| Regex::new(r"\b(?:chua|khong)(?: \w+){0,3} (?:gia|bang gia|bao gia|tra gia)\b").expect("no price yet"));
     let said: Vec<String> = sentences(reply).into_iter().map(|sentence| spoken(sentence).join(" ")).collect();
@@ -299,5 +306,12 @@ mod tests {
         assert_eq!(price_line(summary, reason, "Việc này mình chưa có bảng giá, nhân viên NestScout sẽ xem và báo giá sau khi bạn gửi."), None);
         assert_eq!(price_line(summary, reason, "Bạn cho mình địa chỉ nhé."), Some(summary.into()));
         assert_eq!(price_line(summary, "danger_requires_inspection", "Mình chưa có giá, nhân viên sẽ báo giá."), Some(summary.into()));
+        let few = "Kael chưa có đủ nguồn giá công phù hợp ở TP.HCM để đưa mức ước tính. Bạn nhắn \"tra lại giá\" để Kael tìm thêm nguồn khác.";
+        let (retry, short) = ("Bạn nhắn \"tra lại giá\" để Kael tìm thêm nguồn khác.", "insufficient_independent_scope_comparables");
+        assert_eq!(price_line(few, short, "Mình đã tìm giá thị trường cho tiền công treo tivi nhưng chưa đủ nguồn so sánh cùng phạm vi để đưa ra con số."), Some(retry.into()));
+        assert_eq!(price_line(few, short, "Mình chưa tìm được đủ nguồn giá. Bạn nhắn tra lại giá khi cần nhé."), None);
+        assert_eq!(price_line(few, short, "Bạn cho mình địa chỉ nhé."), Some(few.into()));
+        let single = "**Giá công bố từ một nguồn:** 150.000 VND. Kael chưa có đủ nguồn để báo giá.";
+        assert_eq!(price_line(single, short, "Mình chưa đủ nguồn để báo giá."), Some(single.into()));
     }
 }

@@ -1025,6 +1025,14 @@ const comeSoon = await flooded.send({ type: 'message', text: 'ống nước dư�
   ['ask_user_choice', { question: 'Bạn muốn thợ qua vào lúc nào?', options: [], allow_date: true }],
   () => ['service_request_submit', { task_id: floodedJob() }], 'Bạn trượt thẻ để gửi nhé.']);
 assert.deepEqual([comeSoon.events.filter(event => event.type === 'question').length, comeSoon.approval?.details['Thời gian mong muốn'], flooded.db.tasks.size], [0, 'Càng sớm càng tốt', 1], 'a visit time the customer already gave is never asked for again and the card opens in the same turn');
+const undecided = await unlisted({ service: 'minor-repair', price: 'none' });
+const undecidedJob = () => [...undecided.db.tasks.keys()].at(-1);
+const wallUnknown = await undecided.send({ type: 'message', text: 'treo tivi 55 inch sáng thứ hai, mà tường này mình hổng chắc gạch hay thạch cao nữa, nhà ở 45 Nguyễn Oanh Gò Vấp' }, [
+  ['task_create', { title: 'Treo tivi 55 inch lên tường', kind: 'service_request', status: 'running', note: '' }],
+  () => ['service_request_draft', { task_id: undecidedJob(), description: 'Treo tivi 55 inch lên tường, khách chưa chắc tường gạch hay thạch cao', location: '45 Nguyễn Oanh, Gò Vấp', preferred_time: 'Sáng Thứ Hai 14/12/2026', service_id: 'minor-repair', missing: [] }],
+  ['ask_user_choice', { question: 'Tường chỗ treo tivi là loại nào bạn?', options: ['Tường gạch/bê tông', 'Tường thạch cao', 'Không rõ, thợ xem giúp'] }],
+  () => ['service_request_submit', { task_id: undecidedJob() }], 'Bạn trượt thẻ để gửi nhé.']);
+assert.deepEqual([wallUnknown.events.filter(event => event.type === 'question').length, wallUnknown.approval?.details['Địa điểm']], [0, '45 Nguyễn Oanh, Gò Vấp'], wallUnknown.text);
 const peeling = 'mà sơn xong mấy bữa bong lại thì có bảo hành ko? cuối tuần làm đc không';
 const repaint = await unlisted({ audited: input => /90 ngày với sơn/.test(input.verified_terms) ? 'allow' : 'deny commitment' });
 const promised = await repaint.send({ type: 'message', text: peeling }, ['Sơn được bảo hành 90 ngày. Cuối tuần Thứ Bảy hoặc Chủ Nhật đều còn chỗ.',

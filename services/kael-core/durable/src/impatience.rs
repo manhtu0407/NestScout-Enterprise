@@ -117,6 +117,12 @@ pub(crate) fn heard(latest: &str) -> Heard {
     found
 }
 
+pub(crate) fn unknowns(text: &str) -> Vec<String> {
+    let text: String = text.nfc().collect();
+    let accented = !text.is_ascii();
+    speech().clause.split(&text).map(|clause| plain(&written(clause), accented)).filter(|clause| speech().unknown.is_match(clause)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

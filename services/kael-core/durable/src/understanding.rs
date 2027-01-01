@@ -72,7 +72,7 @@ mod turn {
 
     use super::*;
     use crate::denials::{beside_shut_water, settles, sign_clauses, signs_denied, still_said, vague};
-    use crate::impatience::heard;
+    use crate::impatience::{heard, unknowns};
     use crate::job_measure::{at_home, counted, electrical_doubt, grave_sign, has_phrase, plugged, subjects, warned, written};
     use crate::market_evidence::{ELECTRICAL_DOUBT, PART_OF_HOME, Scope, Understood, normalize, price_question, skips_question};
     use crate::reading::{self, TOPICS};
@@ -967,7 +967,7 @@ mod turn {
     pub(crate) fn price_beside(input: &Value, conversation: &str) -> Option<String> {
         let (reading, latest, text) = (&input["reading"], input["latest"].as_str()?, input["text"].as_str()?);
         let asked = input["asked"].as_str().unwrap_or(latest);
-        if !(reading["price"] == "now" || crate::market_evidence::price_question(asked)) || crate::phrasing::mentions_a_price(text) { return None; }
+        if !(reading["price"] == "now" || reading["scope"] != "mixed" && crate::market_evidence::price_question(asked)) || crate::phrasing::mentions_a_price(text) { return None; }
         let near = meant(&input["tasks"], conversation, reading, latest).map_or(Value::Null, |task| task["artifact"].clone());
         let artifact = sketched(&near, reading, latest);
         if !artifact["draft"].is_object() || artifact["price_offer"].is_object() || !matches!(current(&artifact)["danger"].as_str(), None | Some("none" | "cleared")) || !matches!(reading["danger"].as_str(), None | Some("none")) { return None; }
@@ -1017,6 +1017,15 @@ mod turn {
         empty("location") && crate::memory::masked(latest).contains(crate::memory::ADDRESS) || empty("preferred_time") && hour.is_match(&written(latest))
     }
 
+    fn left_open(args: &Value, asked: &str, said: &[String]) -> Option<String> {
+        const PLAIN: &str = "khong ko hong co ca hai cho chua biet chac ro khac loai cai nay do minh ban nha va hay hoac duoc them tho xem giup la thi bang";
+        let words = |text: &str| -> Vec<String> { text.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_owned).collect() };
+        let common: Vec<String> = words(asked).into_iter().chain(words(PLAIN)).collect();
+        let options: Vec<Vec<String>> = args["options"].as_array()?.iter().filter_map(Value::as_str).filter(|option| !heard(option).unsure)
+            .map(|option| words(&normalize(option)).into_iter().filter(|word| !common.contains(word)).collect()).collect();
+        said.iter().find(|clause| { let spoken = words(clause); options.iter().filter(|option| option.iter().any(|word| spoken.contains(word))).count() >= 2 }).cloned()
+    }
+
     pub(crate) fn already_given(input: &Value, conversation: &str) -> Option<Value> {
         static DATED: OnceLock<Regex> = OnceLock::new();
         static OTHERWISE: OnceLock<Regex> = OnceLock::new();
@@ -1031,7 +1040,9 @@ mod turn {
         let dated = DATED.get_or_init(|| Regex::new(r"\b[0-9]{1,2}/[0-9]{1,2}\b").expect("a calendar day"));
         let settled = names_an_hour(time) && dated.is_match(time) || soonest(&written(time)).is_some();
         let given = if (args["allow_date"] == true || when.is_match(&asked)) && settled && !otherwise.is_match(&written(latest)) { ("preferred_time", time) }
-            else if has_phrase(&asked, "dia chi") && crate::memory::masked(place).contains(crate::memory::ADDRESS) { ("location", place) } else { return None; };
+            else if has_phrase(&asked, "dia chi") && crate::memory::masked(place).contains(crate::memory::ADDRESS) { ("location", place) }
+            else if let Some(open) = left_open(args, &asked, &[unknowns(latest), unknowns(draft["description"].as_str().unwrap_or_default())].concat()) { return Some(json!({"task_id": task["id"], "field": "unknown", "value": open, "missing": draft["missing"]})); }
+            else { return None; };
         Some(json!({"task_id": task["id"], "field": given.0, "value": given.1, "missing": draft["missing"]}))
     }
 
@@ -1255,6 +1266,10 @@ mod tests {
         assert_eq!(beside(latest, cold("none"), "Mình chưa có bảng giá cho việc này."), None);
         assert_eq!(beside(latest, cold("active"), diagnosis), None);
         assert_eq!(beside("tủ lạnh hết lạnh", json!({"service": "minor-repair", "danger": "none", "price": "none"}), diagnosis), None);
+        let flight = "máy giặt cửa trên lúc vắt nó kêu ầm ầm như máy bay, à mà vé máy bay đi Đà Nẵng cuối tuần này nhiêu tiền z";
+        let spin = |scope: &str, price: &str| json!({"scope": scope, "service": "other", "danger": "none", "price": price});
+        assert_eq!(beside(flight, spin("mixed", "none"), "Đồ giặt có thể bị dồn lệch."), None);
+        assert!(beside(flight, spin("mixed", "now"), "Đồ giặt có thể bị dồn lệch.").is_some() && beside("máy giặt kêu, sửa nhiêu tiền z", spin("service", "none"), "Đồ giặt có thể bị dồn lệch.").is_some());
         let washing = "vệ sinh máy lạnh treo tường giá bao nhiêu";
         assert!(beside(washing, json!({"service": "aircon", "danger": "none", "price": "now"}), "Bạn cần làm mấy máy?").unwrap().contains("mình tra giá cho bạn"));
         let told = |reading: Value| guidance(&seeded(&Value::Null, &reading, latest), &reading, latest).contains("The customer also asked about the price");
@@ -1450,6 +1465,13 @@ mod tests {
         }
         assert_eq!(asked("Càng sớm càng tốt", "quận 5", urgent, json!({"question": "Địa chỉ cụ thể ở đâu bạn?", "options": ["Nhà cũ"]})), None);
         assert_eq!(asked("Càng sớm càng tốt", home, urgent, json!({"question": "Ống bằng nhựa hay inox?", "options": ["Nhựa", "Inox"]})), None);
+        let wall = || json!({"question": "Tường chỗ treo tivi là loại nào bạn?", "options": ["Tường gạch/bê tông", "Tường thạch cao", "Không rõ, thợ xem giúp", "Có cả hai chỗ"]});
+        let unknown = Some("unknown".to_owned());
+        assert_eq!(asked("", home, "sáng thứ hai đc hông, mà tường này mình hổng chắc gạch hay thạch cao nữa, nhà ở 45 Nguyễn Oanh Gò Vấp", wall()), unknown);
+        assert_eq!(asked("", home, "khong biet tuong gach hay thach cao nua", wall()), unknown);
+        for latest in ["tường gạch nha", "mình hổng chắc giá treo có vừa không, tường gạch nha", "không biết bao nhiêu tiền", "tường gạch hay thạch cao thì giá khác nhau không"] {
+            assert_eq!(asked("", home, latest, wall()), None, "{latest}");
+        }
     }
 
     #[test]

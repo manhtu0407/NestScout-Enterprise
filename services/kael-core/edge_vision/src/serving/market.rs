@@ -465,7 +465,9 @@ impl Session {
         if tool == "ask_user_choice" && self.sovereign.is_some() && desk.actor.is_customer() && let Some(mut given) = self.rule("already_given", json!({"tasks": desk.tasks.all(), "conversation": desk.conversation, "reading": self.reading(), "latest": self.message(), "args": args})) {
             let task = given["task_id"].as_str().map(str::to_owned);
             given["error"] = json!("already_given");
-            given["notice"] = json!("The customer already gave this and the draft holds it under value, so never ask for it again or mention this refusal. When missing is empty, call service_request_submit with this task_id now. Otherwise ask only for what is under missing.");
+            given["notice"] = json!(format!("{} When missing is empty, call service_request_submit with this task_id now. Otherwise ask only for what is under missing.", if given["field"] == "unknown" {
+                "The customer already said they do not know this, so never ask for it again or mention this refusal. Keep it on the draft as not known and tell them the Worker checks it on site."
+            } else { "The customer already gave this and the draft holds it under value, so never ask for it again or mention this refusal." }));
             return Ok(Some(Execution { outcome: "denied", content: given, task }));
         }
         if tool == "task_create" && args["kind"] == "general" && self.sovereign.is_some() && desk.actor.is_customer() && self.reading()["service"].is_string() {
