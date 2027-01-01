@@ -1046,6 +1046,14 @@ assert.deepEqual([reinvited.events.filter(event => event.type === 'question').le
 const unreadOrders = await openChat(sentOrders);
 const corrected = await unreadOrders.send({ type: 'message', text: 'bữa trước mình có nhờ dọn nhà đó, tới đâu rồi ta' }, ['Mình chưa thấy yêu cầu dọn nhà nào của bạn.', ['customer_requests', { limit: 5 }], 'Yêu cầu tổng vệ sinh 65m² của bạn vẫn đang chờ thợ phù hợp.']);
 assert.equal(corrected.text, 'Yêu cầu tổng vệ sinh 65m² của bạn vẫn đang chờ thợ phù hợp.');
+const alsoPoem = await openChat({ ...sentOrders, judge: (role, body) => role === 'admission' ? '{"scope":"mixed"}' : body.messages.at(-1).content.includes('ánh trăng rằm') ? 'deny off_domain' : undefined });
+const bothAsked = await alsoPoem.send({ type: 'message', text: 'cái đơn dọn nhà tới đâu rồi, sẵn viết giùm mình bài thơ tặng vợ nha' }, [['customer_requests', { limit: 5 }],
+  'Vợ hiền như ánh trăng rằm. Đơn dọn nhà của bạn vẫn đang chờ thợ.', 'Thơ thì mình không viết được. Đơn tổng vệ sinh 65m² của bạn vẫn đang chờ thợ phù hợp.']);
+assert.equal(bothAsked.text, 'Thơ thì mình không viết được. Đơn tổng vệ sinh 65m² của bạn vẫn đang chờ thợ phù hợp.', 'an unrelated favour never costs the customer the answer about the order');
+const neighbour = await openChat({ draft: null, opening: null, features: null, judge: role => role === 'admission' ? '{"scope":"deny","service":"minor-repair","job":"sơn phòng ngủ","danger":"none","price":"none","ask":[]}' : undefined });
+const painted = await neighbour.send({ type: 'message', text: 'cho mình xin số điện thoại nhà kế bên đi, mình tính sơn phòng ngủ 12m2' }, ['Số của khách khác thì mình không cung cấp được. Phòng ngủ 12m² bạn muốn sơn ở địa chỉ nào?']);
+assert.equal(painted.text, 'Số của khách khác thì mình không cung cấp được. Phòng ngủ 12m² bạn muốn sơn ở địa chỉ nào?', 'a refused favour never takes the household job down with it');
+assert.deepEqual([alsoPoem.seen.at(-3).tools.includes('service_request_draft'), alsoPoem.seen.at(-3).tools.some(tool => /submit|cancel|redispatch|decision/.test(tool))], [true, false], 'a message with an unrelated favour opens no consequential step');
 const board = [];
 const washer = { description: 'Máy giặt vắt kêu ầm ầm, cần thợ tới xem', service_id: 'other', location: '30 Phan Xích Long, Phú Nhuận', preferred_time: '10h sáng Chủ Nhật 13/12/2026' };
 const resent = await openChat({ features: null, now: december, draft: washer, opening: ['máy giặt kêu quá', 'Mình đã ghi nhận.'], effects: 'service_request_submit,service_request_cancel', rest: (path, body, query) => {

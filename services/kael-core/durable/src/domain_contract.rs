@@ -140,7 +140,8 @@ impl Scope {
     pub fn admits(self, tool_id: &str, read_only: bool) -> bool {
         match self {
             Self::Service => tool_id != "web_search",
-            Self::Mixed => read_only && tool_id == "knowledge_search",
+            Self::Mixed => read_only && matches!(tool_id, "knowledge_search" | "customer_requests" | "worker_jobs" | "worker_job_status" | "worker_earnings")
+                || matches!(tool_id, "task_create" | "service_request_draft" | "ask_user_choice"),
             _ => false,
         }
     }

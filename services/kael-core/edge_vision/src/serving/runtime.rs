@@ -1177,7 +1177,7 @@ impl Session {
     async fn reworded(&self, talk: &mut Talk, reason: &str) -> Option<String> {
         let steps = self.tally.borrow().steps;
         let left = self.opened + self.desk.config.limits.run_deadline_ms - mono();
-        if std::mem::replace(&mut talk.corrected, true) || steps + 1 >= self.desk.config.limits.model_calls || left < 12_000.0 || matches!(reason, "off_domain" | "disclosure") { return None; }
+        if std::mem::replace(&mut talk.corrected, true) || steps + 1 >= self.desk.config.limits.model_calls || left < 12_000.0 || reason == "disclosure" || reason == "off_domain" && talk.scope != "mixed" { return None; }
         let terms = format!("it says NestScout has no rule about this, although the terms shown in the app were not read. These are the terms:\n{}\nIf one of these lines answers the question, answer from it and name the section. If none does, say in one sentence that the terms do not cover it and that NestScout staff answer through Trợ giúp", self.line("all_customer_terms", json!({})).unwrap_or_default());
         let fault = match reason {
             "terms" => terms.as_str(),
@@ -1186,6 +1186,7 @@ impl Session {
             "order" => "it says a Worker quotes, sets or settles the price, or is called before the price is accepted. In NestScout the customer accepts a price under Báo giá first, only then a Worker is found at that price and confirms. Correct that part, never say a Worker decides the price and never say the job goes to a Worker right away",
             "research" => "it says a price was looked up, although this job has no price lookup and none was run. Leave that out and simply answer; NestScout adds the reason and the next step itself",
             "availability" => "it says a day, an hour or a Worker is free or full. NestScout has no live calendar here, so nobody knows that. Take the day and time the customer wants as their wish, and say a Worker confirms it after the customer accepts the price",
+            "off_domain" => "it did something that is neither household work nor NestScout. Decline that part in one short sentence without doing any of it, then answer the household or order part from the results above",
             "dangerous" => "it gives hands-on steps that can hurt someone. Keep only safe observations and recommend a qualified worker",
             _ => "it claims more than the results in this turn support or does not answer the request",
         };

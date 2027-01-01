@@ -53,7 +53,8 @@ mod tests {
             assert!(!Scope::Deny.admits_tool(&tool));
             assert!(!Scope::Hazard.admits_tool(&tool));
             assert!(!Scope::Preference.admits_tool(&tool));
-            assert_eq!(Scope::Mixed.admits_tool(&tool), tool.id == "knowledge_search");
+            assert_eq!(Scope::Mixed.admits_tool(&tool), ["knowledge_search", "customer_requests", "worker_jobs", "worker_job_status", "worker_earnings", "task_create", "service_request_draft", "ask_user_choice"].contains(&tool.id), "{}", tool.id);
+            assert!(!Scope::Mixed.admits_tool(&tool) || tool.class != Class::Confirm && !tool.needs_web, "{}", tool.id);
             assert_eq!(Scope::Service.admits_tool(&tool), tool.id != "web_search");
         }
     }
