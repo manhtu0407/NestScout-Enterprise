@@ -389,9 +389,18 @@ impl Session {
         Ok(Execution::ok(json!({"status": "photo_box_shown", "notice": "The photo box is on screen. End this reply now with one short sentence and wait for the customer."}), id))
     }
 
+    fn sent_already(&self, job: &Value) -> Option<Execution> {
+        let orders: Vec<Vec<Value>> = self.succeeded_reads().iter().filter_map(|content| content["requests"].as_array().cloned()).collect();
+        let known = (!orders.is_empty()).then(|| orders.concat());
+        self.holds("sent_already", json!({"job": job, "orders": known, "latest": self.message(), "reading": self.reading()})).then(|| Execution { outcome: "denied", task: None, content: json!({"error": "order_already_sent",
+            "notice": "This is about an order already sent, so nothing was saved and no job question is needed. Read customer_requests if this reply has not, answer from it and take the next step that order allows. When its dispatch shows can_retry true, use a workflow_action task and call service_request_redispatch with the returned request_id and rounds: it opens the confirmation card by itself, so never ask first. Only when the customer also wants a different job that is not in that order, call this tool again naming only that new job."}) })
+    }
+
     pub async fn ask(&self, args: &Value) -> Result<Execution, Fault> {
         let desk = &self.desk;
         if self.sovereign.is_none() || self.question.get() { return Ok(unrepeated("one_question_at_a_time")); }
+        let drafted = self.rule("own_draft", json!({"tasks": desk.tasks.all(), "conversation": desk.conversation, "reading": self.reading(), "latest": self.message()})).is_some_and(|task| task.is_object());
+        if !drafted && let Some(refused) = self.sent_already(&args["job"]) { return Ok(refused); }
         let asked = self.rule("understanding_ask", json!({"args": args, "tasks": desk.tasks.all(), "conversation": desk.conversation, "run_id": desk.run, "reading": self.reading(), "latest": self.message(), "parted": self.parted.get()})).unwrap_or_default();
         if asked["error"] == "different_jobs_in_one_line" {
             self.parted.set(true);
@@ -432,6 +441,7 @@ impl Session {
         if tool == "task_create" && args["kind"] == "general" && self.sovereign.is_some() && desk.actor.is_customer() && self.reading()["service"].is_string() {
             return Ok(Some(Execution { outcome: "denied", content: json!({"error": "no_task_needed", "notice": "A question about a household problem needs no task of its own. Answer it now in this reply. If one more fact is needed, call ask_user_choice, which saves the job by itself. Never mention this to the user."}), task: None }));
         }
+        if tool == "task_create" && args["kind"] == "service_request" && self.sovereign.is_some() && desk.actor.is_customer() && let Some(refused) = self.sent_already(&args["title"]) { return Ok(Some(refused)); }
         let guarded = PRICED.contains(&tool) || (tool == "service_request_photos" && args["action"] == "ask");
         if self.sovereign.is_some() && guarded && !self.reading().is_null() && !self.question.get()
             && self.rule("understanding_next", json!({"tasks": desk.tasks.all(), "conversation": desk.conversation, "reading": self.reading(), "latest": self.message()})).is_some_and(|next| next == "danger") {

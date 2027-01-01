@@ -56,6 +56,7 @@ test('title is the first non-empty line and is truncated', () => {
   expect(long.length).toBeLessThanOrEqual(48);
   expect(requestTitle('Vệ sinh 2 máy lạnh Daikin 1 ngựa treo tường (máy phòng khách)')).toBe('Vệ sinh 2 máy lạnh Daikin 1 ngựa treo tường…');
   expect(requestTitle('Vệ sinh 1 máy lạnh treo tường 1.5 HP, gồm cả dàn lạnh')).toBe('Vệ sinh 1 máy lạnh treo tường 1.5 HP, gồm cả…');
+  expect(requestTitle('Tổng vệ sinh căn hộ đang ở, diện tích sàn 65m². Khách muốn làm chiều')).toBe('Tổng vệ sinh căn hộ đang ở, diện tích sàn 65m²…');
 });
 
 test('a request without quotes waits for a quote', () => {

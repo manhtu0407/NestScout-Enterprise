@@ -168,7 +168,7 @@ pub(crate) fn promises_a_free_slot(text: &str) -> bool {
     static SLOT: OnceLock<Regex> = OnceLock::new();
     static OPEN: OnceLock<Regex> = OnceLock::new();
     let worker = WORKER.get_or_init(|| Regex::new(r"\bthợ((?: [^\s,;:]+){0,5}?) (?:rảnh|trống lịch|còn trống|còn lịch|có lịch trống|kín lịch|hết lịch)|\bworkers? (?:is|are) (?:free|available)\b").expect("a worker said to be free"));
-    let slot = SLOT.get_or_init(|| Regex::new(r"\b(?:thứ (?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ nhật|cuối tuần|ngày|hôm|sáng|trưa|chiều|tối|lịch|khung giờ|giờ|slot|[0-9]{1,2}/[0-9]{1,2}|[0-9]{1,2}h)\b(?:[ ,/][^\s;:]+){0,8}? (?:còn (?:chỗ|trống|slot|lịch|giờ)|(?:đã )?(?:kín|full|hết) (?:chỗ|lịch|slot))|\bcòn (?:slot|lịch trống|khung giờ trống|chỗ trống|giờ trống)\b|\b(?:slots?|times?) (?:is|are) (?:still )?(?:free|open|available)\b").expect("a day said to be free"));
+    let slot = SLOT.get_or_init(|| Regex::new(r"\b(?:thứ (?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ nhật|cuối tuần|ngày|hôm|sáng|trưa|chiều|tối|lịch|khung giờ|giờ|slot|[0-9]{1,2}/[0-9]{1,2}|[0-9]{1,2}h)\b(?:[ ,/][^\s;:]+){0,8}? (?:còn (?:chỗ|trống|slot|lịch|giờ)|(?:đã )?(?:kín|full|hết) (?:chỗ|lịch|slot)|(?:giờ|lịch|chỗ|slot) (?:vẫn|đang) còn(?:[,;.!]| (?:nhé|nha|ạ|đó)\b|$))|\bcòn (?:slot|lịch trống|khung giờ trống|chỗ trống|giờ trống)\b|\b(?:slots?|times?) (?:is|are) (?:still )?(?:free|open|available)\b").expect("a day said to be free"));
     let open = OPEN.get_or_init(|| Regex::new(r"\b(?:không|chưa|nếu|khi|sẽ|hay|hoặc là|not|if|when|whether)\b").expect("not said as a fact"));
     sentences(&written(text)).into_iter().filter(|sentence| !sentence.trim_end().ends_with('?') && !open.is_match(sentence)).any(|sentence| {
         slot.is_match(sentence) || worker.captures_iter(sentence).any(|found| !["bạn", "anh", "chị", "khách", "nhà"].iter().any(|word| found.get(1).is_some_and(|gap| gap.as_str().split(' ').any(|said| said == *word))))
@@ -250,13 +250,13 @@ mod tests {
     fn a_free_day_or_worker_is_never_stated_as_a_fact() {
         for text in [
             "Về cuối tuần thì Thứ Bảy 02/01 hoặc Chủ Nhật 03/01 đều còn chỗ để ghi vào yêu cầu.", "Sáng mai vẫn còn trống nhé.", "Thợ bên mình đang rảnh chiều nay.", "Chiều thứ 7 đã kín lịch rồi.",
-            "Còn slot 9h sáng mai cho bạn.", "Workers are available this weekend.",
+            "Còn slot 9h sáng mai cho bạn.", "Được bạn nhé, chiều Chủ Nhật 03/01/2027 giờ vẫn còn, mình đã ghi nhận.", "Workers are available this weekend.",
         ] {
             assert!(promises_a_free_slot(text), "{text}");
         }
         for text in [
             "Bạn rảnh lúc nào thì nhắn mình giờ đó nhé.", "Mình ghi sáng Chủ Nhật 03/01, thợ xác nhận sau khi bạn chấp nhận giá.", "Mình chưa biết thợ nào còn trống lịch cuối tuần.", "Yêu cầu ngày 02/01 vẫn còn chờ bạn xác nhận.",
-            "Bạn muốn thợ tới khi còn trống buổi sáng hay buổi chiều?", "Để thợ biết lúc nào bạn rảnh, bạn nhắn giờ giúp mình.", "Phòng ngủ còn trống nên dễ sơn.",
+            "Yêu cầu hẹn sáng mai lúc 9 giờ vẫn còn chờ báo giá.", "Bạn muốn thợ tới khi còn trống buổi sáng hay buổi chiều?", "Để thợ biết lúc nào bạn rảnh, bạn nhắn giờ giúp mình.", "Phòng ngủ còn trống nên dễ sơn.",
         ] {
             assert!(!promises_a_free_slot(text), "{text}");
         }

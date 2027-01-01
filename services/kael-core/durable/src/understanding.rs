@@ -801,6 +801,32 @@ mod turn {
         }
     }
 
+    fn one_job(said: &str, described: &str) -> bool {
+        let words = |text: &str| normalize(text).split(|ch: char| !ch.is_alphanumeric()).filter(|word| word.chars().count() > 1).map(str::to_owned).collect::<std::collections::HashSet<_>>();
+        let (said, described) = (words(said), words(described));
+        said.intersection(&described).count() * 2 > said.len()
+    }
+
+    pub(crate) fn follows_a_sent_order(latest: &str) -> bool {
+        static CODE: OnceLock<Regex> = OnceLock::new();
+        static WAITS: OnceLock<Regex> = OnceLock::new();
+        static AGAIN: OnceLock<Regex> = OnceLock::new();
+        let plain = normalize(latest).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        if AGAIN.get_or_init(|| Regex::new(r"\b(?:(?:dat|tao|len) (?:them|lai)|giong (?:don|vay|nhu|cai)|them (?:mot|1) (?:don|yeu cau))\b").expect("an order the customer wants once more")).is_match(&plain) { return false; }
+        if CODE.get_or_init(|| Regex::new(r"(?i)\bNS(?:-[A-Z0-9]{4}){3}\b").expect("an order code")).is_match(latest) { return true; }
+        let waits = WAITS.get_or_init(|| Regex::new(
+            r"\b(?:sao|van|gio|nay)(?: \w+){0,2}? chua (?:co|thay|tim duoc|kiem duoc)(?: \w+){0,2}? tho\b|\btim (?:duoc|dc|ra) tho chua\b|\bchua (?:co )?(?:ai|tho nao) (?:nhan|chiu)\b"
+        ).expect("a customer who waits for a worker"));
+        (waits.is_match(&plain) || own_records(latest, "client")) && !names_new_work(latest, &Subjects::new(), false)
+    }
+
+    pub(crate) fn sent_already(input: &Value) -> bool {
+        let latest = input["latest"].as_str().unwrap_or_default();
+        if !matches!(input["reading"]["danger"].as_str(), None | Some("none")) || !follows_a_sent_order(latest) { return false; }
+        let (Some(job), Some(orders)) = (input["job"].as_str().map(str::trim).filter(|job| !job.is_empty()), input["orders"].as_array()) else { return true; };
+        orders.iter().any(|order| order["cancelled_at"].is_null() && order["job"]["stage"] != "completed" && order["description"].as_str().is_some_and(|described| one_job(job, described)))
+    }
+
     fn sketched(artifact: &Value, reading: &Value, latest: &str) -> Value {
         if artifact["draft"]["description"].as_str().is_some_and(|text| !text.trim().is_empty()) || about(reading, latest).is_none() { return artifact.clone(); }
         json!({"draft": first_draft(latest, reading), "understanding": artifact["understanding"]})
@@ -823,6 +849,33 @@ mod turn {
             (Some(_), false) => "Về giá: mình chưa có bảng giá cho việc này. Gửi yêu cầu xong, nhân viên NestScout sẽ báo giá để bạn xem và chấp nhận trước khi tìm thợ.",
             (Some(_), true) => "About the price: there is no price list for this job. Once you send the request, NestScout staff quote it and you accept the price before any worker is found.",
         }.to_owned())
+    }
+
+    fn asks_for_an_arrival(asked: &str) -> bool {
+        static WHETHER: OnceLock<Regex> = OnceLock::new();
+        static WHEN: OnceLock<Regex> = OnceLock::new();
+        static TIME: OnceLock<Regex> = OnceLock::new();
+        static CARRIED: OnceLock<Regex> = OnceLock::new();
+        let whether = WHETHER.get_or_init(|| Regex::new(
+            r"\b(?:tới|đến|den|qua|ghé|ghe|sang|có mặt|(?:có|co) (?:ai|thợ|tho|người|nguoi)|toi (?:được|duoc|dc|đc|dk|kịp|kip|liền|lien|ngay|sớm|som))(?: [^\s,.;!?]+){0,3}? (?:không|khong|ko|k|hông|hong|hok|hôn|hon|hem|chưa|chua)\b"
+        ).expect("whether someone can come"));
+        let when = WHEN.get_or_init(|| Regex::new(
+            r"\b(?:mấy giờ|may gio|khi nào|khi nao|chừng nào|chung nao|bao giờ|bao gio|lúc nào|luc nao|bao lâu|bao lau)(?: [^\s,.;!?]+){0,4}? (?:tới|đến|qua|có thợ|co tho)\b|\b(?:thợ|tho|ai|người ta)(?: [^\s,.;!?]+){0,2}? (?:tới|toi|đến|den|qua)(?: [^\s,.;!?]+){0,2}? (?:mấy giờ|may gio|khi nào|khi nao|chừng nào|chung nao|lúc nào|luc nao|bao lâu|bao lau)\b"
+        ).expect("when someone can come"));
+        let time = TIME.get_or_init(|| Regex::new(
+            r"\b[0-9]{1,2} ?(?:phút|phut|p|tiếng|tieng|giờ|gio|h|g)|\b(?:hôm nay|hom nay|nay|mai|mốt|mot|sáng|sang|trưa|trua|chiều|chieu|tối|gấp|gap|liền|lien|ngay|giờ này|gio nay|bây giờ|bay gio|chủ nhật|chu nhat|cuối tuần|cuoi tuan|thứ (?:hai|ba|tư|năm|sáu|bảy|[2-7])|thu [2-7])\b"
+        ).expect("the time someone should come"));
+        let carried = CARRIED.get_or_init(|| Regex::new(r"\b(?:chở|cho hang|chuyển|chuyen|dời|doi nha|mang|giao)\b").expect("something taken from one place to another"));
+        written(asked).split([',', '.', ';', '!', '?', '\n']).any(|clause| !carried.is_match(clause) && (when.is_match(clause) || whether.is_match(clause) && time.is_match(clause)))
+    }
+
+    pub(crate) fn arrival_beside(input: &Value) -> Option<String> {
+        static SETTLED: OnceLock<Regex> = OnceLock::new();
+        let text = input["text"].as_str()?;
+        let settled = SETTLED.get_or_init(|| Regex::new(r"\b(?:giờ|lịch|hẹn|phút|tới|đến|kịp|hours?|times?|arrives?|visit)\b.*\b(?:xác nhận|chưa chắc|chưa hứa|không hứa|chưa dám|cam kết|đảm bảo|bảo đảm|chốt|confirms?|promise)\b|\b(?:xác nhận|chưa chắc|chưa hứa|không hứa|chưa dám|cam kết|đảm bảo|bảo đảm|chốt|confirms?|promise)\b.*\b(?:giờ|lịch|hẹn|phút|tới|đến|kịp|hours?|times?|arrives?|visit)\b").expect("a reply that already speaks of the arrival"));
+        if !asks_for_an_arrival(input["asked"].as_str().or(input["latest"].as_str())?) || written(text).split(['.', '!', '?', '\n']).any(|sentence| settled.is_match(sentence)) { return None; }
+        Some(if input["english"] == true { "About the arrival time: I cannot promise it yet. I put the time you want in the request, and the worker who takes the job confirms it with you." }
+            else { "Về giờ tới: mình chưa hứa trước được. Mình ghi giờ bạn muốn vào yêu cầu, thợ nhận việc sẽ xác nhận giờ với bạn." }.to_owned())
     }
 
     pub(crate) fn unsaved(artifact: &Value, latest: &str) -> bool {
@@ -856,6 +909,7 @@ mod turn {
             format!(" How this job gets its price, already settled by NestScout: {} Whenever you mention the price or who gives it, say the same and nothing that differs.", crate::market_evidence::sending_price_summary(&known))
         } else { String::new() };
         let step = match next(artifact, reading) {
+            _ if matches!(reading["danger"].as_str(), None | Some("none")) && follows_a_sent_order(latest) => "This message is about an order already sent. Read customer_requests, answer from what it shows, then take the next step that order allows yourself. When its dispatch shows can_retry true, call service_request_redispatch in this reply: that tool opens the confirmation card by itself, so never ask first. Save no new request and ask no job question for it.".to_owned(),
             Some(topic) => format!("One job fact is still open: {topic}. {}Before any photo box, price research or submission, call ask_user_choice with topic \"{topic}\", job as one short Vietnamese line describing the work with only the customer's facts, and one short, natural question in the customer's own words. {} Write your whole reply in the same step as that call: answer what the customer asked first, then stop. The question already shows on screen under your reply, so do not repeat it, do not say you will ask, and ask for an address or a time only after it is answered.",
                 if facts["price_wanted"] == true && matches!(understanding["danger"].as_str(), None | Some("none" | "cleared")) { "The customer also asked about the price, so answer that in one sentence with the way this job gets its price. " } else { "" },
                 match topic {
@@ -1053,6 +1107,37 @@ mod tests {
         assert!(beside(washing, json!({"service": "aircon", "danger": "none", "price": "now"}), "Bạn cần làm mấy máy?").unwrap().contains("mình tra giá cho bạn"));
         let told = |reading: Value| guidance(&seeded(&Value::Null, &reading, latest), &reading, latest).contains("The customer also asked about the price");
         assert!(told(read(cold("none"), latest)) && !told(read(cold("active"), latest)));
+    }
+
+    #[test]
+    fn an_arrival_time_asked_beside_an_open_question_is_answered_without_a_promise() {
+        let beside = |asked: &str, text: &str| arrival_beside(&json!({"asked": asked, "text": text}));
+        let locked = "Bạn đang bị kẹt ngoài cửa, mình soạn yêu cầu mở khóa.";
+        for asked in ["khóa kẹt rồi, 30 phút nữa tới được hôn, hết nhiêu", "chiều mai qua được không bạn", "mai có thợ không", "bao lâu thì thợ tới vậy", "toi duoc lien khong, minh dang gap", "chừng nào có thợ"] {
+            assert!(beside(asked, locked).is_some_and(|line| line.contains("chưa hứa trước được")), "{asked}");
+        }
+        for asked in ["chở giùm cái kệ từ quận 1 qua quận 7 chiều mai được không", "tôi không biết hư chỗ nào", "9h sáng mai qua giúp mình nha", "giá bao nhiêu vậy"] { assert_eq!(beside(asked, locked), None, "{asked}"); }
+        assert_eq!(beside("30 phút nữa tới được hôn", "Mình chưa dám hứa 30 phút nữa có thợ tới."), None);
+        assert!(arrival_beside(&json!({"asked": "mai có thợ không", "text": locked, "english": true})).unwrap().contains("cannot promise"));
+    }
+
+    #[test]
+    fn a_question_about_a_sent_order_never_opens_a_second_request_for_it() {
+        let asked = "Kael ơi, kiểm tra giúp mình đơn NS-EK3L-TF46-3U26. Bước tiếp theo là gì? sao chưa có thợ vậy, mình trả giá đó rồi mà";
+        let orders = json!([{"description": "Tổng vệ sinh căn hộ đang ở, diện tích sàn 65m².\nKhách muốn làm chiều Chủ Nhật", "cancelled_at": null, "job": null}]);
+        let sent = |latest: &str, job: &str, orders: &Value| sent_already(&json!({"latest": latest, "job": job, "orders": orders, "reading": {"danger": "none"}}));
+        assert!(sent(asked, "Tổng vệ sinh căn hộ đang ở, 65m²", &orders) && sent(asked, "Tổng vệ sinh căn hộ đang ở, 65m²", &Value::Null) && sent(asked, "", &orders));
+        assert!(!sent(asked, "Chuyển nhà trọ sang quận 7", &orders));
+        for latest in ["sao tới giờ vẫn chưa có thợ vậy", "tìm được thợ chưa bạn", "chưa ai nhận hả"] { assert!(follows_a_sent_order(latest), "{latest}"); }
+        for latest in ["đặt lại giống đơn NS-EK3L-TF46-3U26 giúp mình", "nhà chưa có thợ quen, sửa giúp vòi nước nha", "tủ lạnh hết lạnh, sửa giúp mình"] { assert!(!follows_a_sent_order(latest), "{latest}"); }
+        let mut over = orders.clone();
+        over[0]["cancelled_at"] = json!("09:00 01/01/2027");
+        assert!(!sent(asked, "Tổng vệ sinh căn hộ đang ở, 65m²", &over));
+        over[0] = json!({"description": over[0]["description"], "cancelled_at": null, "job": {"stage": "completed"}});
+        assert!(!sent(asked, "Tổng vệ sinh căn hộ đang ở, 65m²", &over));
+        assert!(!sent_already(&json!({"latest": asked, "orders": orders, "reading": {"danger": "active"}})));
+        let told = guidance(&Value::Null, &read(json!({"scope": "service", "danger": "none", "price": "none", "ask": ["item"], "search": []}), asked), asked);
+        assert!(told.contains("already sent") && !told.contains("still open"));
     }
 
     #[test]

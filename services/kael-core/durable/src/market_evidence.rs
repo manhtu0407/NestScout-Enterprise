@@ -860,7 +860,7 @@ pub(crate) fn proposal(scope: &Scope, case: &str, knowledge_ref: &str, units: u6
         "perplexity_id":search_id,"selected":selected,"rejected":rejected,
         "min_vnd":min,"max_vnd":max,"observed_bands":if sufficient { observed } else { Vec::new() },"exclusions":scope.exclusions,
         "supported_totals":if sufficient { supported_totals(&selected, units) } else { Vec::new() },
-        "uncertainty":"Giá công công khai tại thời điểm tra cứu. Bạn gửi yêu cầu rồi Kael mới báo giá cụ thể để bạn chấp nhận.",
+        "uncertainty":"Giá công công khai tại thời điểm tra cứu. Giá cụ thể là báo giá bạn nhận sau khi gửi yêu cầu.",
     });
     let mut deficiencies: Vec<&str> = rejected.iter().filter_map(|entry| entry["category"].as_str()).collect();
     if !sufficient && selected.len() == 1 { deficiencies.push("independence"); }

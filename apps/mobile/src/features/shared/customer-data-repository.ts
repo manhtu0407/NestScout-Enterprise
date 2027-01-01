@@ -1,6 +1,6 @@
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
-import { wholeReviewTitle } from './whole-title';
+import { wholeNames, wholeReviewTitle } from './whole-title';
 import { workflowErrorFrom } from './workflow-error';
 
 export type CustomerNotificationKind = 'quote_received' | 'job_assigned' | 'job_progress' | 'work_submitted' | 'job_completed' | 'scope_proposed' | 'dispatch_exhausted' | 'job_released' | 'escalation_received' | 'escalation_resolved' | 'job_en_route' | 'job_arrived' | 'job_working' | 'job_paused' | 'signature_requested';
@@ -104,7 +104,7 @@ export async function readNotifications(userId: string, signal: AbortSignal, aud
   if (!rows.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.kind === 'string' && notificationKinds.includes(row.kind)
     && typeof row.request_id === 'string' && typeof row.title === 'string' && typeof row.body === 'string'
     && typeof row.created_at === 'string' && (row.read_at === null || typeof row.read_at === 'string'))) throw new Error('Invalid notification response');
-  return rows as CustomerNotification[];
+  return (rows as CustomerNotification[]).map(row => ({ ...row, body: wholeNames(row.body) }));
 }
 
 export async function markNotificationsRead(userId: string, ids: readonly string[], signal: AbortSignal): Promise<void> {

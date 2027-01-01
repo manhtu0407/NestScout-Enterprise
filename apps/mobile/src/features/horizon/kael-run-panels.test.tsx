@@ -68,12 +68,14 @@ test('task rows name each task and its real status', async () => {
 
 test('a finished task says what Kael did, never that the home job itself is done', async () => {
   await render(<KaelTaskList tasks={[
-    { id: '1', title: 'Vòi sen chảy yếu', kind: 'service_request', status: 'completed', version: 3, summary: 'Đã có đề xuất giá, chờ khách chấp nhận rồi mới tìm thợ. Chưa đặt lịch.' },
+    { id: '1', title: 'Chuẩn bị báo giá', kind: 'service_request', status: 'completed', version: 3, summary: 'Đã có đề xuất giá, chờ khách chấp nhận rồi mới tìm thợ. Chưa đặt lịch.' },
+    { id: '5', title: 'Vòi sen chảy yếu', kind: 'service_request', status: 'completed', version: 3, summary: 'Đã gửi yêu cầu dịch vụ; chưa có thợ hay lịch hẹn được xác nhận' },
     { id: '2', title: 'Vòi sen vẫn yếu', kind: 'workflow_action', status: 'completed', version: 4, summary: 'Đã yêu cầu thợ sửa lại' },
     { id: '3', title: 'Dời lịch', kind: 'workflow_action', status: 'completed', version: 4, summary: 'Đã gửi đề nghị thay đổi; chờ bên kia phản hồi, chưa có thay đổi nào có hiệu lực' },
     { id: '4', title: 'Rút đề nghị', kind: 'workflow_action', status: 'completed', version: 4, summary: 'Đề nghị không còn ở trạng thái chờ' },
   ]}/>);
-  await fireEvent.press(screen.getByLabelText('Xem 3 việc đã kết thúc'));
+  await fireEvent.press(screen.getByLabelText('Xem 4 việc đã kết thúc'));
+  expect(screen.getByLabelText('Chuẩn bị báo giá: Đã có đề xuất giá')).toBeTruthy();
   expect(screen.getByLabelText('Vòi sen chảy yếu: Yêu cầu đã gửi')).toBeTruthy();
   expect(screen.getByLabelText('Vòi sen vẫn yếu: Đã yêu cầu thợ sửa lại')).toBeTruthy();
   expect(screen.getByLabelText('Dời lịch: Đã gửi đề nghị thay đổi')).toBeTruthy();

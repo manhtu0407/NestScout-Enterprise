@@ -970,7 +970,8 @@ impl Session {
         if sovereign && asking {
             let question = self.prompt.borrow().clone().unwrap_or_default();
             for operation in ["question_below", "without_steps", "beside_the_question"] { if let Some(placed) = self.line(operation, json!({"text": self.written(), "question": question})) { self.write(&placed); } }
-            if self.desk.actor.is_customer() && self.estimate().is_none() && self.refusal.borrow().is_none() && let Some(line) = self.price_beside(talk) { self.write(&format!("{}\n\n{line}", self.written())); }
+            if self.desk.actor.is_customer() && self.estimate().is_none() && self.refusal.borrow().is_none() && let Some(line) = self.beside("price_beside", talk) { self.write(&format!("{}\n\n{line}", self.written())); }
+            if self.desk.actor.is_customer() && let Some(line) = self.beside("arrival_beside", talk) { self.write(&format!("{}\n\n{line}", self.written())); }
         }
         if sovereign && !talk.english() && !talk.translating && let Some(placed) = self.line("in_vietnamese", json!({"text": self.written()})) { self.write(&placed); }
         let said = self.written();
@@ -980,9 +981,9 @@ impl Session {
         self.complete(talk).await.map(Some)
     }
 
-    fn price_beside(&self, talk: &Talk) -> Option<String> {
+    fn beside(&self, operation: &str, talk: &Talk) -> Option<String> {
         let asked = talk.history.last().filter(|message| message.from_user()).map(|message| message.content.clone());
-        self.line("price_beside", json!({"text": self.written(), "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message(), "asked": asked, "english": talk.english()}))
+        self.line(operation, json!({"text": self.written(), "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message(), "asked": asked, "english": talk.english()}))
     }
 
     fn asked_and_told(&self, talk: &Talk, calls: &[Value]) -> bool {
@@ -1123,7 +1124,7 @@ impl Session {
         self.desk.store.record_tool(&self.desk.run, id, &json!(execution.task), name, side_effect, execution.outcome, key, execution.content["error"].as_str().map(|error| clip(error, 120))).await
     }
 
-    fn succeeded_reads(&self) -> Vec<Value> {
+    pub fn succeeded_reads(&self) -> Vec<Value> {
         self.executed.borrow().iter().filter(|(_, execution)| execution.succeeded()).map(|(_, execution)| execution.content.clone()).collect()
     }
 
