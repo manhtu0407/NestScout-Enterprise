@@ -630,6 +630,16 @@ fn attached_labor_note<'a>(following: &[&'a str], columns: usize) -> Option<&'a 
         && labor_only(qualifier) && !incompatible_price(qualifier)).then_some(statement)
 }
 
+fn in_hcm(text: &str) -> bool {
+    static DISTRICT: OnceLock<Regex> = OnceLock::new();
+    let plain = normalize(text);
+    if ["tp.hcm", "tp hcm", "tphcm", "ho chi minh", "sai gon"].iter().any(|label| plain.contains(label))
+        || plain.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == "hcm") { return true; }
+    let district = DISTRICT.get_or_init(|| Regex::new(r"\b(?:quận (?:1[0-2]|[1-9]|tân bình|tân phú|bình tân)|gò vấp|bình thạnh|phú nhuận|thủ đức|hóc môn|củ chi|nhà bè|bình chánh)\b").expect("Ho Chi Minh City districts"));
+    !["ha noi", "da nang", "hai phong", "can tho"].iter().any(|city| plain.contains(city))
+        && district.is_match(&text.nfc().collect::<String>().to_lowercase())
+}
+
 fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -> Result<(String, Value), &'static str> {
     let raw_url = row["url"].as_str().ok_or("missing_url")?;
     let url = raw_url.split(['?', '#']).next().ok_or("missing_url")?;
@@ -645,11 +655,7 @@ fn compare_source(scope: &Scope, row: &Value, now: i64, variant: Option<&str>) -
     }).filter(|(time, _)| *time <= now).max_by_key(|(time, _)| *time)
         .ok_or(if dates.iter().all(|(_, date)| date.is_none()) { "undated_source" } else { "invalid_date" })?;
     if now - time > MAX_SOURCE_AGE_MS { return Err("stale_or_future_source"); }
-    let text = normalize(&format!("{title} {snippet}"));
-    if !["tp.hcm", "tp hcm", "tphcm", "ho chi minh", "sai gon"].iter().any(|label| text.contains(label))
-        && !text.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == "hcm") {
-        return Err("outside_hcm");
-    }
+    if !in_hcm(&format!("{title} {snippet}")) { return Err("outside_hcm"); }
     let mut candidates = Vec::new();
     let mut header: Option<(usize, Option<usize>, usize, &str, Option<&str>, usize, bool, bool)> = None;
     let per_unit = |column: &str| scope.unit.aliases().iter().any(|word| [format!("/{word}"), format!("moi{word}")].iter()
@@ -2443,6 +2449,14 @@ Vệ sinh máy lạnh treo tường | 160.000đ/bộ");
         let outside = source("https://outside.vn/gia", "Bảng giá vệ sinh máy lạnh Hà Nội",
             "| Loại máy lạnh | Công suất | Giá vệ sinh / máy |\n| Máy lạnh treo tường | 1 – 1,5 HP | 150.000đ |");
         assert_eq!(compare_source(scope, &outside, now, Some("1 HP")).unwrap_err(), "outside_hcm");
+        let placed = |title: &str| compare_source(scope, &source("https://district.vn/gia", title,
+            "| Loại máy lạnh | Công suất | Giá vệ sinh / máy |\n| Máy lạnh treo tường | 1 – 1,5 HP | 150.000đ |"), now, Some("1 HP"));
+        for title in ["Vệ sinh máy lạnh Quận 3", "Vệ sinh máy lạnh quận 12 tận nhà", "Vệ sinh máy lạnh Gò Vấp", "Vệ sinh máy lạnh tại Thủ Đức", "Vệ sinh máy lạnh Quận Tân Bình"] {
+            assert_eq!(placed(title).unwrap().1["max_vnd"], 150_000, "{title}");
+        }
+        for title in ["Tổng quan 5 bước vệ sinh máy lạnh", "Vệ sinh máy lạnh quận 13", "Vệ sinh máy lạnh xã Tân Bình", "Vệ sinh máy lạnh Hà Nội, Đà Nẵng, Quận 1", "Vệ sinh máy lạnh quận Cầu Giấy"] {
+            assert_eq!(placed(title).unwrap_err(), "outside_hcm", "{title}");
+        }
         let evidence = proposal(scope, scope.case, "kael:air_conditioning.deep-clean@1#test", 2,
             &json!({"search_id":"provider-fixture","results":[keyed, spaced, regional, per_visit]}), now, Some("1 HP"));
         assert_eq!(evidence["kind"], "market_estimate", "{evidence}");
