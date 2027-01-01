@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use regex::Regex;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::job_measure::written;
 use crate::market_evidence::normalize;
@@ -155,7 +156,9 @@ pub(crate) fn beside_the_question(text: &str, question: &str) -> String {
         let said = spoken(clause);
         points.is_match(&written(clause)) || said.len() <= asked.len() + 8 && repeated(question, &said)
     };
-    let kept: String = sentences(text).into_iter().filter_map(|sentence| {
+    let mut said = sentences(text.trim_end());
+    if said.len() > 1 && said.last().is_some_and(|last| last.ends_with('?') && spoken(last).len() <= 10) { said.pop(); }
+    let kept: String = said.into_iter().filter_map(|sentence| {
         let parts = clauses(sentence);
         let left: Vec<&str> = parts.iter().copied().filter(|clause| !asks(clause)).collect();
         if left.len() == parts.len() { return Some(sentence.to_owned()); }
@@ -171,6 +174,15 @@ pub(crate) fn beside_the_question(text: &str, question: &str) -> String {
     });
     let kept = kept.trim();
     if kept.is_empty() { text.to_owned() } else { kept.to_owned() }
+}
+
+pub(crate) fn without_third_person(text: &str, known: &str) -> String {
+    static OWNER: OnceLock<Regex> = OnceLock::new();
+    let owner = OWNER.get_or_init(|| Regex::new(r"(?i) (?:(?:của|nhà) (?:vị )?khách(?: hàng)?)( sạn| mời)?\b").expect("the customer named as somebody else"));
+    let known = written(known);
+    owner.replace_all(&text.nfc().collect::<String>(), |found: &regex::Captures| {
+        if found.get(1).is_some() || known.contains(written(&found[0]).trim()) { found[0].to_owned() } else { String::new() }
+    }).into_owned()
 }
 
 pub(crate) fn promises_a_free_slot(text: &str) -> bool {
@@ -247,8 +259,21 @@ mod tests {
         let text = "Mình đã lưu yêu cầu sửa ổ cắm bếp tại 8 Nguyễn Trãi, quận 1, ghi rõ tình trạng mùi khét.\n\nĐể tạo yêu cầu, mình còn cần biết bạn muốn thợ đến lúc nào.\nMình chỉ còn thiếu thời gian bạn muốn thợ đến — bạn chọn giúp mình ở các lựa chọn ngay dưới nhé.";
         assert_eq!(beside_the_question(text, question), "Mình đã lưu yêu cầu sửa ổ cắm bếp tại 8 Nguyễn Trãi, quận 1, ghi rõ tình trạng mùi khét.\n\nMình chỉ còn thiếu thời gian bạn muốn thợ đến.");
         assert_eq!(beside_the_question("Mình đã ghi địa chỉ 8 Nguyễn Trãi, quận 1 vào yêu cầu, bạn trả lời câu hỏi ngay dưới đây giúp mình nhé.", question), "Mình đã ghi địa chỉ 8 Nguyễn Trãi, quận 1 vào yêu cầu.");
+        let place = "Chỗ tháo tủ bếp có phải ở 27 Phạm Văn Chiêu, Gò Vấp không?";
+        assert_eq!(beside_the_question("Mình đã soạn sẵn yêu cầu tháo tủ bếp.\n\nYêu cầu này làm ở đâu?", place), "Mình đã soạn sẵn yêu cầu tháo tủ bếp.");
+        assert_eq!(beside_the_question("Yêu cầu này làm ở đâu?", place), "Yêu cầu này làm ở đâu?");
+        let heading = "Thợ làm gãy tủ thì ai đền?\nThợ chịu trách nhiệm về việc mình làm.";
+        assert_eq!(beside_the_question(heading, place), heading);
         for kept in ["Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.", "Bạn chọn giúp mình ở bên dưới nhé.", "Thợ sẽ xác nhận giờ đến sau khi bạn chấp nhận giá.", "Ổ này nằm dưới gầm bếp, đừng chạm vào."] {
             assert_eq!(beside_the_question(kept, question), kept, "{kept}");
+        }
+    }
+
+    #[test]
+    fn the_customer_is_not_named_as_somebody_else_on_their_own_screen() {
+        for (title, said, shown) in [("Chó con nhà khách chui vào gầm tủ bếp", "con chó con nhà em chui vô gầm tủ bếp", "Chó con chui vào gầm tủ bếp"), ("Sửa cửa nhà của khách hàng bị kẹt", "cửa nhà em kẹt", "Sửa cửa nhà bị kẹt"),
+            ("Dọn nhà khách 10 phòng", "dọn cái nhà khách 10 phòng", "Dọn nhà khách 10 phòng"), ("Sơn phòng khách", "sơn phòng khách", "Sơn phòng khách"), ("Giặt rèm của khách sạn", "giặt rèm", "Giặt rèm của khách sạn")] {
+            assert_eq!(without_third_person(title, said), shown);
         }
     }
 

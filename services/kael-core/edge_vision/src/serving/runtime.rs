@@ -1065,6 +1065,12 @@ impl Session {
         let place = |value: &mut Value| if let Some(said) = value.as_str().and_then(|text| self.line("in_vietnamese", json!({"text": text}))) { *value = json!(said); };
         for field in ["question", "title", "description", "note"] { if let Some(value) = args.get_mut(field) { place(value); } }
         if let Some(options) = args.get_mut("options").and_then(Value::as_array_mut) { options.iter_mut().for_each(place); }
+        if self.desk.actor.is_customer() {
+            let known = self.desk.tasks.all().iter().flat_map(|task| [task["title"].clone(), task["artifact"]["draft"]["description"].clone()]).filter_map(|text| text.as_str().map(str::to_owned)).chain([self.message()]).collect::<Vec<_>>().join("\n");
+            for field in ["title", "job", "description"] {
+                if let Some(said) = args[field].as_str().and_then(|text| self.line("without_third_person", json!({"text": text, "known": known}))) { args[field] = json!(said); }
+            }
+        }
         args
     }
 

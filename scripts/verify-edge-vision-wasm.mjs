@@ -1530,7 +1530,9 @@ const givesUp = 'à thôi vòi bếp để em tự thay, con mèo rớt xuống 
 const noLonger = await openChat({ judge: readAs({ 'Hẹn thợ sang coi giúp mình': { scope: 'service', service: 'water', danger: 'none', price: 'none', ask: ['symptom'] },
   [givesUp]: { scope: 'service', service: 'other', danger: 'none', price: 'none', ask: [], aside: 'thôi vòi bếp để em tự thay' } }) });
 await noLonger.send({ type: 'message', text: 'Hẹn thợ sang coi giúp mình' }, [tapQuestion, 'Bạn trả lời giúp Kael nhé.']);
-await noLonger.send({ type: 'message', text: givesUp }, ['Mình bỏ việc vòi bếp nhé. Bạn cho mình địa chỉ để nhờ người qua cứu mèo nha.']);
+const rescue = await noLonger.send({ type: 'message', text: givesUp }, [['task_create', { title: 'Con mèo nhà khách rớt khe tường', kind: 'service_request', status: 'running', note: '' }],
+  ['ask_user_choice', { question: 'Bạn muốn thợ qua cứu mèo khi nào?', options: ['Hôm nay', 'Sáng mai'] }], 'Mình bỏ việc vòi bếp và soạn yêu cầu cứu mèo cho bạn.\n\nKhi nào qua được vậy bạn?']);
+assert.deepEqual([[...noLonger.db.tasks.values()].at(-1).title, rescue.text], ['Con mèo rớt khe tường', 'Mình bỏ việc vòi bếp và soạn yêu cầu cứu mèo cho bạn.'], 'the customer reads one question and is never named as somebody else');
 assert.deepEqual([noLonger.task().status, noLonger.task().summary], ['cancelled', 'Bạn không cần việc này nữa, chưa gửi gì cho thợ'], 'a job the customer will do alone is dropped, not kept waiting');
 const heldBack = 'khoan gửi vòi bếp, để tối mình hỏi vợ đã. mà bên bạn có nhận chuyển nhà trọ không';
 const heldCard = await openChat({ features: null, judge: readAs({ [heldBack]: { scope: 'service', service: 'other', danger: 'none', price: 'none', ask: [], aside: 'khoan gửi vòi bếp, để tối mình hỏi vợ đã' } }) });

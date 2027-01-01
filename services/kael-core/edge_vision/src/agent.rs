@@ -220,6 +220,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "absent_control" => absent_control(input["text"].as_str()?, &input["facts"]).map(|kind| json!(kind)),
         "question_below" => Some(json!(question_below(input["text"].as_str()?))),
         "in_vietnamese" => Some(json!(crate::phrasing::in_vietnamese(input["text"].as_str()?))),
+        "without_third_person" => Some(json!(crate::phrasing::without_third_person(input["text"].as_str()?, input["known"].as_str()?))),
         "beside_the_question" => Some(json!(crate::phrasing::beside_the_question(input["text"].as_str()?, input["question"].as_str()?))),
         "without_absent_control" => Some(json!(without_absent_control(input["text"].as_str()?, &input["facts"]))),
         "recovery_outcome" => {
