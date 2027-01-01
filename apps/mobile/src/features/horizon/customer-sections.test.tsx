@@ -125,7 +125,7 @@ test('a signed-in user whose identity is still being checked sees loading, then 
   jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
   mockAccess = { identity: 'unverified', identityPending: true, userId: 'user-1', phase: 'resolving' };
   const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByLabelText('Đang tải yêu cầu')).toBeTruthy();
+  expect(screen.getByLabelText('Đang kiểm tra tài khoản')).toBeTruthy();
   expect(screen.queryByText('Cần đăng nhập')).toBeNull();
   mockAccess = { identity: 'unverified', identityPending: false, userId: null, phase: 'guest' };
   await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
@@ -191,13 +191,12 @@ test('returning to requests shows the last verified tabs and cards before enabli
   }
 });
 
-test('requests start on the tabbed screen without guessed counts or actions and retain verified descriptions on failure', async () => {
+test('a direct launch waits for real counts without rendering placeholder cards and keeps retry on failure', async () => {
   const refresh = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], requestDetailsPending: true } }));
   const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByLabelText('Đang chờ, …')).toBeTruthy();
-  expect(screen.getByLabelText('Đang làm, …')).toBeTruthy();
-  expect(screen.getByLabelText('Đã xong, …')).toBeTruthy();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.queryByLabelText('Đang tải yêu cầu')).toBeNull();
   expect(screen.queryByText('Đang tải trạng thái yêu cầu')).toBeNull();
   expect(screen.queryByText('Chưa xác minh được trạng thái')).toBeNull();
   expect(screen.queryByText('Đang chờ báo giá')).toBeNull();

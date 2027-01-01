@@ -343,7 +343,6 @@ export function RequestsScreen({ loading = false, showKael = false, requests = [
   const frames = useMemo(() => evenFrames(trackWidth, metrics.tabsPadding, tabs.length), [trackWidth]);
   const fluid = useFluidTabs({ frames, index, onChange: setIndex, draggable: true, reduceMotion });
 
-  const pending = loading && requests.length === 0;
   const current = tabs[index] ?? tabs[0];
   const visible = requests.filter(request => request.stage === current?.stage).sort((a, b) => Number(b === focused) - Number(a === focused));
   const tabsTarget = useOnboardingTarget('requests-tabs');
@@ -361,7 +360,7 @@ export function RequestsScreen({ loading = false, showKael = false, requests = [
           />
         )}
         {tabs.map((tab, tabIndex) => {
-          const count = pending ? '…' : requests.filter(request => request.stage === tab.stage).length;
+          const count = requests.filter(request => request.stage === tab.stage).length;
           const selected = tabIndex === index;
           const lit = tabIndex === fluid.activeIndex;
           return (
@@ -387,24 +386,7 @@ export function RequestsScreen({ loading = false, showKael = false, requests = [
         {bookingStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái đặt lịch. Kiểm tra kết nối rồi thử lại.", "Could not load the booking status. Check your connection, then reopen this section.")}</Text> : null}
         {settlementStatusUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Chưa tải được trạng thái quyết toán. Kiểm tra kết nối rồi thử lại.", "Could not load the settlement status. Check your connection, then reopen this section.")}</Text> : null}
         {financeFailed ? <Text accessibilityLiveRegion="polite" style={styles.note}>{localize("Không xác minh được quyền tài chính. Mở lại mục này để thử lại.", "Could not verify finance access. Reopen this section to try again.")}</Text> : null}
-        {pending ? (
-          <View accessibilityRole="progressbar" accessibilityLabel={localize('Đang tải yêu cầu', 'Loading requests')} style={styles.placeholders}>
-            {[0, 1].map(index => <View key={index} style={[styles.card, styles.cardBody]}>
-              <View style={styles.cardTop}>
-                <View style={styles.toggle} />
-                <View style={styles.cardCopy}>
-                  <View style={[styles.line, styles.shortLine]} />
-                  <View style={styles.line} />
-                </View>
-              </View>
-              <View style={[styles.line, styles.shortLine]} />
-              <View style={styles.line} />
-              <View style={styles.line} />
-              <View style={styles.progressToggle} />
-              <View style={[styles.action, styles.actionSecondary]} />
-            </View>)}
-          </View>
-        ) : visible.length > 0 ? (
+        {visible.length > 0 ? (
           visible.map(request => (
             <RequestCard
               key={request.id}
@@ -457,9 +439,6 @@ const styles = StyleSheet.create({
   tabLabelActive: { color: colors.tabTextActive },
   list: { flex: 1 },
   listContent: { gap: metrics.listGap, paddingTop: metrics.listPaddingTop, paddingBottom: metrics.listPaddingBottom },
-  placeholders: { gap: metrics.listGap },
-  line: { height: metrics.tabFontSize, borderRadius: metrics.tabFontSize, backgroundColor: colors.toggleFill },
-  shortLine: { marginRight: metrics.stateArtSize },
   card: { overflow: 'hidden', borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill },
   cardBody: { padding: metrics.cardPadding, gap: metrics.cardGap },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: metrics.cardGap },

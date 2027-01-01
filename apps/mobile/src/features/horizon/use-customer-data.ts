@@ -46,6 +46,7 @@ export type CustomerDataController = {
   data: CustomerData;
   status: CustomerDataStatus;
   loaded: boolean;
+  requestsReady?: boolean;
   refresh: () => void;
   togglePin: (requestId: string) => Promise<void>;
   decideQuote: (quote: { id: string; version: number }, decision: 'accepted' | 'rejected') => Promise<void>;
@@ -68,37 +69,27 @@ export type CustomerDataController = {
   consentDeposit: (intentId: string, termsHash: string) => Promise<void>;
 };
 
-async function loadAll(userId: string, signal: AbortSignal): Promise<CustomerData> {
-  const listed = readRequests(userId, signal);
-  const [requests, quotes, activity, pinned, notifications, profile, savedWorkers, settings, phone, jobWorkers, photos, summaries, holds, bookings, settlements] = await Promise.all([
-    listed,
-    readQuotes(userId, signal),
-    listed.then(items => readCustomerActivity(userId, items.map(request => request.id), signal)),
+async function loadAll(userId: string, signal: AbortSignal, onListReady: (data: CustomerData) => void): Promise<CustomerData> {
+  const [list, pinned, notifications, profile, savedWorkers, settings, phone] = await Promise.all([
+    loadRequestList(userId, signal, readRequests(userId, signal)).then(data => {
+      onListReady(data);
+      return data;
+    }),
     readPinnedRequestIds(userId, signal),
     readNotifications(userId, signal),
     readCustomerProfile(userId, signal),
     readSavedWorkers(userId, signal),
     readCustomerSettings(userId, signal),
     readAccountPhone(userId, signal),
-    readJobWorkerCards(userId, signal),
-    readRequestPhotos(userId, signal),
-    listed.then(items => readDispatchSummaries(userId, items.map(request => request.id), signal)),
-    readCustomerBookingHolds(userId, signal),
-    readCustomerBookingStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
-    readCustomerSettlementStatus(userId, signal).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
   ]);
   const avatar = profile && profile.avatar_path ? await readAvatarSource(userId, profile.avatar_path, profile.updated_at, signal) : null;
-  const dispatch = new Map(summaries.map(summary => [summary.requestId, summary]));
-  return { requests, quotes, activity, pinnedIds: new Set(pinned), notifications, profile, avatar, photos, savedWorkers, settings, phone, jobWorkers, dispatch,
-    ...(holds.length > 0 ? { holds } : {}), ...(bookings.ok && bookings.value.length > 0 ? { bookings: bookings.value } : {}),
-    ...(settlements.ok && settlements.value.length > 0 ? { settlements: settlements.value } : {}),
-    ...(!bookings.ok ? { bookingStatusUnavailable: true } : {}), ...(!settlements.ok ? { settlementStatusUnavailable: true } : {}) };
+  return { ...list, pinnedIds: new Set(pinned), notifications, profile, avatar, savedWorkers, settings, phone };
 }
 
 export type CustomerDataScope = 'all' | 'requests' | 'quotes' | 'saved' | 'notifications' | 'settings' | 'help';
 
-async function loadScope(userId: string, scope: CustomerDataScope, signal: AbortSignal, onRequests: (requests: readonly ServiceRequest[]) => void): Promise<CustomerData> {
-  if (scope === 'all') return loadAll(userId, signal);
+async function loadScope(userId: string, scope: CustomerDataScope, signal: AbortSignal, onRequests: (requests: readonly ServiceRequest[]) => void, onListReady: (data: CustomerData) => void): Promise<CustomerData> {
+  if (scope === 'all') return loadAll(userId, signal, onListReady);
   if (scope === 'help') return emptyData;
   if (scope === 'saved') return { ...emptyData, savedWorkers: await readSavedWorkers(userId, signal) };
   if (scope === 'notifications') return { ...emptyData, notifications: await readNotifications(userId, signal) };
@@ -112,6 +103,10 @@ async function loadScope(userId: string, scope: CustomerDataScope, signal: Abort
     const [requests, quotes] = await Promise.all([listed, readQuotes(userId, signal)]);
     return { ...emptyData, requests, quotes };
   }
+  return loadRequestList(userId, signal, listed, onRequests);
+}
+
+async function loadRequestList(userId: string, signal: AbortSignal, listed: ReturnType<typeof readRequests>, onRequests?: (requests: readonly ServiceRequest[]) => void): Promise<CustomerData> {
   const details = Promise.all([
     readQuotes(userId, signal), listed.then(items => readCustomerActivity(userId, items.map(request => request.id), signal)), readJobWorkerCards(userId, signal),
     readRequestPhotos(userId, signal), listed.then(items => readDispatchSummaries(userId, items.map(request => request.id), signal)), readCustomerBookingHolds(userId, signal),
@@ -120,7 +115,7 @@ async function loadScope(userId: string, scope: CustomerDataScope, signal: Abort
   ]);
   details.catch(() => undefined);
   const requests = await listed;
-  onRequests(requests);
+  onRequests?.(requests);
   const [quotes, activity, jobWorkers, photos, summaries, holds, bookings, settlements] = await details;
   return { ...emptyData, requests, quotes, activity, jobWorkers, photos, dispatch: new Map(summaries.map(item => [item.requestId, item])),
     ...(holds.length ? { holds } : {}), ...(bookings.ok ? { bookings: bookings.value } : { bookingStatusUnavailable: true }),
@@ -160,6 +155,8 @@ function isDenied(error: unknown): boolean {
 }
 
 export function useCustomerData(userId: string | null, scope: CustomerDataScope = 'all'): CustomerDataController {
+  const [preparedFor, setPreparedFor] = useState<string | null>(null);
+  if (preparedFor !== null && preparedFor !== userId) setPreparedFor(null);
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -215,11 +212,22 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
     const controller = new AbortController();
     const state = writes.current;
     const startedWrites = state.started;
+    const timeout = scope === 'requests' ? setTimeout(() => {
+      controller.abort();
+      setFailedFor(failureKey);
+      setSnapshot(previous => previous.owner === userId && previous.scope === scope && previous.loaded
+        ? { ...previous, data: { ...previous.data, requestDetailsPending: false, requestDetailsUnavailable: true } } : previous);
+    }, 20_000) : undefined;
     loadScope(userId, scope, controller.signal, requests => {
       if (!controller.signal.aborted) setSnapshot(previous => previous.owner === userId && previous.scope === scope && detailsKnown(previous) ? previous
         : { owner: userId, scope, data: { ...emptyData, requests, requestDetailsPending: true }, loaded: true });
+    }, list => {
+      if (controller.signal.aborted || state.started !== startedWrites || remembered.current?.owner === userId) return;
+      rememberCustomerData(userId, 'requests', list, null);
+      setPreparedFor(userId);
     }).then(
       next => {
+        clearTimeout(timeout);
         if (controller.signal.aborted) return;
         if (state.started !== startedWrites) {
           if (state.pending > 0) state.reload = true;
@@ -230,9 +238,12 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
         setFailedFor(null);
       },
       (error: unknown) => {
+        clearTimeout(timeout);
         if (!controller.signal.aborted) {
+          controller.abort();
           setFailedFor(failureKey);
           if (isDenied(error)) {
+            setPreparedFor(null);
             forgetCustomerData();
             setSnapshot(previous => previous.seeded ? { ...emptySnapshot, owner: userId, scope } : previous);
           }
@@ -243,6 +254,7 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
     );
     return () => {
       mounted.current = false;
+      clearTimeout(timeout);
       controller.abort();
     };
   }, [userId, scope, failureKey, reloadKey, refresh]);
@@ -456,6 +468,6 @@ export function useCustomerData(userId: string | null, scope: CustomerDataScope 
   }, [refresh, requireOwner]);
 
   return {
-    data, status, loaded: current.loaded, refresh, togglePin, decideQuote, markRead, saveProfile, removeSavedWorker, saveSettings, clearChatHistory, changeAvatar, clearAvatar, setWorkerSaved, reviewJob, retryDispatch, reassignRequest, escalateRequest, classifyRequest, cancelServiceRequest, prepareDeposit, loadDepositTerms, consentDeposit,
+    data, status, loaded: current.loaded, requestsReady: userId !== null && preparedFor === userId, refresh, togglePin, decideQuote, markRead, saveProfile, removeSavedWorker, saveSettings, clearChatHistory, changeAvatar, clearAvatar, setWorkerSaved, reviewJob, retryDispatch, reassignRequest, escalateRequest, classifyRequest, cancelServiceRequest, prepareDeposit, loadDepositTerms, consentDeposit,
   };
 }

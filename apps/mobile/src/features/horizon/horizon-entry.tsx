@@ -65,6 +65,7 @@ export function HorizonEntry() {
   const router = useRouter();
   const access = useAccess();
   const settling = isSettling(access.phase);
+  const [openingRequestsFor, setOpeningRequestsFor] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerDrag = useDrawerDrag(drawerOpen, setDrawerOpen);
   const [memoryScope, setMemoryScope] = useState<string | null>(null);
@@ -225,10 +226,10 @@ export function HorizonEntry() {
   const refreshWorker = worker.refresh;
   const openMenu = useCallback(() => {
     setNow(new Date());
-    refreshCustomer();
+    if (customer.status !== 'loading') refreshCustomer();
     refreshWorker();
     setDrawerOpen(true);
-  }, [refreshCustomer, refreshWorker]);
+  }, [customer.status, refreshCustomer, refreshWorker]);
 
   const changeDraftImages = useCallback((images: readonly ComposerImage[]) => {
     imagesRef.current = images;
@@ -504,7 +505,26 @@ export function HorizonEntry() {
     );
   }, [customerUserId, router]);
 
+  const waitingForRequests = customer.status === 'loading' && !customer.requestsReady;
+  const canOpenRequests = drawerOpen && !covered && !access.pendingMode && customerUserId === openingRequestsFor;
+  if (openingRequestsFor !== null && !canOpenRequests) setOpeningRequestsFor(null);
+  useEffect(() => {
+    if (!canOpenRequests || openingRequestsFor === null) return;
+    const timer = setTimeout(() => {
+      setOpeningRequestsFor(null);
+      setDrawerOpen(false);
+      markSidebarReturn();
+      router.push('/requests');
+    }, waitingForRequests ? 5000 : 0);
+    return () => clearTimeout(timer);
+  }, [canOpenRequests, openingRequestsFor, router, waitingForRequests]);
+
   const navigate = useCallback((id: string) => {
+    if (id === 'requests' && drawerOpen && customerUserId && waitingForRequests) {
+      setOpeningRequestsFor(customerUserId);
+      return;
+    }
+    setOpeningRequestsFor(null);
     setDrawerOpen(false);
     if (id === 'home' || id === 'new') {
       newConversation();
@@ -513,7 +533,7 @@ export function HorizonEntry() {
     markSidebarReturn();
     if (id === 'requests') router.push('/requests');
     else router.push({ pathname: '/section', params: { id } });
-  }, [newConversation, router]);
+  }, [customerUserId, drawerOpen, newConversation, router, waitingForRequests]);
 
   const consentReady = aiConsent.status === 'ready';
   const trailFacts = useMemo<TrailFacts | null>(() => {

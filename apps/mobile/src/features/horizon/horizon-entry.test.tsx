@@ -39,10 +39,12 @@ const mockConsent = { status: 'ready', granted: true };
 const mockSetConsent = jest.fn();
 const mockMarkRequired = jest.fn();
 jest.mock('./use-ai-consent', () => ({ useAiConsent: () => ({ ...mockConsent, set: mockSetConsent, markRequired: mockMarkRequired }) }));
+let mockRequestsLoading = false;
+const mockRefreshRequests = jest.fn();
 jest.mock('./use-customer-data', () => ({
   useCustomerData: jest.fn(() => ({
     data: { requests: [], quotes: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, activity: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } },
-    status: 'ready', loaded: true, refresh: jest.fn(), togglePin: jest.fn(),
+    status: mockRequestsLoading ? 'loading' : 'ready', loaded: !mockRequestsLoading, refresh: mockRefreshRequests, togglePin: jest.fn(),
   })),
 }));
 jest.mock('./use-worker-data', () => ({
@@ -108,6 +110,23 @@ beforeEach(() => {
   mockConsent.granted = true;
   mockSetConsent.mockResolvedValue(undefined);
   mockLoad.mockResolvedValue({ conversationId: null, busy: false, messages: [], tasks: [], approvals: [] });
+});
+
+test('a first menu visit keeps the initial read and opens requests once the list is available', async () => {
+  mockRequestsLoading = true;
+  const view = await renderEntry();
+  try {
+    await fireEvent.press(await screen.findByLabelText('Mở menu', {}, { timeout: 6000 }));
+    expect(mockRefreshRequests).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Yêu cầu của tôi'));
+    expect(mockPush).not.toHaveBeenCalledWith('/requests');
+    mockRequestsLoading = false;
+    await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/requests'));
+  } finally {
+    mockRequestsLoading = false;
+    await view.unmount();
+  }
 });
 
 test('the arrival alert opens its specific customer request', async () => {

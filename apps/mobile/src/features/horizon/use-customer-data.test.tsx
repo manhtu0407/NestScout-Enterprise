@@ -96,6 +96,9 @@ test('a stalled request detail read retains the verified request list', async ()
   await waitFor(() => expect(view.result.current.data.requestDetailsPending).toBe(true));
   expect(view.result.current.data.requests).toHaveLength(1);
   expect(view.result.current.data.requestDetailsUnavailable).toBeUndefined();
+  await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+  expect(view.result.current.data.requestDetailsUnavailable).toBe(true);
+  expect(view.result.current.status).toBe('error');
   await view.unmount();
 });
 
@@ -232,6 +235,17 @@ test('a section opens at once from data the previous screen loaded, then shows t
   expect(result.current.data.phone).toBe('+84912345678');
   await act(async () => { finish('+84987654321'); });
   await waitFor(() => expect(result.current.data.phone).toBe('+84987654321'));
+});
+
+test('the first menu can open real request cards before unrelated account data is ready', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readAccountPhone).mockImplementationOnce(never);
+  const view = await renderHook(() => useCustomerData('customer-1'));
+  await waitFor(() => expect(view.result.current.requestsReady).toBe(true));
+  expect(view.result.current.loaded).toBe(false);
+  expect(requestSummaries('customer-1')?.get('r1')?.stage).toBe('waiting');
+  expect(jest.mocked(readRequests)).toHaveBeenCalledTimes(1);
+  await view.unmount();
 });
 
 test('remembered requests stay unverified and remembered quotes are never offered before a fresh read', async () => {

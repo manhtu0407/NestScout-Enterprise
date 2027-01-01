@@ -5,7 +5,7 @@ import { useFinanceCapability } from './use-finance-capability';
 
 import { formatNational, toNationalDigits, useAccess } from '@/features/access';
 import { useTrailActions } from '@/features/onboarding';
-import { PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, forgetMyLocations, readDeletionRequest, readReviewReactions, toggleReviewReaction, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
+import { LoadingView, PressScale, decideSubmission, setPreferredVisit, acceptedImageTypes, cancelAccountDeletion, exportPersonalData, forgetMyLocations, readDeletionRequest, readReviewReactions, toggleReviewReaction, requestAccountDeletion, submitSupportRequest, type CustomerSettings, type ReviewReactionId } from '@/features/shared';
 
 import { navigationTitle, type UserProfile } from './content';
 import { HelpScreen } from './help-screen';
@@ -101,7 +101,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   }
 
   if (userId === null && (access.phase === 'bootstrapping' || (access.userId !== null && access.identityPending))) {
-    if (id === 'requests') return <RequestsScreen loading onBack={onBack} />;
+    if (id === 'requests') return <LoadingView label={localize("Đang kiểm tra tài khoản", "Checking your account")} />;
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
@@ -126,9 +126,11 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
 
   if (id === 'requests' && (!customer.loaded || data.requestDetailsPending)) {
     const summaries = requestSummaries(userId);
-    const known = summaries && data.requests.length > 0 && data.requests.every(request => summaries.has(request.id));
-    const requests = known ? toRequestViews({ requests: data.requests, activity: data.activity, quotes: [] }, now, language)
-      .map(request => ({ ...request, ...summaries.get(request.id) })) : [];
+    if (!summaries || !customer.loaded || !data.requests.every(request => summaries.has(request.id))) {
+      return <LoadingView label={localize('Đang mở yêu cầu', 'Opening requests')} />;
+    }
+    const requests = toRequestViews({ requests: data.requests, activity: data.activity, quotes: [] }, now, language)
+      .map(request => ({ ...request, ...summaries.get(request.id) }));
     return <RequestsScreen loading requests={requests} onBack={onBack} showKael={Boolean(onAskKael)} />;
   }
 
