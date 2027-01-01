@@ -34,7 +34,17 @@ fn spoken(text: &str) -> Vec<String> {
 
 fn pairs(words: &[String]) -> HashSet<(&str, &str)> { words.windows(2).map(|pair| (pair[0].as_str(), pair[1].as_str())).collect() }
 
-fn repeated(sentence: &str, later: &[String]) -> bool {
+fn repeated(sentence: &str, later: &[String]) -> bool { echoed(sentence, later, 85, 45) }
+
+fn done_by_now(sentence: &str, later: &str, known: &[String]) -> bool {
+    static PROMISE: OnceLock<Regex> = OnceLock::new();
+    static DONE: OnceLock<Regex> = OnceLock::new();
+    let promise = PROMISE.get_or_init(|| Regex::new(r"\b(?:mình|kael|em)(?: (?:sẽ|đang|xin|cũng))* (?:ghi|thêm|cập nhật|lưu|sửa|đổi|mở|soạn|chuẩn bị)\b").expect("a step about to be taken"));
+    let done = DONE.get_or_init(|| Regex::new(r"\b(?:đã|vừa) (?:ghi|thêm|cập nhật|lưu|sửa|đổi|soạn|chuẩn bị)\b|\bthẻ\b").expect("a step that is reported done"));
+    promise.is_match(&written(sentence)) && done.is_match(&written(later)) && echoed(sentence, known, 60, 25)
+}
+
+fn echoed(sentence: &str, later: &[String], words: usize, order: usize) -> bool {
     let said = spoken(sentence);
     if said.is_empty() || sentence.contains("http") { return false; }
     let known: HashSet<&str> = later.iter().map(String::as_str).collect();
@@ -43,7 +53,7 @@ fn repeated(sentence: &str, later: &[String]) -> bool {
     let shared = distinct.iter().filter(|word| known.contains(**word)).count();
     let (own, theirs) = (pairs(&said), pairs(later));
     let close = own.iter().filter(|pair| theirs.contains(*pair)).count();
-    shared * 100 >= distinct.len() * 85 && close * 100 >= own.len() * 45
+    shared * 100 >= distinct.len() * words && close * 100 >= own.len() * order
 }
 
 fn announces_a_step(sentence: &str) -> bool {
@@ -83,7 +93,7 @@ pub(crate) fn said_once(earlier: &str, later: &str) -> String {
     let later = later.trim();
     if later.is_empty() { return earlier.to_owned(); }
     let known = spoken(later);
-    let kept: String = sentences(earlier).into_iter().filter(|sentence| !repeated(sentence, &known) && !announces_a_step(sentence)).collect();
+    let kept: String = sentences(earlier).into_iter().filter(|sentence| !repeated(sentence, &known) && !done_by_now(sentence, later, &known) && !announces_a_step(sentence)).collect();
     let kept = kept.trim();
     if kept.is_empty() { later.to_owned() } else { format!("{kept}\n\n{later}") }
 }
@@ -239,6 +249,9 @@ mod tests {
     fn a_step_that_is_only_announced_leaves_the_reply_and_a_thought_beside_it_stays() {
         let answer = "Yêu cầu sửa khóa đã sẵn sàng, bạn trượt thẻ để gửi.";
         assert_eq!(said_once("Mình sẽ nhờ NestScout tìm giá cho đúng yêu cầu này.", answer), answer);
+        let saved = "Mình đã cập nhật yêu cầu sửa ống nước, kèm ghi chú bạn đã khóa van và ổ điện khô ráo.\n\nThẻ xác nhận gửi đang hiện trên màn hình, bạn kéo thẻ để gửi nhé.";
+        assert_eq!(said_once("Được rồi, mình ghi thêm vào yêu cầu là bạn đã khóa van nước và chỗ ổ điện vẫn khô ráo. Yêu cầu đã đủ thông tin, giờ mình mở thẻ để bạn xác nhận gửi nhé.", saved), saved);
+        assert_eq!(said_once("Mình ghi thêm là nhà có chó dữ, thợ gọi trước khi vào.", saved), format!("Mình ghi thêm là nhà có chó dữ, thợ gọi trước khi vào.\n\n{saved}"));
         assert_eq!(said_once("Dạ, để mình kiểm tra lại yêu cầu của bạn nhé.\n\nMáy giặt không xả nước thường do lưới lọc bị kẹt.", answer), format!("Máy giặt không xả nước thường do lưới lọc bị kẹt.\n\n{answer}"));
         for kept in ["Mình sẽ không gửi gì khi bạn chưa đồng ý.", "Mình kiểm tra rồi, bản nháp chưa có địa chỉ.", "Mình tra giá luôn nhé?", "Mình tìm được giá công từ 150.000 VND."] {
             assert_eq!(said_once(kept, answer), format!("{kept}\n\n{answer}"));

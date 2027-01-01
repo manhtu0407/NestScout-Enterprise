@@ -5,6 +5,8 @@ use unicode_normalization::UnicodeNormalization;
 
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::job_measure::without_subjects;
+#[cfg(any(target_arch = "wasm32", test))]
+use crate::market_evidence::normalize;
 
 struct Grammar {
     clause: Regex,
@@ -176,6 +178,21 @@ pub(crate) fn settles(text: &str, electric: bool) -> bool {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn beside_shut_water(text: &str) -> Option<String> {
+    static SAFE: OnceLock<Regex> = OnceLock::new();
+    let safe = SAFE.get_or_init(|| {
+        let lead = "(?:da|minh|em|e|toi|tui|anh|chi|co|vua|moi|thi|va|ma|con|roi|nha|may|cac|cai|cho|gan do)";
+        let close = "(?: (?:roi|xong|luon|het|nha|nhe|a|ban|em|shop))*";
+        let shut = format!("(?:khoa|tat|dong|van) (?:cai )?(?:van|nuoc)(?: (?:nuoc|tong|duoi bon|lai|chat|ngoai))*{close}|van(?: (?:nuoc|tong))?(?: (?:da|minh|duoc))* (?:khoa|tat|dong)(?: (?:lai|chat))*{close}");
+        let dry = format!("(?:o dien|o cam|day dien|cau dao|tu dien)(?: (?:do|gan do|ke ben|ben canh|duoi bon|thi|van|deu|con|cung))*(?: kho(?: rao)?(?: sach se)?| (?:khong|ko|k|hong|hem|hok)(?: (?:bi|co|he))? (?:uot|dinh nuoc|vo nuoc|sao)(?: gi)?| binh thuong| an toan){close}");
+        Regex::new(&format!("^(?:(?:{lead} )*(?:{shut}|{dry})(?: |$))+$")).expect("water shut off and dry sockets")
+    });
+    let plain = |clause: &str| normalize(clause).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    let (aside, kept): (Vec<&str>, Vec<&str>) = text.split_inclusive([',', '.', ';', '!', '\n']).partition(|clause| safe.is_match(&plain(clause)));
+    (!aside.is_empty()).then(|| kept.concat())
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn vague(text: &str) -> bool {
     static VAGUE: OnceLock<Regex> = OnceLock::new();
     VAGUE.get_or_init(|| Regex::new(concat!(r"(?i)^\s*(?:(?:dạ|da|à|ờ|cũng|cung|mình|minh|em|e|tôi|toi|tui|anh|chị|chi|nữa|chắc)\s+)*(?:không|khong|ko|k|hông|hong|hổng|hem|chưa|chua)\s+(?:biết|biet|rõ|ro|chắc|chac|để ý|de y|kiểm tra|kiem tra|xem|coi|thử|thu|dám|dam)",
@@ -203,6 +220,14 @@ mod tests {
         assert!(settles("không khét không tê tay, có nước rỉ ra thôi", false) && !settles("không khét không tê tay, có nước rỉ ra thôi", true));
         for said in ["Không khét, phích cắm chảy ra", "không khét, bị chảy nhựa", "không, bị rỉ thôi", "không khét, nghe gas", "không khét, gas ra ít thôi", "không, mở van mới bị"] { assert!(!settles(said, false), "{said}"); }
         assert!(!settles("không khét không giật, dây bị cháy", false) && !settles("không khét không giật, nước vô máy", false));
+    }
+
+    #[test]
+    fn water_shut_off_and_a_dry_socket_are_set_aside_only_as_whole_clauses() {
+        for (said, rest) in [("hông có, mình khóa van rồi, ổ điện khô ráo", "hông có,"), ("không có gì hết, khóa nước tổng rồi mà ổ cắm vẫn khô", "không có gì hết,"), ("Van tổng khóa rồi, ổ điện không bị ướt nha. Không khét", " Không khét")] {
+            assert_eq!(beside_shut_water(said).as_deref(), Some(rest), "{said}");
+        }
+        for said in ["không khét vì khóa van rồi", "không, khóa van gas rồi", "không, ổ điện khô nhưng rè rè", "không, ổ điện bị ướt", "không, chưa khóa van", "không"] { assert_eq!(beside_shut_water(said), None, "{said}"); }
     }
 
     #[test]

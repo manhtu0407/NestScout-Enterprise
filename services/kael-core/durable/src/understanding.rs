@@ -71,7 +71,7 @@ mod turn {
     use regex::Regex;
 
     use super::*;
-    use crate::denials::{settles, sign_clauses, signs_denied, still_said, vague};
+    use crate::denials::{beside_shut_water, settles, sign_clauses, signs_denied, still_said, vague};
     use crate::impatience::heard;
     use crate::job_measure::{at_home, counted, electrical_doubt, grave_sign, has_phrase, plugged, subjects, warned, written};
     use crate::market_evidence::{ELECTRICAL_DOUBT, PART_OF_HOME, Scope, Understood, normalize, price_question, skips_question};
@@ -402,9 +402,13 @@ mod turn {
     }
 
     fn settled_by(latest: &str, reading: &Value, filed: &str, held: &Subjects) -> bool {
+        let aside = Some(latest).filter(|_| filed == "water" && !held.iter().any(|(item, _)| *item == "gas")).and_then(beside_shut_water);
+        let harmless = |quote: &str| { let rest = beside_shut_water(quote).unwrap_or_else(|| quote.to_owned()); rest.trim().is_empty() || settles(&rest, false) };
+        let calm = reading["danger"] == "none" || aside.is_some() && reading["danger"] == "unclear" && reading["quotes"]["danger"].as_str().is_none_or(harmless);
+        let latest = aside.as_deref().unwrap_or(latest);
         let (named, denied) = (subjects(latest), subjects(&sign_clauses(latest)));
         let same = |items: &Subjects| items.is_empty() || held.is_empty() || !items.is_disjoint(held);
-        reading["danger"] == "none" && settles(latest, filed.is_empty() || filed == "electric" || held.iter().any(|(_, service)| *service == "electric"))
+        calm && settles(latest, filed.is_empty() || filed == "electric" || held.iter().any(|(_, service)| *service == "electric"))
             && if signs_denied(latest) > 0 { same(&denied) } else { same(&named) }
     }
 
@@ -946,7 +950,7 @@ mod turn {
     }
 
     fn sketched(artifact: &Value, reading: &Value, latest: &str) -> Value {
-        if artifact["draft"]["description"].as_str().is_some_and(|text| !text.trim().is_empty()) || about(reading, latest).is_none() { return artifact.clone(); }
+        if artifact["draft"]["description"].as_str().is_some_and(|text| !text.trim().is_empty()) || about(reading, latest).is_none() || changes_a_sent_order(latest) || follows_a_sent_order(latest) { return artifact.clone(); }
         json!({"draft": first_draft(latest, reading), "understanding": artifact["understanding"]})
     }
 
@@ -1316,6 +1320,8 @@ mod tests {
         assert!(route("Vệ sinh 1 máy lạnh treo tường", "aircon").contains("Gửi xong Kael tra giá ngay"));
         assert!(guidance(&Value::Null, &lock(latest), latest).contains("nhân viên NestScout sẽ báo giá"));
         assert!(!guidance(&Value::Null, &plain("Xin chào"), "Xin chào").contains("already settled by NestScout"));
+        let detail = "à quên, cửa gỗ nha, nhà có chó nữa á";
+        assert!(!guidance(&Value::Null, &lock(detail), detail).contains("already settled by NestScout"));
     }
 
     #[test]
@@ -1907,6 +1913,18 @@ mod tests {
         assert_eq!(noted(&task(shown["artifact"].clone()), &denied, dripping, "run-2").unwrap()["artifact"]["understanding"]["danger"], "cleared");
         for (answer, danger) in [("vẫn xài bình thường", "cleared"), ("không nha", "cleared"), ("không ạ, khô ráo sạch sẽ, làm hết bao nhiêu", "cleared"), ("không mà nó rè thay bao nhiêu", "unsure"), ("không mà nó cứ kêu rè rè suốt đêm qua thay hết bao nhiêu", "unsure")] {
             assert_eq!(noted(&task(shown["artifact"].clone()), &plain(answer), answer, "run-2").unwrap()["artifact"]["understanding"]["danger"], danger, "{answer}");
+        }
+        let shut = "hông có, mình khóa van rồi, ổ điện khô ráo";
+        for claimed in [json!({"danger": "none"}), json!({"danger": "none", "avoided": "khóa van rồi"}), json!({"danger": "unclear", "danger_quote": "ổ điện khô ráo"}), json!({"danger": "unclear", "danger_quote": shut})] {
+            let mut claimed = claimed;
+            claimed["scope"] = json!("service");
+            claimed["service"] = json!("water");
+            assert_eq!(noted(&task(shown["artifact"].clone()), &read(claimed.clone(), shut), shut, "run-2").unwrap()["artifact"]["understanding"]["danger"], "cleared", "{claimed}");
+        }
+        let outlet = read(json!({"scope": "service", "service": "electric", "danger": "unclear", "danger_quote": shut}), shut);
+        assert_eq!(noted(&opened(), &outlet, shut, "run-2").unwrap()["artifact"]["understanding"]["danger"], "unsure");
+        for answer in ["hông có, khóa van rồi, mà ổ điện ướt nhẹp", "khóa van rồi", "hông có, khóa van rồi, hơi tê tay"] {
+            assert_ne!(noted(&task(shown["artifact"].clone()), &read(json!({"scope": "service", "service": "water", "danger": "none"}), answer), answer, "run-2").unwrap()["artifact"]["understanding"]["danger"], "cleared", "{answer}");
         }
     }
 
