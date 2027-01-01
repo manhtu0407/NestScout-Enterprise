@@ -455,7 +455,7 @@ const styles = StyleSheet.create({
   listContent: { gap: metrics.listGap, paddingTop: metrics.listPaddingTop, paddingBottom: metrics.listPaddingBottom },
   placeholders: { gap: metrics.listGap },
   line: { height: metrics.tabFontSize, borderRadius: metrics.tabFontSize, backgroundColor: colors.toggleFill },
-  shortLine: { width: '62%' },
+  shortLine: { marginRight: metrics.stateArtSize },
   card: { overflow: 'hidden', borderRadius: metrics.cardRadius, backgroundColor: colors.cardFill },
   cardBody: { padding: metrics.cardPadding, gap: metrics.cardGap },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: metrics.cardGap },
