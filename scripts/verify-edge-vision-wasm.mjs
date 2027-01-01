@@ -1011,13 +1011,20 @@ const urgent = await urgentLock.send({ type: 'message', text: 'khóa cửa kẹt
 assert.equal(urgent.text, 'Mình mở yêu cầu sửa khóa cửa bị kẹt.\n\nVề giờ tới: mình chưa hứa trước được. Mình ghi giờ bạn muốn vào yêu cầu, thợ nhận việc sẽ xác nhận giờ với bạn.');
 const unmanned = { id: crypto.randomUUID(), description: 'Tổng vệ sinh căn hộ đang ở, diện tích sàn 65m²', location: 'Quận 4', created_at: '2026-12-01T00:00:00Z', cancelled_at: null, order_reference: ownCode };
 const waitingOrder = await openChat({ draft: null, opening: null, features: null, effects: 'service_request_redispatch', rest: path => path.startsWith('service_requests') ? Response.json([unmanned])
-  : path === 'rpc/get_dispatch_summary' ? Response.json([{ request_id: unmanned.id, state: 'no_worker', rounds: 1, can_retry: true, can_cancel: true, retries_left: 3 }]) : Response.json([]) });
+  : path === 'rpc/get_dispatch_summary' ? Response.json([{ request_id: unmanned.id, state: 'no_worker', rounds: 1, can_retry: true, can_cancel: true, retries_left: 3 }]) : path === 'rpc/redispatch_service_request' ? Response.json(0) : Response.json([]) });
 const invited = await waitingOrder.send({ type: 'message', text: `Kael ơi, kiểm tra giúp mình đơn ${ownCode}. Bước tiếp theo là gì? sao chưa có thợ vậy` }, [['customer_requests', { limit: 5 }],
   ['task_create', { title: 'Mời thêm thợ', kind: 'workflow_action', status: 'running', note: '' }],
   ['ask_user_choice', { topic: 'coverage', job: 'Tổng vệ sinh căn hộ đang ở, 65m²', question: 'Bạn có muốn mời thêm thợ không?', options: ['Có', 'Không'] }, 'Bạn trả lời giúp mình nhé.'],
   ['task_create', { title: 'Tổng vệ sinh căn hộ 65m²', kind: 'service_request', status: 'running', note: '' }],
   () => ['service_request_redispatch', { task_id: [...waitingOrder.db.tasks.keys()].at(-1), request_id: unmanned.id, rounds: 1 }], 'Lượt tìm thợ đầu chưa có thợ phù hợp. Bạn trượt thẻ để mời thêm thợ nhé.']);
 assert.deepEqual([invited.events.filter(event => event.type === 'question').length, [...waitingOrder.db.tasks.values()].map(task => task.kind), invited.approval?.summary], [0, ['workflow_action'], 'Mời thêm thợ cho yêu cầu'], 'a question about a sent order opens its next step, never a second request');
+const nobodyFits = await waitingOrder.send({ type: 'approve', approval_id: invited.approval.id, fingerprint: invited.approval.fingerprint }, []);
+assert.match(nobodyFits.text, /^Hiện chưa có thợ phù hợp nào nhận được việc này[^]*mời thợ lại/);
+const eachOnce = await unlisted({ ask: ['quantity'] });
+const mounted = await eachOnce.send({ type: 'message', text: 'khoan tường treo giùm cái gương to với ráp cái tủ quần áo, nhà 45 Nguyễn Trãi q1' }, [
+  ['ask_user_choice', { topic: 'quantity', job: 'Khoan tường treo gương và ráp tủ quần áo', question: 'Bạn cần treo mấy cái gương và ráp mấy cái tủ ạ?', options: ['1 gương và 1 tủ', 'Nhiều hơn thế'] }],
+  'Mình ghi treo 1 gương to và ráp 1 tủ quần áo. Bạn muốn làm ngày nào?']);
+assert.deepEqual([mounted.events.filter(event => event.type === 'question').length, /still open: quantity/.test(eachOnce.seen[0].system)], [0, false], 'things named one by one are one of each');
 const keysKept = await unlisted({ price: 'none', audited: input => /Phí đi lại và kiểm tra/.test(input.verified_terms) && /Bảo hành/.test(input.verified_terms) ? 'allow' : 'deny commitment' });
 const unwritten = await keysKept.send({ type: 'message', text: 'tủ lạnh hết lạnh, mà mình đi vắng thì gửi chìa khóa cho thợ được không' }, ['Mình chưa có chính sách nào của NestScout cho trường hợp này.',
   'Điều khoản chưa nói tới việc gửi chìa khóa. Bạn hỏi nhân viên NestScout qua Trợ giúp trước khi hẹn nhé.']);

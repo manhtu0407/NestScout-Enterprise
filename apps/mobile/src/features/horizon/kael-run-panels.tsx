@@ -34,6 +34,7 @@ const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
 };
 
 export function kaelTaskOutcome({ kind, status, summary }: Pick<KaelTask, 'kind' | 'status' | 'summary'>): string {
+  if (status === 'waiting_for_input' && summary.startsWith('Hệ thống chưa thực hiện')) return 'Chưa thực hiện được';
   if (status !== 'completed') return kaelTaskStatusLabels[status];
   const done = summary.split(/[;.,]/u)[0]?.trim() ?? '';
   if (kind === 'service_request') return done === 'Đã có đề xuất giá' ? done : 'Yêu cầu đã gửi';

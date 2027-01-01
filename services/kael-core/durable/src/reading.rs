@@ -120,6 +120,14 @@ fn several(latest: &str) -> bool {
         .is_match(&written(latest))
 }
 
+pub(crate) fn named_once(text: &str) -> usize {
+    static ONCE: OnceLock<Regex> = OnceLock::new();
+    if several(text) || ranged(text) { return 0; }
+    let once = ONCE.get_or_init(|| Regex::new(r"(?:\b(từng|tung|mỗi|moi|mọi|nhiều|nhieu|mấy|may) )?\b(?:cái|cai|chiếc|chiec) ([^\s,.;:!?]+)").expect("one thing named without a number"));
+    once.captures_iter(&written(text)).filter(|found| found.get(1).is_none()
+        && !["này", "nay", "kia", "đó", "do", "đấy", "ấy", "gì", "gi", "nào", "nao", "khác", "khac", "vụ", "vu", "chuyện", "việc", "viec"].contains(&&found[2])).count()
+}
+
 fn ranged(latest: &str) -> bool {
     static RANGE: OnceLock<Regex> = OnceLock::new();
     RANGE.get_or_init(|| Regex::new(r"\b[0-9]+\s*(?:-|–|đến|den|tới|toi|hoặc|hoac)\s*[0-9]+\s*(?:cái|cai|chiếc|chiec|bộ|bo|ổ|o|m2|mét|met|máy|may|vòi|voi)").expect("a range of numbers")).is_match(&written(latest))
@@ -185,6 +193,7 @@ pub(crate) fn accept(raw: &str, latest: &str) -> Option<Value> {
     for topic in fields["ask"].as_array().into_iter().flatten().filter_map(|topic| known(&TOPICS, topic)) {
         if !ask.contains(&topic) { ask.push(topic); }
     }
+    if quantity.is_none() && named_once(latest) > 1 { ask.retain(|topic| *topic != "quantity"); }
     let mut wanted = |topic: &'static str, first: bool| {
         if ask.contains(&topic) && !first { return; }
         ask.retain(|held| *held != topic);
@@ -242,6 +251,14 @@ mod tests {
             let invented = read(service(json!({"quantity": quantity, "unit": "cái", "quantity_quote": quote})), latest);
             assert_eq!((&invented["quantity"], &invented["unit"], &invented["price"], &invented["ask"]), (&Value::Null, &Value::Null, &json!("after"), &json!(["quantity"])), "{quote}");
         }
+    }
+
+    #[test]
+    fn things_named_one_by_one_are_one_of_each_and_are_not_counted_again() {
+        let ask = |latest: &str| read(service(json!({"service": "minor-repair", "price": "now", "ask": ["quantity"]})), latest)["ask"].clone();
+        let both = "khoan tường treo giùm cái gương to với ráp cái tủ quần áo mua trên mạng";
+        assert_eq!((ask(both), named_once(both)), (json!([]), 2));
+        for open in ["treo giùm mấy cái gương với ráp cái tủ", "treo các cái gương, ráp cái tủ", "treo 2 cái gương với ráp cái tủ", "treo gương với ráp tủ", "cái này với cái kia hư rồi"] { assert_eq!(ask(open), json!(["quantity"]), "{open}"); }
     }
 
     #[test]

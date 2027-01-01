@@ -709,6 +709,7 @@ mod turn {
         if topic == "quantity" && !reading["quantity"].is_u64() && (understanding["price_job"]["quantity"].is_u64() || crate::market_evidence::counts_already(&artifact)) { return Err("quantity_already_given"); }
         if matches!(understanding["danger"].as_str(), Some("active" | "confirmed" | "unsure")) { return Err("professional_must_inspect_first"); }
         if understanding["danger"] == "unclear" && topic != "danger" { return Err("danger_question_comes_first"); }
+        if topic == "quantity" && reading::named_once(latest) > 0 && crate::market_evidence::price_waits_for(&artifact) != Some("quantity") { return Err("quantity_already_given"); }
         let service = artifact["draft"]["service_id"].as_str();
         let worded = args["question"].as_str().map(str::trim).filter(|text| (8..=200).contains(&text.chars().count()) && !text.chars().any(char::is_control));
         let prompt = worded.filter(|text| match topic {
@@ -1193,6 +1194,11 @@ mod tests {
         let ask_count = |description: &str| asking(latest, &reading, json!([paint(description)]), json!({"topic": "quantity", "question": "Bạn cần sơn mấy phòng?"}));
         assert_eq!(ask_count("Sơn lại toàn bộ tường phòng ngủ 15m² bị bong tróc").unwrap_err(), "quantity_already_given");
         assert!(ask_count("Sơn lại phòng ngủ tầng 3 bị bong tróc").is_ok());
+        let each = "khoan tường treo giùm cái gương to với ráp cái tủ quần áo mua trên mạng";
+        let hang = |latest: &str| asking(latest, &reading, json!([]), json!({"topic": "quantity", "job": "Khoan tường treo gương và lắp tủ quần áo", "question": "Bạn cần treo mấy cái gương và ráp mấy cái tủ ạ?"}));
+        assert_eq!(hang(each).unwrap_err(), "quantity_already_given");
+        assert!(hang("khoan tường treo giùm mấy cái gương với ráp cái tủ quần áo").is_ok());
+        assert!(asking("thay giùm cái ổ khóa cửa chính, nhiêu tiền", &reading, json!([]), json!({"topic": "quantity", "job": "Thay ổ khóa cửa chính", "question": "Bạn cần thay mấy cái ổ khóa?"})).is_ok());
     }
 
     #[test]

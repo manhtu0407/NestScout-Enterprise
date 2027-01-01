@@ -115,6 +115,7 @@ fn because(effect: &Effect) -> Option<&'static str> {
         "quote_expired" => "Báo giá này đã hết hạn nên chưa có gì thay đổi. Bạn nhắn \"báo giá lại\" để có mức giá mới.",
         "invitation_expired" => "Lời mời này đã hết hạn nên chưa có gì thay đổi. Bạn nhắn \"có việc mới không\" để Kael xem lời mời khác.",
         "free_revision_used" => "Bạn đã dùng lượt sửa lại miễn phí của việc này nên chưa có gì thay đổi. Bạn có thể nghiệm thu, hoặc khiếu nại để NestScout xử lý; nhắn cho Kael lựa chọn của bạn.",
+        "no_eligible_worker" => "Hiện chưa có thợ phù hợp nào nhận được việc này nên chưa mời thêm được ai. Giá bạn đã chấp nhận vẫn giữ nguyên và lần này không trừ lượt mời. Ít phút nữa bạn nhắn \"mời thợ lại\" để Kael thử tiếp, hoặc nhắn \"hủy yêu cầu\" nếu không chờ nữa.",
         "warranty_expired" => "Việc này đã hết hạn bảo hành nên chưa có yêu cầu nào được tạo. Bạn nhắn \"tạo yêu cầu mới\" nếu cần thợ quay lại.",
         _ => return None,
     })

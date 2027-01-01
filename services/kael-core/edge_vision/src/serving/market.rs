@@ -407,7 +407,7 @@ impl Session {
             return Ok(Execution { outcome: "denied", content: json!({"error": "different_jobs_in_one_line", "notice": "This line names different kinds of work. If the user wants each of them done, first save one draft for each with task_create and service_request_draft, with the address and time already given, then ask about one of them. If it is really one job, call this tool again as it is."}), task: None });
         }
         if asked["error"] == "quantity_already_given" {
-            return Ok(Execution { outcome: "denied", content: json!({"error": "quantity_already_given", "notice": "The customer already supplied this quantity. Keep it and ask only for missing essentials. Staff quote other jobs. Only research a price for an eligible category on an explicit estimate request."}), task: None });
+            return Ok(Execution { outcome: "denied", content: json!({"error": "quantity_already_given", "notice": "The customer already supplied this quantity; a thing named once without a number, such as cái gương and cái tủ, is one of each. Write it in the draft and ask only for missing essentials. Staff quote other jobs. Only research a price for an eligible category on an explicit estimate request."}), task: None });
         }
         if asked["error"] == "coverage_changes_nothing" {
             return Ok(Execution { outcome: "denied", content: json!({"error": "coverage_changes_nothing", "notice": "NestScout has no price list for this cleaning job, so how much of the home the area covers changes nothing. Never ask about it. Save what is known with service_request_draft, say staff will quote it after the request is sent, and ask only for an address or a day and time that is still missing."}), task: None });
