@@ -862,7 +862,28 @@ select throws_ok($$select public.labour_open(current_setting('test.labour_new'):
 select is(public.finance_checkout_read(current_setting('test.labour_new')::uuid),
   '{"state":"ready","gross":"1000000","synthetic_qr":false,"revision":3,"auto_accepted":false,"labour":"600000","materials":"400000"}'::jsonb,
   'The Customer sees labour and materials before paying');
+select ok(not has_function_privilege('authenticated', 'public.finance_checkout_preview(uuid,uuid)', 'execute')
+  and not has_function_privilege('anon', 'public.finance_checkout_preview(uuid,uuid)', 'execute'),
+  'A client cannot supply the preview actor directly');
+select set_config('test.position_source', pg_get_functiondef('nestscout_private.finance_worker_position(uuid)'::regprocedure), true);
+create or replace function nestscout_private.finance_worker_position(p_worker uuid)
+returns table(balance bigint, reserved bigint, held bigint)
+language plpgsql stable set search_path = '' as $$
+begin
+  raise exception using errcode = '57014', message = 'worker ledger timed out';
+end;
+$$;
+set local role service_role;
+select is(public.finance_checkout_preview(current_setting('test.labour_new')::uuid, auth.uid()),
+  '{"revision":3,"gross":"1000000","materials":"400000","evidenced":"400000","promotion":1}'::jsonb,
+  'A ledger timeout cannot block pricing or expose private financial and referral details');
+select is(public.finance_checkout_preview(current_setting('test.labour_new')::uuid, '9a700000-0000-4000-8000-000000000001'),
+  null::jsonb, 'The assigned Worker cannot request Customer pricing');
+reset role;
+do $$ begin execute current_setting('test.position_source'); end; $$;
 select set_config('test.labour_new_order', public.labour_open(current_setting('test.labour_new')::uuid, 90000, 89940)::text, true);
+select is(public.finance_checkout_preview(current_setting('test.labour_new')::uuid, auth.uid()), null::jsonb,
+  'A concurrent checkout closes the preview');
 select results_eq($$select o ->> 'payable', o ->> 'discount', o ->> 'promotion_bps' from (select current_setting('test.labour_new_order')::jsonb o) x$$,
   $$values ('910060', '89940', '1499')$$, 'A new Customer saves 14.99 percent of labour');
 select is(current_setting('test.labour_new_order')::jsonb -> 'receipt',

@@ -1355,6 +1355,9 @@ isOneToOne: false
 "finance_checkout_basis":
 { Args: { "p_actor": string,"p_job": string }; Returns: Json
                            },
+"finance_checkout_preview":
+{ Args: { "p_actor": string,"p_job": string }; Returns: Json
+                           },
 "finance_checkout_read":
 { Args: { "p_job": string }; Returns: Json
                            },

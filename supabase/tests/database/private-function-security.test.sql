@@ -63,7 +63,7 @@ select is_empty($$
       'kael_memory_open','kael_memory_search','kael_technical_search','kael_photo_reserve','kael_edge_start_photos_run','kael_vision_authorize_photos','kael_vision_close_photos',
       'dispatch_devices','claim_push_deliveries','finish_push_delivery','process_account_deletions','purge_expired_data',
       'finance_checkout_basis','finance_open_direct','finance_withdrawal_basis','finance_request_withdrawal','finance_reward_basis','finance_credit_reward',
-      'finance_v2_checkout_basis','finance_v2_open','finance_simulation_context','finance_record_collection',
+      'finance_checkout_preview','finance_v2_checkout_basis','finance_v2_open','finance_simulation_context','finance_record_collection',
       'finance_open_debt_repayment','finance_debt_repayment_context','finance_record_debt_repayment','finance_post_cash_refund',
       'record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome','sweep_expired_booking_holds','reconcile_job_settlement','begin_worker_payout','record_worker_payout_outcome')
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');
