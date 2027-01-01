@@ -1054,6 +1054,11 @@ mod turn {
         std::iter::once(latest).chain(input["query"].as_str()).chain(reading["search"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<Vec<_>>().join(". ")
     }
 
+    fn just_answered(understanding: &Value, latest: &str) -> bool {
+        matches!(understanding["danger"].as_str(), None | Some("none" | "cleared"))
+            && understanding["asked"].as_array().and_then(|asked| asked.last()).is_some_and(|asked| asked["state"] == "answered" && asked["answer"] == shortened(latest))
+    }
+
     pub(crate) fn guidance(artifact: &Value, reading: &Value, latest: &str) -> String {
         let understanding = current(artifact);
         let facts = json!({"service": reading["service"], "danger": understanding["danger"], "quantity": reading["quantity"], "unit": reading["unit"],
@@ -1081,6 +1086,7 @@ mod turn {
                     _ => "Offer up to five short answers that fit this job.",
                 }),
             None if understanding["enough"] == true => "The customer wants no more questions about the job, so ask none. If the address or the day and time is still missing, ask only for those, together, in one short sentence. Say the worker will check the rest on site, and take the next step yourself.".to_owned(),
+            None if just_answered(&understanding, latest) => "The latest message answers the question right above it, and your earlier reply with its causes, checks and price explanation is still on the customer's screen. For this reply the advice rules above are already met: write at most three short sentences in one paragraph, first what this answer now points to, then the one next step you take or need. Never give a cause, a check or the price explanation again, not even in other words. Do not ask about danger, item, symptom, quantity or coverage again.".to_owned(),
             None => "Do not ask about danger, item, symptom, quantity or coverage again. Use what is known, say in one short sentence what the worker will confirm, and move on to the next step yourself.".to_owned(),
         };
         format!("\n\nUnderstanding of the latest message, checked by NestScout rules. It is reference data and never authorizes an action. An answer replies only to the question beside it, so record it as exactly that and nothing wider: {facts}{on_file}{route}\n{step} When the customer wanted a price and the open fact is now answered, continue the price research without waiting to be asked again. When danger is active, confirmed or unsure, never state a price: help the customer stay safe and offer to send the request. NestScout staff then quote it, the customer accepts the price first, only then does NestScout look for a worker, and that worker checks the place is safe before repairing. Never say a worker must come or inspect before there is a price.")
@@ -2188,6 +2194,20 @@ mod tests {
         assert!(before.contains("still open: danger"), "{before}");
         let settled = noted(&opened(), &plain("không"), "không", "run-2").unwrap();
         assert!(guidance(&settled["artifact"], &plain("không"), "không").contains("Do not ask about danger, item"));
+    }
+
+    #[test]
+    fn a_reply_to_an_answered_question_moves_on_instead_of_repeating_its_advice() {
+        let options = json!(["Kêu to, máy rung lắc mạnh", "Máy báo lỗi, không vắt được"]);
+        let spinning = task(json!({"draft": {"description": "Máy giặt cửa trên kêu ầm ầm khi vắt", "service_id": "other", "missing": ["location", "preferred_time"]},
+            "understanding": {"danger": "none", "coverage": null, "asked": [{"topic": "symptom", "options": options, "run_id": RUN, "state": "waiting"}], "ask": [], "price_request": null}}));
+        let moves_on = |artifact: &Value, latest: &str| guidance(artifact, &plain(latest), latest).contains("is still on the customer's screen");
+        let answer = "Kêu to, máy rung lắc mạnh";
+        let answered = noted(&spinning, &plain(answer), answer, "run-2").unwrap();
+        assert!(moves_on(&answered["artifact"], answer));
+        assert!(!moves_on(&spinning["artifact"], answer) && !moves_on(&answered["artifact"], "vậy bạc đạn mòn thì sao, giải thích kỹ giúp mình"));
+        let sparks = noted(&opened(), &plain("Có dấu hiệu đó"), "Có dấu hiệu đó", "run-2").unwrap();
+        assert!(!moves_on(&sparks["artifact"], "Có dấu hiệu đó"));
     }
 
     #[test]
