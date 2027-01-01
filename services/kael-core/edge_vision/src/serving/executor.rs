@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 use super::config::Config;
 use super::host::{Halt, Signal, join, uuid, wall_ms};
 use super::lookup;
+use super::market::PRICE_SENT;
 use super::search::{Mode, search};
 use super::store::{Fault, Store, TaskSave};
 use super::text::{clip, encode, fingerprint, safe_integer, text_or, units, words};
@@ -57,6 +58,8 @@ const RELEASES: &str = "service_job_releases?select=request_id,stage,reason,rele
 const LAPSED_PRICE: &str = "This price is no longer valid and nobody sends a new one by itself. When the customer still wants the job, accepts the price or asks about it, call pricing_recovery_start in this same turn with the completed service_request task of this order: NestScout looks the price up again and shows it at once. Never tell them to wait for a new quote and never draft the order again.";
 const REFUSED_PRICE: &str = "The customer turned this price down, so no Worker is being looked for and nobody sends another price by itself. When they want another price or change their mind, call pricing_recovery_start in this same turn with the completed service_request task of this order. If they no longer want the job, they can cancel the request.";
 const STAFF_PRICE: &str = "NestScout staff set this price, because Kael has no price for this kind of work. It is no longer open, and the order is already back with staff, who can send another price. Never call pricing_recovery_start for it and never promise when the new price comes. Tell the customer that staff are looking at the order again and that a notification comes when a new price is under Báo giá; if they no longer want the job, they can cancel the request.";
+pub const STAFF_QUOTES: &str = "NestScout staff quote this order. No price has been sent. The customer reviews it under Báo giá before a worker search starts. A worker still needs to confirm. Never research prices, start recovery or draft another request for this order.";
+const UNPRICED: &str = "This order has no price yet and Kael can look one up itself. When the customer asks what it costs, what comes next or what they are waiting for, call pricing_recovery_start with price_task_id as task_id in this same turn: NestScout looks the price up and shows it at once. Never say that only staff can price this order, never tell them to wait for a price first and never draft the order again.";
 const OPEN_PRICE: &str = "This exact price waits for the customer, who can only accept or decline it: it cannot be bargained. When they agree or tell you to go ahead, open service_quote_decision with decision accepted in this same turn. When they name another amount, say the exact price first and then open that same card: nothing is agreed until they slide it.";
 pub const UNREADABLE: &str = "Không xác định";
 
@@ -408,6 +411,10 @@ impl Desk {
             let left: Vec<Value> = left.iter().filter(|left| left["request_id"] == request["id"]).take(RECENT).map(left_early).collect();
             if !left.is_empty() { row["earlier_workers"] = json!(left); }
             if let Some(next) = price_next(&row) { row["price_next"] = json!(next); }
+            if let Some((next, task)) = self.unpriced(&row) {
+                row["price_next"] = json!(next);
+                if task.is_string() { row["price_task_id"] = task; }
+            }
             if let Some(booking) = of(&bookings) { row["booking"] = customer_booking(&booking); }
             let Some(job) = job else { return settled_order(row, !request["cancelled_at"].is_null()) };
             let own = |rows: &'_ [Value]| rows.iter().filter(|row| row["job_id"] == job["id"]).cloned().collect::<Vec<_>>();
@@ -437,6 +444,13 @@ impl Desk {
         }).collect();
         rows.sort_by_key(urgency);
         Ok(Execution::ok(json!({"notice": DATA_NOTICE, "requests": rows, "reading_guide": format!("{TIME_NOTICE} {VISIT_NOTICE} {RELEASED} {DISPATCH_NOTICE} {PAYMENT} {FIXTURE_NOTICE}")}), None))
+    }
+
+    fn unpriced(&self, row: &Value) -> Option<(&'static str, Value)> {
+        if row["quote_status"] != "no_quote" || row["service_id"] == "other" || row["cancelled_at"].is_string() || !self.config.allows("service_quote_decision") { return None; }
+        let task = self.tasks.all().into_iter().find(|task| task["artifact"]["effect_result"]["resource_id"] == row["request_id"])?;
+        let route = evaluate(&json!({"operation": "recovery_route", "tasks": [task], "conversation": task["conversation_id"], "latest": PRICE_SENT}))?;
+        Some(if route["route"] == "recovery" { (UNPRICED, task["id"].clone()) } else { (STAFF_QUOTES, Value::Null) })
     }
 
     async fn for_jobs(&self, ids: &str, head: &str, tail: &str) -> Result<Vec<Value>, Trouble> {
@@ -773,7 +787,7 @@ fn quote_status(quote: Option<&Value>, now: i64) -> &'static str {
 fn price_next(row: &Value) -> Option<&'static str> {
     if row["cancelled_at"].is_string() { return None; }
     match row["quote_status"].as_str() {
-        Some("no_quote") if row["service_id"] == "other" => Some("NestScout staff quote this order. No price has been sent. The customer reviews it under Báo giá before a worker search starts. A worker still needs to confirm. Never research prices, start recovery or draft another request for this order."),
+        Some("no_quote") if row["service_id"] == "other" => Some(STAFF_QUOTES),
         Some("quote_expired" | "quote_rejected") if row["quote"]["basis"] == "staff_quote" => Some(STAFF_PRICE),
         Some("quote_expired") => Some(LAPSED_PRICE),
         Some("quote_rejected") => Some(REFUSED_PRICE),

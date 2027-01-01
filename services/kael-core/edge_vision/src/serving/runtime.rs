@@ -720,9 +720,20 @@ impl Session {
                 self.say("Kael chưa xác minh được đơn này. Bạn mở Yêu cầu của tôi để kiểm tra lại mã đơn nhé.");
                 return Ok(self.done().await);
             }
-            if row["service_id"] == "other" && row["quote_status"] == "no_quote" && row["job"].is_null() && row["booking"].is_null() && row["cancelled_at"].is_null() {
+            if row["price_next"] == super::executor::STAFF_QUOTES && row["job"].is_null() && row["booking"].is_null() && row["cancelled_at"].is_null() {
                 self.say(&format!("Đơn {code} đang chờ nhân viên NestScout báo giá. Bạn không cần gửi lại yêu cầu. Khi có giá, bạn mở mục Báo giá để xem và quyết định. Sau khi bạn đồng ý giá, hệ thống mới tìm thợ. Lịch còn cần thợ xác nhận."));
                 return Ok(self.done().await);
+            }
+            if row["price_task_id"].is_string() && talk.offered.iter().any(|tool| tool.id == "pricing_recovery_start") {
+                let reopen = json!({"id": super::host::uuid(), "name": "pricing_recovery_start", "input": {"task_id": row["price_task_id"]}});
+                let begun = self.begin(&reopen, &talk.offered).await?;
+                self.finish(begun, &mut talk.web).await?;
+                let repricing = self.repricing.take();
+                if let Some(route) = repricing {
+                    self.say(&format!("Đơn {code} chưa có giá nên Kael tra giá ngay cho bạn.\n\n"));
+                    if let Some(outcome) = self.price_again(&route).await? { return Ok(outcome); }
+                    self.write("");
+                }
             }
             talk.later.push(json!({"role": "assistant", "text": "", "toolCalls": [call], "providerState": null}));
             talk.later.push(json!({"role": "tool", "results": [result]}));

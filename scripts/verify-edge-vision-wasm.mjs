@@ -645,14 +645,14 @@ assert.deepEqual([claimed.main, claimed.review, claimed.text], [2, ['admission',
 const insisted = await modelCalls('Máy lạnh nhà tôi bị nhỏ nước, cần thợ xem giúp.', null, [falseClaim, falseClaim]);
 assert.deepEqual([insisted.main, insisted.review], [2, ['admission']]);
 assert.doesNotMatch(insisted.text, /đã được đặt|đã nhận việc/);
-const researchTurn = async (searches, steps, text, recovery = null, setup = null, knowledge = dripKnowledge, understood = undefined) => {
-  const chat = await openChat({ draft: null, opening: ['Sửa 1 vòi bếp đang rò rỉ nước ở Quận 7', 'Đã gửi yêu cầu.'], features: null, now: december, effects: 'service_quote_decision', knowledge, setup, recovery, market: searches,
+const researchTurn = async (searches, steps, text, recovery = null, setup = null, knowledge = dripKnowledge, understood = undefined, rest = undefined) => {
+  const chat = await openChat({ draft: null, opening: ['Sửa 1 vòi bếp đang rò rỉ nước ở Quận 7', 'Đã gửi yêu cầu.'], features: null, now: december, effects: 'service_quote_decision', knowledge, setup, recovery, rest, market: searches,
     judge: (role, body) => role === 'admission' && understood ? JSON.stringify(understood(JSON.parse(body.messages.at(-1).content))) : undefined });
   const run = async message => {
     const [seen, reviewed] = [chat.seen.length, chat.reviews().length];
     const turn = await chat.send({ type: 'message', text: message }, steps.splice(0), { whole: false });
     const reviews = chat.reviews().slice(reviewed);
-    return { turn, calls: chat.seen.length - seen + reviews.length, logs: chat.logs, reviews, system: chat.seen[seen]?.system ?? '', question: turn.events.find(event => event.type === 'question')?.question };
+    return { turn, calls: chat.seen.length - seen + reviews.length, logs: chat.logs, reviews, system: chat.seen[seen]?.system ?? '', read: chat.seen[seen + 1]?.messages.at(-1).content ?? '', question: turn.events.find(event => event.type === 'question')?.question };
   };
   return { run: () => run(text), again: run, queries: chat.queries, recorded: chat.recorded, db: chat.db, context: chat.context, steps };
 };
@@ -849,6 +849,29 @@ const reopenedRun = await reopened.run();
 assert.deepEqual([reopened.queries.length, reopened.context.quotes.length, reopened.context.attempts.length], [2, 2, 1]);
 assert.match(reopenedRun.turn.text, /Ước tính tiền công/);
 assert.equal(reopened.db.tasks.get(reopened.context.sourceId).status, 'completed');
+const unpricedElsewhere = description => (db, opening) => {
+  const context = submitted(db, opening);
+  const earlier = crypto.randomUUID();
+  db.conversations.set(earlier, { ...db.conversations.get(opening.conversation_id), id: earlier });
+  Object.assign(db.tasks.get(context.sourceId), { conversation_id: earlier, without_valid_price: true });
+  db.tasks.get(context.sourceId).artifact.draft.description = description;
+  return context;
+};
+const askUnpriced = (text, description = 'Sửa 1 vòi bếp đang rò rỉ nước') => researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], [], text, recoveryRpc, unpricedElsewhere(description), dripKnowledge, undefined,
+  path => Response.json(path === 'service_requests' ? [{ id: sourceRequest, service_id: 'water', description, location: 'Quận 7', order_reference: ownCode }] : []));
+const unpricedButton = await askUnpriced(statusQuestion.text);
+const unpricedButtonRun = await unpricedButton.run();
+assert.deepEqual([unpricedButtonRun.calls, unpricedButton.queries.length, unpricedButton.context.quotes.length], [0, 2, 1], unpricedButtonRun.turn.text);
+assert.match(unpricedButtonRun.turn.text, new RegExp(`^Đơn ${ownCode} chưa có giá nên Kael tra giá ngay cho bạn\\.[^]+Ước tính tiền công`));
+const unpricedAsked = await askUnpriced(`${statusQuestion.text} bao nhiu tiền để mình tính`);
+unpricedAsked.steps.push(['customer_requests', { limit: 5 }], ['pricing_recovery_start', { task_id: unpricedAsked.context.sourceId }]);
+const unpricedAskedRun = await unpricedAsked.run();
+assert.match(unpricedAskedRun.read, /Kael can look one up itself/);
+assert.ok(unpricedAskedRun.read.includes(`"price_task_id":"${unpricedAsked.context.sourceId}"`), unpricedAskedRun.read);
+assert.deepEqual([unpricedAsked.queries.length, unpricedAsked.context.quotes.length], [2, 1], unpricedAskedRun.turn.text);
+const staffOnly = await askUnpriced(statusQuestion.text, 'Thông bồn rửa chén bị nghẹt');
+const staffOnlyRun = await staffOnly.run();
+assert.deepEqual([staffOnlyRun.calls, staffOnly.queries.length, /đang chờ nhân viên NestScout báo giá/.test(staffOnlyRun.turn.text)], [0, 0, true], staffOnlyRun.turn.text);
 const blocked = await researchTurn([[priceRow('giasua.vn', '150.000–250.000')], [priceRow('thonuoc.com.vn', '180.000–260.000')]], [], recoveryAsk, recoveryRpc,
   (db, opening) => ({ ...submitted(db, opening), open: false }));
 const blockedRun = await blocked.run();

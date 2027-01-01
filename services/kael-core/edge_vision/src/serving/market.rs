@@ -14,7 +14,7 @@ use crate::domain_contract::{CLARIFY, OUTPUT_POLICY, allows_reply};
 const RESEARCH_ATTEMPTS: usize = 3;
 const CLAIM_TOKENS: u64 = 1100;
 const UNSEARCHED: &str = "Kael chưa thực hiện lượt tìm giá mới cho yêu cầu này. Phạm vi đã lưu vẫn được giữ. Chưa có căn cứ để đề xuất một mức giá.";
-const PRICE_SENT: &str = "Báo giá cho yêu cầu vừa gửi";
+pub const PRICE_SENT: &str = "Báo giá cho yêu cầu vừa gửi";
 const UNPRICED_SENT: &str = "Kael chưa tự tính được giá cho việc này nên chưa có báo giá. Bạn nhắn \"báo giá\" kèm loại việc và số lượng để Kael tra lại, hoặc nhắn \"hủy yêu cầu\" nếu không muốn chờ.";
 const UNCONFIRMED: &str = "Kael chưa tra xong giá cho việc này. Thông tin của bạn vẫn được giữ, chưa có báo giá hay lịch hẹn. Bạn nhắn \"tra lại giá\" sau ít phút để mình thử lại.";
 const CONFIRMED_SCOPE: &str = "confirmed_market_scope";
