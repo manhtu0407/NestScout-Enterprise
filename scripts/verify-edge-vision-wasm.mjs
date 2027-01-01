@@ -1526,6 +1526,12 @@ assert.deepEqual([sideBranch.task().status, sideBranch.task().artifact], ['pause
 const backToTap = await sideBranch.send({ type: 'message', text: returnsToTap }, [tapQuestion, 'Bạn trả lời giúp Kael nhé.']);
 assert.deepEqual([backToTap.last.type, sideBranch.task().status, sideBranch.task().artifact.draft.description], ['run_completed', 'running', tapAsked.draft.description]);
 assert.deepEqual(sideBranch.task().artifact.understanding.asked.map(asked => [asked.topic, asked.state]), [['symptom', 'waiting']]);
+const givesUp = 'à thôi vòi bếp để em tự thay, con mèo rớt xuống khe tường kẹt rồi, có ai qua cứu giùm ko';
+const noLonger = await openChat({ judge: readAs({ 'Hẹn thợ sang coi giúp mình': { scope: 'service', service: 'water', danger: 'none', price: 'none', ask: ['symptom'] },
+  [givesUp]: { scope: 'service', service: 'other', danger: 'none', price: 'none', ask: [], aside: 'thôi vòi bếp để em tự thay' } }) });
+await noLonger.send({ type: 'message', text: 'Hẹn thợ sang coi giúp mình' }, [tapQuestion, 'Bạn trả lời giúp Kael nhé.']);
+await noLonger.send({ type: 'message', text: givesUp }, ['Mình bỏ việc vòi bếp nhé. Bạn cho mình địa chỉ để nhờ người qua cứu mèo nha.']);
+assert.deepEqual([noLonger.task().status, noLonger.task().summary], ['cancelled', 'Bạn không cần việc này nữa, chưa gửi gì cho thợ'], 'a job the customer will do alone is dropped, not kept waiting');
 const heldBack = 'khoan gửi vòi bếp, để tối mình hỏi vợ đã. mà bên bạn có nhận chuyển nhà trọ không';
 const heldCard = await openChat({ features: null, judge: readAs({ [heldBack]: { scope: 'service', service: 'other', danger: 'none', price: 'none', ask: [], aside: 'khoan gửi vòi bếp, để tối mình hỏi vợ đã' } }) });
 assert.ok((await heldCard.send({ type: 'message', text: 'Gửi yêu cầu giúp mình nhé' }, [heldCard.submit, 'Bạn trượt thẻ để gửi nhé.'])).approval);

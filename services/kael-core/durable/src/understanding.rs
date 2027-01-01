@@ -223,7 +223,17 @@ mod turn {
         let left: Vec<&Value> = open_drafts(tasks, conversation).into_iter()
             .filter(|task| turned_away(task, reading, latest) && (named.is_empty() || !named.is_disjoint(&held(task)))).collect();
         let task = left.iter().copied().filter(|task| waiting(&task["artifact"]).is_some()).chain(left.iter().copied()).next().or_else(|| held_back(tasks, conversation, reading, latest))?;
-        Some(json!({"task_id": task["id"], "latest": rest}))
+        Some(json!({"task_id": task["id"], "latest": rest, "dropped": given_up(reading["aside"].as_str()?, latest)}))
+    }
+
+    fn given_up(aside: &str, latest: &str) -> bool {
+        static DROPPED: OnceLock<Regex> = OnceLock::new();
+        static LATER: OnceLock<Regex> = OnceLock::new();
+        let dropped = DROPPED.get_or_init(|| Regex::new(r"\btự (?:làm|thay|sửa|giặt|dọn|lắp|xử|lo|sơn|treo|gỡ|khiêng|mua)\b|\btu (?:lam|thay|sua|giat|don|lap|xu|son|treo|go)\b|\b(?:khỏi|thoi khoi|hủy|huỷ|bỏ)\b|\b(?:không|khong|ko|hông|hổng|hok) (?:cần|can|thuê|thue|làm|lam|muốn|muon)\b.*\b(?:nữa|nua)\b").expect("a job the customer no longer wants"));
+        let later = LATER.get_or_init(|| Regex::new(r"\b(?:để sau|de sau|tính sau|tinh sau|khoan|mai|mốt|lát|từ từ|tu tu|chưa|chua|(?:bữa|hôm|khi|lúc) (?:khác|nào)|tạm|gấp|gap|vội|bỏ qua|chút|xíu)\b").expect("a job the customer keeps for later"));
+        let quote = written(aside);
+        let clause = written(latest).split(['.', ';', '!', '?', '\n']).find(|clause| clause.contains(quote.trim())).map_or(quote.clone(), |clause| clause.split(" mà ").find(|part| part.contains(quote.trim())).unwrap_or(clause).to_owned());
+        dropped.is_match(&clause) && !later.is_match(&clause)
     }
 
     fn only_steers(task: &Value, reading: &Value, latest: &str) -> bool {
@@ -427,6 +437,14 @@ mod turn {
             && signs_denied(latest) >= 2 && settled_by(latest, reading, filed(task), &held(task))
     }
 
+    fn besides_the_visit(latest: &str) -> String {
+        let place = crate::memory::stated_address(latest);
+        let place = place.as_deref().filter(|place| signs_denied(place) == 0 && sign_clauses(place).is_empty());
+        let rest = place.map_or_else(|| latest.to_owned(), |place| latest.replacen(place, " ", 1));
+        let kept: String = rest.split_inclusive([',', '.', ';', '!', '\n']).filter(|clause| !visit_words(clause, place.is_none())).collect();
+        if kept.trim().is_empty() { latest.to_owned() } else { kept }
+    }
+
     fn danger_answer(options: &Value, latest: &str, reading: &Value, filed: &str, held: &Subjects) -> &'static str {
         match chosen(options, latest) {
             Some(option) if option == DANGER_OPTIONS[0] => return "confirmed",
@@ -435,7 +453,7 @@ mod turn {
             None => {}
         }
         if reading["danger"] == "active" { return "confirmed"; }
-        if settled_by(latest, reading, filed, held) { "cleared" } else { "unsure" }
+        if settled_by(latest, reading, filed, held) || settled_by(&besides_the_visit(latest), reading, filed, held) { "cleared" } else { "unsure" }
     }
 
     fn coverage_answer(options: &Value, latest: &str, reading: &Value) -> &'static str {
@@ -657,6 +675,7 @@ mod turn {
     fn question(topic: &str, service: Option<&str>) -> &'static str {
         match topic {
             "danger" if service == Some("electric") => "Chỗ đó có nóng, khét, tóe lửa, tê tay hoặc dính nước không?",
+            "danger" if matches!(service, Some("other" | "minor-repair" | "sofa" | "house-cleaning")) => "Chỗ đó có gì nguy hiểm cho người tới làm không, như điện hở, mùi gas, nứt vỡ hoặc đồ sắp rơi?",
             "danger" => "Chỗ đó có nóng, khét, tóe lửa, giật tê tay, mùi gas hoặc sắp rơi không?",
             "coverage" => "Diện tích bạn nêu là cả nhà hay mới tính một tầng?",
             "quantity" => "Bạn cần làm mấy cái?",
@@ -1067,15 +1086,21 @@ mod turn {
     }
 
     fn only_a_detail(artifact: &Value, latest: &str) -> bool {
-        static DETAIL: OnceLock<Regex> = OnceLock::new();
-        static VISIT: OnceLock<Regex> = OnceLock::new();
         if !artifact["draft"].is_object() { return false; }
         let place = crate::memory::stated_address(latest);
         let rest = place.as_deref().map_or_else(|| latest.to_owned(), |place| latest.replacen(place, " ", 1));
-        let rest = written(&rest);
-        let detail = DETAIL.get_or_init(|| Regex::new(r"^(?:(?:càng|cang|sớm|som|nhanh|lẹ|tốt|tot|hôm|hom|nay|ngày|ngay|mai|mốt|mot|sáng|sang|trưa|trua|chiều|chieu|tối|toi|buổi|buoi|thứ|thu|hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay|chủ|chu|nhật|nhat|tuần|tuan|này|tới|đầu|dau|cuối|cuoi|lúc|luc|khoảng|khoang|tầm|tam|giờ|gio|rưỡi|ruoi|[0-9]{1,4}(?:[/:h][0-9]{0,4})*h?|nhà|nha|ở|tại|tai|địa|dia|chỉ|chi|là|la|mình|minh|em|tôi|nhé|nhe|đi|di|ạ|vào|vao)(?:[ ,.]+|$))*$").expect("only a visit detail"));
+        visit_words(&rest, place.is_none())
+    }
+
+    fn visit_words(text: &str, timed: bool) -> bool {
+        static DETAIL: OnceLock<Regex> = OnceLock::new();
+        static VISIT: OnceLock<Regex> = OnceLock::new();
+        static PAST: OnceLock<Regex> = OnceLock::new();
+        let rest = written(text);
+        let detail = DETAIL.get_or_init(|| Regex::new(r"^(?:(?:càng|cang|sớm|som|nhanh|lẹ|tốt|tot|hôm|hom|nay|ngày|ngay|mai|mốt|mot|sáng|sang|trưa|trua|chiều|chieu|tối|toi|buổi|buoi|thứ|thu|hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay|chủ|chu|nhật|nhat|tuần|tuan|này|tới|đầu|dau|cuối|cuoi|lúc|luc|khoảng|khoang|tầm|tam|giờ|gio|rưỡi|ruoi|[0-9]{1,4}(?:[/:h][0-9]{0,4})*h?|nhà|nha|ở|tại|tai|địa|dia|chỉ|chi|là|la|mình|minh|em|tôi|nhé|nhe|đi|di|ạ|vào|vao|qua|ghé|ghe|đến|den|thợ|giùm|gium|giúp|giup|dùm|dum)(?:[ ,.;!]+|$))*$").expect("only a visit detail"));
         let visit = VISIT.get_or_init(|| Regex::new(r"\b(?:sớm|som|nay|mai|mốt|sáng|trưa|chiều|chieu|thứ|nhật|[0-9]{1,2} ?(?:h|giờ|gio|:))").expect("a visit time"));
-        detail.is_match(rest.trim()) && (place.is_some() || visit.is_match(&rest))
+        let past = PAST.get_or_init(|| Regex::new(r"\b(?:hôm|hom|đêm|dem|bữa|bua) qua\b").expect("a day that is over"));
+        detail.is_match(rest.trim()) && !past.is_match(&rest) && (!timed || visit.is_match(&rest))
     }
 
     pub(crate) fn already_given(input: &Value, conversation: &str) -> Option<Value> {
@@ -1600,6 +1625,13 @@ mod tests {
             assert_eq!((&opened["task_id"], &opened["artifact"]["draft"]["service_id"], &opened["artifact"]["understanding"]["price_job"]), (&Value::Null, &json!(service), &Value::Null), "{latest}");
             assert_eq!(opened["artifact"]["draft"]["description"], rest);
         }
+        for (aside, rest, dropped) in [("thôi vòi sen để em tự thay", ", mà sofa nhà mình dơ quá", true), ("thôi khỏi đi", ", chồng em tự sửa được. à sofa nhà mình dơ quá", true), ("khỏi làm vòi sen nữa", ", giặt sofa giúp mình", true),
+            ("không cần sửa vòi sen nữa", ", giặt sofa giúp mình", true), ("thoi khoi lam voi sen", ", giặt sofa giúp mình", true), ("vòi sen để mai tính", ", sofa nhà mình dơ quá", false), ("khoan để vụ đó đã", ", sofa nhà mình dơ quá", false),
+            ("thôi vòi sen từ từ tính", ", sofa nhà mình dơ quá", false), ("vòi sen khỏi gấp", ", sofa nhà mình dơ quá", false), ("bỏ qua vòi sen chút", ", sofa nhà mình dơ quá", false), ("vòi sen chưa cần gấp", ", sofa nhà mình dơ quá. tự nhiên có mùi", false)] {
+            let latest = format!("{aside}{rest}");
+            let left = put_off(&json!([shower]), "c1", &steering(Some("sofa"), Some(aside), None, &latest), &latest).expect(&latest);
+            assert_eq!((&left["task_id"], &left["dropped"]), (&json!("t1"), &json!(dropped)), "{latest}");
+        }
         let mut light = task(json!({"draft": {"description": "Thay bóng đèn hành lang", "service_id": "electric", "missing": []}}));
         light["id"] = json!("t2");
         let latest = "bóng đèn hành lang để mai tính, sofa nhà mình dơ quá";
@@ -1659,6 +1691,8 @@ mod tests {
     #[test]
     fn only_the_customers_own_answer_clears_a_doubt_and_the_price_continues_by_itself() {
         for (answer, danger, resume) in [("Không, vẫn bình thường", "cleared", true), ("ko có gì hết á", "cleared", true), ("không", "cleared", true),
+            ("không có gì hết. qua càng sớm càng tốt nha", "cleared", true), ("ko có gì hết, sáng mai 9h qua nha", "cleared", true), ("không có gì hết, nhà 27 Phạm Văn Chiêu Gò Vấp", "cleared", true),
+            ("qua càng sớm càng tốt nha", "unsure", false), ("không có gì hết, hôm qua có khét. qua sớm nha", "unsure", false), ("không có gì hết, nhà 27 Phạm Văn Chiêu Gò Vấp đang khét", "unsure", false),
             ("Có dấu hiệu đó", "confirmed", false), ("Mình không chắc", "unsure", false), ("có hơi nóng", "unsure", false), ("khi nào thợ tới?", "unsure", false),
             ("không nóng lắm", "unsure", false), ("không biết nữa", "unsure", false), ("không bình thường", "unsure", false), ("ko thấy bình thường", "unsure", false),
             ("không hề bình thường", "unsure", false), ("không, bình thường nha", "cleared", true)] {
@@ -2071,6 +2105,10 @@ mod tests {
         let water = read(json!({"scope": "service", "service": "water", "danger": "unclear", "danger_quote": "tê tay", "price": "now"}), tap);
         let shown = asking(tap, &water, json!([]), json!({"topic": "danger", "job": "Thay vòi bếp", "question": "Vòi có nóng, khét hay giật tê tay không?"})).unwrap();
         assert_eq!(shown["prompt"], "Chỗ đó có nóng, khét, tóe lửa, giật tê tay, mùi gas hoặc sắp rơi không?");
+        let cat = "con mèo rớt xuống khe tường kẹt rồi, cứu giùm";
+        let stuck = read(json!({"scope": "service", "service": "other", "danger": "unclear", "danger_quote": "kẹt rồi"}), cat);
+        let asked = asking(cat, &stuck, json!([]), json!({"topic": "danger", "job": "Cứu mèo kẹt trong khe tường", "question": "Chỗ đó có sao không bạn?"})).unwrap();
+        assert_eq!(asked["prompt"], "Chỗ đó có gì nguy hiểm cho người tới làm không, như điện hở, mùi gas, nứt vỡ hoặc đồ sắp rơi?");
         let dripping = "không khét không tê tay, có nước rỉ ra thôi";
         let denied = read(json!({"scope": "service", "danger": "none", "danger_quote": "không khét không tê tay"}), dripping);
         assert_eq!(noted(&task(shown["artifact"].clone()), &denied, dripping, "run-2").unwrap()["artifact"]["understanding"]["danger"], "cleared");

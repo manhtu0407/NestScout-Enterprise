@@ -650,7 +650,9 @@ impl Session {
                 merge(&mut fields, &json!({"reading": reading, "run_id": desk.run}));
                 let aside = self.rule("understanding_aside", fields.clone()).unwrap_or_default();
                 if let Some(task) = desk.tasks.get(&aside["task_id"]) {
-                    if desk.revise(&task, "paused", &words(&task["summary"]), task["artifact"].clone(), "set_aside").await?.is_err() { return Ok(self.fail("internal")); }
+                    let summary = words(&task["summary"]);
+                    let (status, summary, event) = if aside["dropped"] == true { ("cancelled", "Bạn không cần việc này nữa, chưa gửi gì cho thợ", "dropped") } else { ("paused", summary.as_str(), "set_aside") };
+                    if desk.revise(&task, status, summary, task["artifact"].clone(), event).await?.is_err() { return Ok(self.fail("internal")); }
                     *self.message.borrow_mut() = words(&aside["latest"]);
                     merge(&mut fields, &json!({"latest": aside["latest"], "tasks": desk.tasks.all()}));
                 }
