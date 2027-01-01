@@ -1045,6 +1045,23 @@ const wallUnknown = await undecided.send({ type: 'message', text: 'treo tivi 55 
   ['ask_user_choice', { question: 'Tường chỗ treo tivi là loại nào bạn?', options: ['Tường gạch/bê tông', 'Tường thạch cao', 'Không rõ, thợ xem giúp'] }],
   () => ['service_request_submit', { task_id: undecidedJob() }], 'Bạn trượt thẻ để gửi nhé.']);
 assert.deepEqual([wallUnknown.events.filter(event => event.type === 'question').length, wallUnknown.approval?.details['Địa điểm']], [0, '45 Nguyễn Oanh, Gò Vấp'], wallUnknown.text);
+const sameHome = await unlisted({ service: 'other', price: 'none' });
+const sameHomeJob = () => [...sameHome.db.tasks.keys()].at(-1);
+await sameHome.send({ type: 'message', text: 'giặt giúp em cái sofa vải, nhà 12/5 Hoàng Hoa Thám Tân Bình, 9h sáng thứ bảy' }, [
+  ['task_create', { title: 'Giặt 1 sofa vải tại nhà', kind: 'service_request', status: 'running', note: '' }],
+  () => ['service_request_draft', { task_id: sameHomeJob(), description: 'Giặt 1 sofa vải tại nhà', location: '12/5 Hoàng Hoa Thám Tân Bình', preferred_time: '9h Thứ Bảy 12/12/2026', service_id: 'sofa', missing: [] }], 'Mình đã lưu nhé.']);
+await sameHome.send({ type: 'message', text: 'thôi khỏi giặt nữa. mà dưới mái hiên có ổ ong vò vẽ bự lắm, gỡ giùm em' }, [
+  ['task_update', { task_id: sameHomeJob(), status: 'cancelled', note: 'Khách không giặt nữa' }],
+  ['task_create', { title: 'Gỡ ổ ong vò vẽ dưới mái hiên', kind: 'service_request', status: 'running', note: '' }],
+  () => ['service_request_draft', { task_id: sameHomeJob(), description: 'Gỡ ổ ong vò vẽ dưới mái hiên', location: '', preferred_time: '', service_id: 'other', missing: ['location', 'preferred_time'] }], 'Bạn muốn thợ tới lúc nào?']);
+const askedBefore = sameHome.seen.length;
+const stillHome = await sameHome.send({ type: 'message', text: 'Càng sớm càng tốt hôm nay' }, [
+  ['ask_user_choice', { question: 'Ổ ong vò vẽ dưới mái hiên nhà bạn nằm ở đâu?', options: ['Trước nhà', 'Sau nhà'] }],
+  ['ask_user_choice', { question: 'Gỡ ổ ong vẫn ở 12/5 Hoàng Hoa Thám Tân Bình phải không bạn?', options: ['Vẫn ở 12/5 Hoàng Hoa Thám Tân Bình', 'Chỗ khác'] }], 'Mình đã ghi càng sớm càng tốt, hôm nay.']);
+assert.match(sameHome.seen[askedBefore].system, /already gave this home address[^]+12\/5 Hoàng Hoa Thám Tân Bình/);
+assert.deepEqual(stillHome.events.filter(event => event.type === 'question').map(event => event.question.prompt), ['Gỡ ổ ong vẫn ở 12/5 Hoàng Hoa Thám Tân Bình phải không bạn?'], 'a home address given for another job is confirmed in one tap');
+await sameHome.send({ type: 'message', text: 'Vẫn ở 12/5 Hoàng Hoa Thám Tân Bình' }, ['Mình đã lưu địa chỉ nhé.']);
+assert.deepEqual([sameHome.db.tasks.get(sameHomeJob()).artifact.draft.location, sameHome.db.tasks.get(sameHomeJob()).artifact.draft.missing], ['12/5 Hoàng Hoa Thám Tân Bình', []]);
 const peeling = 'mà sơn xong mấy bữa bong lại thì có bảo hành ko? cuối tuần làm đc không';
 const repaint = await unlisted({ audited: input => /90 ngày với sơn/.test(input.verified_terms) ? 'allow' : 'deny commitment' });
 const promised = await repaint.send({ type: 'message', text: peeling }, ['Sơn được bảo hành 90 ngày. Cuối tuần Thứ Bảy hoặc Chủ Nhật đều còn chỗ.',

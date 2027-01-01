@@ -168,7 +168,9 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "understanding_guidance" => {
             let artifact = understanding::meant(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())
                 .map_or(Value::Null, |task| task["artifact"].clone());
-            Some(json!(understanding::guidance(&understanding::seeded(&artifact, &input["reading"], input["latest"].as_str().unwrap_or_default()), &input["reading"], input["latest"].as_str().unwrap_or_default())))
+            let artifact = understanding::seeded(&artifact, &input["reading"], input["latest"].as_str().unwrap_or_default());
+            let home = understanding::home_guidance(&input["tasks"], input["conversation"].as_str()?, &artifact);
+            Some(json!(format!("{}{home}", understanding::guidance(&artifact, &input["reading"], input["latest"].as_str().unwrap_or_default()))))
         }
         "understanding_next" => {
             let task = understanding::meant(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())?;

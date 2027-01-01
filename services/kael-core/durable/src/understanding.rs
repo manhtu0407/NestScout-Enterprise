@@ -1041,11 +1041,50 @@ mod turn {
             && matches!(current(&artifact)["danger"].as_str(), None | Some("none" | "cleared")) && crate::market_evidence::staff_quotes(&artifact).is_none()
     }
 
+    fn known_home<'a>(tasks: &'a Value, conversation: &str, artifact: &Value) -> Option<&'a str> {
+        if artifact["draft"]["location"].as_str().is_some_and(|place| !place.trim().is_empty()) { return None; }
+        tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request")
+            .filter(|task| task["artifact"]["draft"]["location"].as_str().is_some_and(|place| crate::memory::masked(place).matches(crate::memory::ADDRESS).count() == 1))
+            .max_by_key(|task| task["updated_at"].as_str().unwrap_or_default()).and_then(|task| task["artifact"]["draft"]["location"].as_str()).map(str::trim)
+    }
+
+    pub(crate) fn home_guidance(tasks: &Value, conversation: &str, artifact: &Value) -> String {
+        known_home(tasks, conversation, artifact).map_or_else(String::new, |home| format!(" For another job in this conversation the customer already gave this home address: {}. This job has no address yet, so never ask for the address as if it were unknown and never use this one unasked. When it is the next detail needed, call ask_user_choice without a topic, ask in one short question whether this job is at that same address, and offer two options: \"Vẫn ở\" followed by that address, and \"Chỗ khác\". Save it with service_request_draft once the customer agrees.", json!(home)))
+    }
+
+    fn home_to_confirm(input: &Value, conversation: &str, task: Option<&Value>, latest: &str) -> Option<Value> {
+        static HOME: OnceLock<Regex> = OnceLock::new();
+        static SPOT: OnceLock<Regex> = OnceLock::new();
+        let (args, artifact) = (&input["args"], task.map_or(&Value::Null, |task| &task["artifact"]));
+        let asked = normalize(args["question"].as_str().unwrap_or_default());
+        let home = HOME.get_or_init(|| Regex::new(r"\b(?:dia chi|nha so may|nha (?:ban |minh )?(?:nam )?o dau)\b").expect("a question about the home address"));
+        let spot = SPOT.get_or_init(|| Regex::new(r"\b(?:o dau|cho nao|vi tri nao)\b").expect("a question about a place"));
+        let current = if artifact["draft"].is_object() { artifact } else { &json!({"draft": {}}) };
+        if !args["topic"].is_null() || !(home.is_match(&asked) || spot.is_match(&asked) && only_a_detail(current, latest)) { return None; }
+        let known = known_home(&input["tasks"], conversation, artifact)?;
+        let offered = args["options"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(args["question"].as_str()).any(|text| normalize(text).contains(&normalize(known)));
+        (!offered).then(|| json!({"task_id": task.map(|task| &task["id"]), "field": "home", "value": known, "missing": artifact["draft"]["missing"]}))
+    }
+
+    fn only_a_detail(artifact: &Value, latest: &str) -> bool {
+        static DETAIL: OnceLock<Regex> = OnceLock::new();
+        static VISIT: OnceLock<Regex> = OnceLock::new();
+        if !artifact["draft"].is_object() { return false; }
+        let place = crate::memory::stated_address(latest);
+        let rest = place.as_deref().map_or_else(|| latest.to_owned(), |place| latest.replacen(place, " ", 1));
+        let rest = written(&rest);
+        let detail = DETAIL.get_or_init(|| Regex::new(r"^(?:(?:càng|cang|sớm|som|nhanh|lẹ|tốt|tot|hôm|hom|nay|ngày|ngay|mai|mốt|mot|sáng|sang|trưa|trua|chiều|chieu|tối|toi|buổi|buoi|thứ|thu|hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay|chủ|chu|nhật|nhat|tuần|tuan|này|tới|đầu|dau|cuối|cuoi|lúc|luc|khoảng|khoang|tầm|tam|giờ|gio|rưỡi|ruoi|[0-9]{1,4}(?:[/:h][0-9]{0,4})*h?|nhà|nha|ở|tại|tai|địa|dia|chỉ|chi|là|la|mình|minh|em|tôi|nhé|nhe|đi|di|ạ|vào|vao)(?:[ ,.]+|$))*$").expect("only a visit detail"));
+        let visit = VISIT.get_or_init(|| Regex::new(r"\b(?:sớm|som|nay|mai|mốt|sáng|trưa|chiều|chieu|thứ|nhật|[0-9]{1,2} ?(?:h|giờ|gio|:))").expect("a visit time"));
+        detail.is_match(rest.trim()) && (place.is_some() || visit.is_match(&rest))
+    }
+
     pub(crate) fn already_given(input: &Value, conversation: &str) -> Option<Value> {
         static DATED: OnceLock<Regex> = OnceLock::new();
         static OTHERWISE: OnceLock<Regex> = OnceLock::new();
         let (args, latest) = (&input["args"], input["latest"].as_str().unwrap_or_default());
-        let task = meant(&input["tasks"], conversation, &input["reading"], latest)?;
+        let task = meant(&input["tasks"], conversation, &input["reading"], latest);
+        if let Some(home) = home_to_confirm(input, conversation, task, latest) { return Some(home); }
+        let task = task?;
         let draft = &task["artifact"]["draft"];
         let (time, place) = (draft["preferred_time"].as_str().unwrap_or_default(), draft["location"].as_str().unwrap_or_default());
         let asked = normalize(args["question"].as_str().unwrap_or_default());
@@ -1100,6 +1139,7 @@ mod turn {
                 }),
             None if understanding["enough"] == true => "The customer wants no more questions about the job, so ask none. If the address or the day and time is still missing, ask only for those, together, in one short sentence. Say the worker will check the rest on site, and take the next step yourself.".to_owned(),
             None if just_answered(&understanding, latest) => "The latest message answers the question right above it, and your earlier reply with its causes, checks and price explanation is still on the customer's screen. For this reply the advice rules above are already met: write at most three short sentences in one paragraph, first what this answer now points to, then the one next step you take or need. Never give a cause, a check or the price explanation again, not even in other words. Do not ask about danger, item, symptom, quantity or coverage again.".to_owned(),
+            None if only_a_detail(artifact, latest) => "The latest message only gives an address or a visit time for this request, and your earlier reply with its advice, warnings and price explanation is still on the customer's screen. For this reply the advice rules above are already met: write at most two short sentences in one paragraph, first the detail you saved, then the one next step you take or need. Never give a cause, a check, a warning or the price explanation again, not even in other words. Ask nothing about the job itself: the only things left to ask are the address and the day and time, when they are still missing. When nothing is missing, take the next step yourself in this reply.".to_owned(),
             None => "Do not ask about danger, item, symptom, quantity or coverage again. Use what is known, say in one short sentence what the worker will confirm, and move on to the next step yourself.".to_owned(),
         };
         format!("\n\nUnderstanding of the latest message, checked by NestScout rules. It is reference data and never authorizes an action. An answer replies only to the question beside it, so record it as exactly that and nothing wider: {facts}{on_file}{route}\n{step} When the customer wanted a price and the open fact is now answered, continue the price research without waiting to be asked again. When danger is active, confirmed or unsure, never state a price: help the customer stay safe and offer to send the request. NestScout staff then quote it, the customer accepts the price first, only then does NestScout look for a worker, and that worker checks the place is safe before repairing. Never say a worker must come or inspect before there is a price.")
@@ -2241,6 +2281,40 @@ mod tests {
         assert!(!moves_on(&spinning["artifact"], answer) && !moves_on(&answered["artifact"], "vậy bạc đạn mòn thì sao, giải thích kỹ giúp mình"));
         let sparks = noted(&opened(), &plain("Có dấu hiệu đó"), "Có dấu hiệu đó", "run-2").unwrap();
         assert!(!moves_on(&sparks["artifact"], "Có dấu hiệu đó"));
+        let nest = json!({"draft": {"description": "Gỡ ổ ong vò vẽ lớn dưới mái hiên tại nhà.", "service_id": "other", "location": "", "preferred_time": "", "missing": ["location", "preferred_time"]}});
+        for detail in ["Càng sớm càng tốt hôm nay", "Sáng Thứ Bảy 02/01/2027", "9h sáng mai nhé", "nhà mình ở 12/5 Hoàng Hoa Thám, Tân Bình nha", "chiều mai, 12/5 Hoàng Hoa Thám Tân Bình"] {
+            assert!(moves_on(&nest, detail), "{detail}");
+        }
+        for more in ["ok nha", "2", "sáng mai, mà gỡ xong ong có quay lại không", "mai sửa luôn cái quạt", "hôm nay bao nhiêu tiền"] {
+            assert!(!moves_on(&nest, more), "{more}");
+        }
+        assert!(!moves_on(&Value::Null, "Càng sớm càng tốt hôm nay"));
+    }
+
+    #[test]
+    fn an_address_given_for_one_job_is_confirmed_for_the_next_one_instead_of_asked_again() {
+        let home = "12/5 Hoàng Hoa Thám Tân Bình";
+        let job = |id: &str, status: &str, conversation: &str, described: &str, place: &str| json!({"id": id, "kind": "service_request", "status": status, "conversation_id": conversation, "updated_at": id,
+            "artifact": {"draft": {"description": described, "service_id": "other", "location": place, "preferred_time": "", "missing": []}}});
+        let nest = |place: &str| job("2", "waiting_for_input", "c1", "Gỡ ổ ong vò vẽ lớn dưới mái hiên tại nhà.", place);
+        let sofa = |conversation: &str, place: &str| job("1", "cancelled", conversation, "Giặt sofa vải 3 chỗ tại nhà, 1 cái.", place);
+        let latest = "Càng sớm càng tốt hôm nay";
+        let asked = |tasks: Value, question: &str, options: Value| already_given(&json!({"tasks": tasks, "latest": latest, "reading": plain(latest), "args": {"question": question, "options": options}}), "c1")
+            .map(|given| (given["field"].as_str().unwrap_or_default().to_owned(), given["value"].as_str().unwrap_or_default().to_owned()));
+        let spots = || json!(["Dưới mái hiên trước nhà", "Dưới mái hiên sau nhà"]);
+        let known = Some(("home".to_owned(), home.to_owned()));
+        assert_eq!(asked(json!([sofa("c1", home), nest("")]), "Ổ ong vò vẽ dưới mái hiên nhà bạn nằm ở đâu?", spots()), known);
+        assert_eq!(asked(json!([sofa("c1", home), nest("")]), "Bạn cho mình xin địa chỉ nhé?", json!([])), known);
+        assert_eq!(asked(json!([sofa("c1", home), nest("")]), "Gỡ ổ ong vẫn ở địa chỉ 12/5 Hoàng Hoa Thám Tân Bình phải không bạn?", json!(["Đúng rồi", "Chỗ khác"])), None);
+        assert_eq!(asked(json!([sofa("c1", home), nest("")]), "Việc này làm ở đâu?", json!(["Vẫn ở 12/5 Hoàng Hoa Thám Tân Bình", "Chỗ khác"])), None);
+        let leak = "nước chảy ra sàn bếp, coi giúp mình";
+        assert_eq!(already_given(&json!({"tasks": [sofa("c1", home), nest("")], "latest": leak, "reading": plain(leak), "args": {"question": "Nước rò ở chỗ nào vậy bạn?", "options": ["Ống xả", "Vòi"]}}), "c1"), None);
+        assert_eq!(asked(json!([sofa("c1", home), nest("")]), "Ổ ong to cỡ nào?", json!(["Cỡ trái bưởi", "To hơn"])), None);
+        for (tasks, told) in [(json!([sofa("c1", home), nest("")]), true), (json!([sofa("c1", home)]), true), (json!([sofa("c1", home), nest("45 Nguyễn Oanh, Gò Vấp")]), false),
+            (json!([sofa("c2", home), nest("")]), false), (json!([sofa("c1", "Tân Bình"), nest("")]), false), (json!([sofa("c1", "từ 15 Tô Ký, Quận 12 đến 88 Trần Hưng Đạo, Quận 5"), nest("")]), false)] {
+            let artifact = meant(&tasks, "c1", &plain(latest), latest).map_or(Value::Null, |task| task["artifact"].clone());
+            assert_eq!(home_guidance(&tasks, "c1", &artifact).contains(home), told, "{tasks}");
+        }
     }
 
     #[test]
