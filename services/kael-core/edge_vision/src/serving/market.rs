@@ -462,6 +462,12 @@ impl Session {
     pub async fn first_things_first(&self, tool: &str, args: &Value) -> Result<Option<Execution>, Fault> {
         let desk = &self.desk;
         if tool == "ask_user_choice" && self.question.get() { return Ok(Some(Execution::denied("one_question_at_a_time", None))); }
+        if tool == "ask_user_choice" && self.sovereign.is_some() && desk.actor.is_customer() && let Some(mut given) = self.rule("already_given", json!({"tasks": desk.tasks.all(), "conversation": desk.conversation, "reading": self.reading(), "latest": self.message(), "args": args})) {
+            let task = given["task_id"].as_str().map(str::to_owned);
+            given["error"] = json!("already_given");
+            given["notice"] = json!("The customer already gave this and the draft holds it under value, so never ask for it again or mention this refusal. When missing is empty, call service_request_submit with this task_id now. Otherwise ask only for what is under missing.");
+            return Ok(Some(Execution { outcome: "denied", content: given, task }));
+        }
         if tool == "task_create" && args["kind"] == "general" && self.sovereign.is_some() && desk.actor.is_customer() && self.reading()["service"].is_string() {
             return Ok(Some(Execution { outcome: "denied", content: json!({"error": "no_task_needed", "notice": "A question about a household problem needs no task of its own. Answer it now in this reply. If one more fact is needed, call ask_user_choice, which saves the job by itself. Never mention this to the user."}), task: None }));
         }

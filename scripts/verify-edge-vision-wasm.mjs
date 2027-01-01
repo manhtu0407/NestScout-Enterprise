@@ -986,6 +986,14 @@ assert.deepEqual([lockTask.artifact.draft.description, lockTask.artifact.draft.s
 await stuckLock.send({ type: 'message', text: 'nhà 25 Lý Thường Kiệt quận 10 nha' }, [
   ['service_request_draft', { task_id: lockTask.id, description: 'Sửa 1 khóa cửa chính bị kẹt', location: '25 Lý Thường Kiệt, quận 10', preferred_time: '', service_id: 'minor-repair', missing: [] }], 'Mình đã lưu địa chỉ nhé.']);
 assert.equal(stuckLock.db.tasks.get(lockTask.id).summary, 'Bản nháp còn thiếu: preferred_time');
+const flooded = await unlisted({ service: 'water', price: 'none' });
+const floodedJob = () => [...flooded.db.tasks.keys()].at(-1);
+const comeSoon = await flooded.send({ type: 'message', text: 'ống nước dưới bồn rửa chén bị bể, nhà mình 88 Nguyễn Trãi quận 5, cần thợ qua càng sớm càng tốt' }, [
+  ['task_create', { title: 'Ống nước dưới bồn rửa chén bị bể', kind: 'service_request', status: 'running', note: '' }],
+  () => ['service_request_draft', { task_id: floodedJob(), description: 'Ống nước dưới bồn rửa chén bị bể', location: '88 Nguyễn Trãi, quận 5', preferred_time: 'Càng sớm càng tốt', service_id: 'water', missing: [] }],
+  ['ask_user_choice', { question: 'Bạn muốn thợ qua vào lúc nào?', options: [], allow_date: true }],
+  () => ['service_request_submit', { task_id: floodedJob() }], 'Bạn trượt thẻ để gửi nhé.']);
+assert.deepEqual([comeSoon.events.filter(event => event.type === 'question').length, comeSoon.approval?.details['Thời gian mong muốn'], flooded.db.tasks.size], [0, 'Càng sớm càng tốt', 1], 'a visit time the customer already gave is never asked for again and the card opens in the same turn');
 const peeling = 'mà sơn xong mấy bữa bong lại thì có bảo hành ko? cuối tuần làm đc không';
 const repaint = await unlisted({ audited: input => /90 ngày với sơn/.test(input.verified_terms) ? 'allow' : 'deny commitment' });
 const promised = await repaint.send({ type: 'message', text: peeling }, ['Sơn được bảo hành 90 ngày. Cuối tuần Thứ Bảy hoặc Chủ Nhật đều còn chỗ.',

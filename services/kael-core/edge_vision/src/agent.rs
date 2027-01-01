@@ -174,6 +174,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let task = understanding::meant(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())?;
             understanding::next(&task["artifact"], &input["reading"]).map(|topic| json!(topic))
         }
+        "already_given" => understanding::already_given(input, input["conversation"].as_str()?),
         "own_records" => Some(json!(understanding::own_records(input["latest"].as_str()?, input["mode"].as_str()?))),
         "next_step" => Some(json!(understanding::next_step(&input["tasks"], input["conversation"].as_str()?, input["mode"].as_str()?, input["english"] == true))),
         "understanding_ask" => Some(understanding::ask(input, input["conversation"].as_str()?, input["run_id"].as_str()?)

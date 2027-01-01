@@ -1017,6 +1017,24 @@ mod turn {
         empty("location") && crate::memory::masked(latest).contains(crate::memory::ADDRESS) || empty("preferred_time") && hour.is_match(&written(latest))
     }
 
+    pub(crate) fn already_given(input: &Value, conversation: &str) -> Option<Value> {
+        static DATED: OnceLock<Regex> = OnceLock::new();
+        static OTHERWISE: OnceLock<Regex> = OnceLock::new();
+        static WHEN: OnceLock<Regex> = OnceLock::new();
+        let (args, latest) = (&input["args"], input["latest"].as_str().unwrap_or_default());
+        let task = meant(&input["tasks"], conversation, &input["reading"], latest)?;
+        let draft = &task["artifact"]["draft"];
+        let (time, place) = (draft["preferred_time"].as_str().unwrap_or_default(), draft["location"].as_str().unwrap_or_default());
+        let asked = normalize(args["question"].as_str().unwrap_or_default());
+        let when = WHEN.get_or_init(|| Regex::new(r"\b(?:tho|hen|ghe|qua|den|toi)\b.*\b(?:luc|khi|ngay|hom|buoi|gio|may) (?:nao|gio|may)\b").expect("a question about the visit"));
+        let otherwise = OTHERWISE.get_or_init(|| Regex::new(r"\b(?:dời|hẹn lại|(?:đổi|chọn|chỉnh|sửa)(?: lại)? (?:lịch|giờ|hẹn|ngày|buổi)|(?:hôm|ngày|giờ|lúc|bữa|buổi|khi) khác|bận|kẹt|(?:sớm|trễ|muộn) hơn|chưa (?:biết|chắc|chốt)|doi (?:lai )?(?:lich|gio|hen|ngay)|hen lai|(?:hom|ngay|gio|luc|bua|buoi|khi) khac|chua (?:biet|chac|chot))\b").expect("a visit the customer wants moved"));
+        let dated = DATED.get_or_init(|| Regex::new(r"\b[0-9]{1,2}/[0-9]{1,2}\b").expect("a calendar day"));
+        let settled = names_an_hour(time) && dated.is_match(time) || soonest(&written(time)).is_some();
+        let given = if (args["allow_date"] == true || when.is_match(&asked)) && settled && !otherwise.is_match(&written(latest)) { ("preferred_time", time) }
+            else if has_phrase(&asked, "dia chi") && crate::memory::masked(place).contains(crate::memory::ADDRESS) { ("location", place) } else { return None; };
+        Some(json!({"task_id": task["id"], "field": given.0, "value": given.1, "missing": draft["missing"]}))
+    }
+
     pub(crate) fn job_words(input: &Value, conversation: &str) -> String {
         let (reading, latest) = (&input["reading"], input["latest"].as_str().unwrap_or_default());
         let draft = meant(&input["tasks"], conversation, reading, latest).and_then(|task| task["artifact"]["draft"]["description"].as_str()).unwrap_or_default();
@@ -1412,6 +1430,26 @@ mod tests {
 
     fn steering(service: Option<&str>, aside: Option<&str>, back: Option<&str>, latest: &str) -> Value {
         read(json!({"scope": "service", "service": service, "danger": "none", "price": "none", "ask": [], "aside": aside, "back": back}), latest)
+    }
+
+    #[test]
+    fn a_visit_time_or_address_already_on_the_draft_is_never_asked_for_again() {
+        let asked = |time: &str, place: &str, latest: &str, args: Value| {
+            let job = json!([{"id": "t1", "kind": "service_request", "status": "running", "conversation_id": "c1", "updated_at": "1",
+                "artifact": {"draft": {"description": "Ống nước dưới bồn rửa chén bị bể", "service_id": "water", "location": place, "preferred_time": time, "missing": []}}}]);
+            already_given(&json!({"tasks": job, "latest": latest, "reading": plain(latest), "args": args}), "c1").map(|given| given["field"].as_str().unwrap_or_default().to_owned())
+        };
+        let (home, urgent) = ("88 Nguyễn Trãi, quận 5", "ống nước bị bể, nhà mình 88 Nguyễn Trãi quận 5, cần thợ qua càng sớm càng tốt");
+        let calendar = || json!({"question": "Bạn muốn thợ qua vào lúc nào?", "allow_date": true});
+        let time = Some("preferred_time".to_owned());
+        assert_eq!(asked("Càng sớm càng tốt", home, urgent, calendar()), time);
+        assert_eq!(asked("9h Thứ Bảy 09/01/2027", home, "ống nước bị bể", json!({"question": "Thợ qua lúc mấy giờ bạn?", "options": ["Sáng", "Chiều"]})), time);
+        assert_eq!(asked("", home, urgent, json!({"question": "Cho mình xin địa chỉ nhé?", "options": ["Nhà cũ"]})), Some("location".to_owned()));
+        for (time, latest) in [("", urgent), ("Thứ Bảy 09/01/2027", "ống nước bị bể"), ("9h", "ống nước bị bể"), ("9h Thứ Bảy 09/01/2027", "cho mình đổi ngày khác nha"), ("Càng sớm càng tốt", "hôm nay mình bận rồi")] {
+            assert_eq!(asked(time, home, latest, calendar()), None, "{time} {latest}");
+        }
+        assert_eq!(asked("Càng sớm càng tốt", "quận 5", urgent, json!({"question": "Địa chỉ cụ thể ở đâu bạn?", "options": ["Nhà cũ"]})), None);
+        assert_eq!(asked("Càng sớm càng tốt", home, urgent, json!({"question": "Ống bằng nhựa hay inox?", "options": ["Nhựa", "Inox"]})), None);
     }
 
     #[test]
