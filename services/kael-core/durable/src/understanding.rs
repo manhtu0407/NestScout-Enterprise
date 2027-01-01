@@ -1067,6 +1067,34 @@ mod turn {
             .max_by_key(|task| task["updated_at"].as_str().unwrap_or_default()).and_then(|task| task["artifact"]["draft"]["location"].as_str()).map(str::trim)
     }
 
+    pub(crate) fn request_beside(input: &Value, conversation: &str) -> Option<String> {
+        static ASKS: OnceLock<Regex> = OnceLock::new();
+        static NEEDED: OnceLock<Regex> = OnceLock::new();
+        let (text, reading) = (input["text"].as_str()?, &input["reading"]);
+        if reading["danger"].as_str().is_some_and(|danger| danger != "none") { return None; }
+        let (tasks, english) = (&input["tasks"], input["english"] == true);
+        let task = open_drafts(tasks, conversation).into_iter().filter(|task| next(&task["artifact"], reading).is_none() && waiting(&task["artifact"]).is_none_or(|asked| asked["topic"] != "danger"))
+            .max_by_key(|task| task["updated_at"].as_str().unwrap_or_default())?;
+        let draft = &task["artifact"]["draft"];
+        let needs = |field: &str| draft["missing"].as_array().is_some_and(|missing| missing.iter().any(|entry| entry == field)) && draft[field].as_str().is_none_or(|value| value.trim().is_empty());
+        let (place, time) = (needs("location"), needs("preferred_time"));
+        let title = task["title"].as_str().map(str::trim).filter(|title| !title.is_empty() && !title.contains(['"', '\n']))?;
+        if !place && !time { return None; }
+        let asks = ASKS.get_or_init(|| Regex::new(r"\?\s*$|\b(?:cho (?:mình|kael|em)|nhắn|bổ sung|còn thiếu|cần bạn|chỉ cần|còn cần|let me know|tell me|send me|still need)\b").expect("a detail asked for"));
+        let needed = NEEDED.get_or_init(|| Regex::new(r"\b(?:địa chỉ|ở đâu|chỗ nào|nơi|giờ|ngày|buổi|khi nào|lúc nào|bao giờ|thời gian|address|where|when|time|day)\b").expect("an address or a time"));
+        if written(text).split_inclusive(['.', '!', '?', '\n']).any(|sentence| asks.is_match(sentence) && needed.is_match(sentence)) { return None; }
+        let home = known_home(tasks, conversation, &task["artifact"]).filter(|_| place);
+        let line = match (home, time, english) {
+            (Some(home), true, false) => format!("Còn yêu cầu \"{title}\": bạn vẫn làm ở {home}, và muốn thợ tới khi nào?"),
+            (Some(home), false, false) => format!("Còn yêu cầu \"{title}\": bạn vẫn làm ở {home} phải không?"),
+            (None, _, false) => format!("Còn yêu cầu \"{title}\": bạn {} nhé?", match (place, time) { (true, true) => "cho mình địa chỉ và giờ muốn thợ tới", (true, false) => "cho mình địa chỉ", _ => "muốn thợ tới khi nào, cho mình biết" }),
+            (Some(home), true, true) => format!("About your request \"{title}\": is it still at {home}, and when should the worker come?"),
+            (Some(home), false, true) => format!("About your request \"{title}\": is it still at {home}?"),
+            (None, _, true) => format!("About your request \"{title}\": {}?", match (place, time) { (true, true) => "what is the address, and when should the worker come", (true, false) => "what is the address", _ => "when should the worker come" }),
+        };
+        (!input["before"].as_str().unwrap_or_default().contains(&line)).then_some(line)
+    }
+
     pub(crate) fn home_guidance(tasks: &Value, conversation: &str, artifact: &Value) -> String {
         known_home(tasks, conversation, artifact).map_or_else(String::new, |home| format!(" For another job in this conversation the customer already gave this home address: {}. This job has no address yet, so never ask for the address as if it were unknown and never use this one unasked. When it is the next detail needed, call ask_user_choice without a topic, ask in one short question whether this job is at that same address, and offer two options: \"Vẫn ở\" followed by that address, and \"Chỗ khác\". Save it with service_request_draft once the customer agrees.", json!(home)))
     }
@@ -1540,6 +1568,27 @@ mod tests {
             assert!(time.contains("still needs only the day and time.") && time.contains("the one for the day and time, through ask_user_choice"), "{latest}");
             assert!(told(&request(json!(["location", "preferred_time"]), false)).contains("still needs only the address and the day and time. "), "{latest}");
             assert!(!told(&request(json!([]), false)).contains("still needs only") && !told(&request(json!(["preferred_time"]), true)).contains("still needs only"), "{latest}");
+        }
+    }
+
+    #[test]
+    fn a_reply_about_something_else_asks_once_for_what_the_open_request_still_needs() {
+        let shelf = |missing: Value| json!({"id": "t1", "conversation_id": "c1", "kind": "service_request", "status": "waiting_for_input", "title": "Lắp ráp kệ sách mới mua, 1 cái", "updated_at": "2027-01-01T10:00:00Z",
+            "artifact": {"draft": {"description": "Lắp ráp kệ sách mới mua, 1 cái.", "service_id": "minor-repair", "location": if missing.as_array().unwrap().contains(&json!("location")) { "" } else { "8 Nguyễn Trãi" }, "preferred_time": "", "missing": missing}}});
+        let tree = json!({"id": "t0", "conversation_id": "c1", "kind": "service_request", "status": "cancelled", "title": "Cưa nhánh xoài", "updated_at": "2027-01-01T09:00:00Z", "artifact": {"draft": {"description": "Cưa nhánh xoài", "location": "88 Lê Đức Thọ, Gò Vấp", "missing": []}}});
+        let calm = json!({"danger": "none", "service": "other"});
+        let about = "Đơn chuyển trọ đã gửi và hiện chưa có giá.\n\nNếu muốn bỏ đơn, bạn nhắn mình và mình mở phiếu hủy.";
+        let beside = |tasks: Value, reading: &Value, text: &str, before: &str| request_beside(&json!({"tasks": tasks, "reading": reading, "text": text, "before": before}), "c1");
+        let both = json!(["location", "preferred_time"]);
+        assert_eq!(beside(json!([shelf(both.clone())]), &calm, about, "").unwrap(), "Còn yêu cầu \"Lắp ráp kệ sách mới mua, 1 cái\": bạn cho mình địa chỉ và giờ muốn thợ tới nhé?");
+        let home = beside(json!([tree, shelf(both.clone())]), &calm, about, "").unwrap();
+        assert_eq!(home, "Còn yêu cầu \"Lắp ráp kệ sách mới mua, 1 cái\": bạn vẫn làm ở 88 Lê Đức Thọ, Gò Vấp, và muốn thợ tới khi nào?");
+        assert_eq!(beside(json!([shelf(json!(["preferred_time"]))]), &calm, about, "").unwrap(), "Còn yêu cầu \"Lắp ráp kệ sách mới mua, 1 cái\": bạn muốn thợ tới khi nào, cho mình biết nhé?");
+        assert!(beside(json!([tree, shelf(both.clone())]), &calm, about, &format!("Chào bạn.\n\n{home}")).is_none(), "never the same line twice in a row");
+        assert!(beside(json!([shelf(json!([]))]), &calm, about, "").is_none() && beside(json!([tree]), &calm, about, "").is_none());
+        assert!(beside(json!([shelf(both.clone())]), &json!({"danger": "active"}), about, "").is_none(), "safety comes first");
+        for asked in ["Mình chỉ cần bạn cho biết địa chỉ và giờ muốn thợ qua.", "Bạn muốn thợ tới khi nào?", "Kệ sách còn thiếu địa chỉ."] {
+            assert!(beside(json!([shelf(both.clone())]), &calm, asked, "").is_none(), "{asked}");
         }
     }
 

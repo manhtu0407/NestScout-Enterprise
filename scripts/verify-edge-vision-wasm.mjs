@@ -1528,11 +1528,16 @@ assert.deepEqual([backToTap.last.type, sideBranch.task().status, sideBranch.task
 assert.deepEqual(sideBranch.task().artifact.understanding.asked.map(asked => [asked.topic, asked.state]), [['symptom', 'waiting']]);
 const givesUp = 'à thôi vòi bếp để em tự thay, con mèo rớt xuống khe tường kẹt rồi, có ai qua cứu giùm ko';
 const noLonger = await openChat({ judge: readAs({ 'Hẹn thợ sang coi giúp mình': { scope: 'service', service: 'water', danger: 'none', price: 'none', ask: ['symptom'] },
-  [givesUp]: { scope: 'service', service: 'other', danger: 'none', price: 'none', ask: [], aside: 'thôi vòi bếp để em tự thay' } }) });
+  [givesUp]: { scope: 'service', service: 'other', danger: 'none', price: 'none', ask: [], aside: 'thôi vòi bếp để em tự thay' },
+  'thợ trễ hẹn có bị phạt ko': { scope: 'service', service: null, danger: 'none', price: 'none', ask: [] } }) });
 await noLonger.send({ type: 'message', text: 'Hẹn thợ sang coi giúp mình' }, [tapQuestion, 'Bạn trả lời giúp Kael nhé.']);
 const rescue = await noLonger.send({ type: 'message', text: givesUp }, [['task_create', { title: 'Con mèo nhà khách rớt khe tường', kind: 'service_request', status: 'running', note: '' }],
   ['ask_user_choice', { question: 'Bạn muốn thợ qua cứu mèo khi nào?', options: ['Hôm nay', 'Sáng mai'] }], 'Mình bỏ việc vòi bếp và soạn yêu cầu cứu mèo cho bạn.\n\nKhi nào qua được vậy bạn?']);
 assert.deepEqual([[...noLonger.db.tasks.values()].at(-1).title, rescue.text], ['Con mèo rớt khe tường', 'Mình bỏ việc vòi bếp và soạn yêu cầu cứu mèo cho bạn.'], 'the customer reads one question and is never named as somebody else');
+await noLonger.send({ type: 'message', text: '9 Lý Thường Kiệt quận 10' }, [() => ['service_request_draft', { task_id: [...noLonger.db.tasks.keys()].at(-1), description: 'Con mèo rớt khe tường, cần người cứu', location: '9 Lý Thường Kiệt quận 10', preferred_time: '', service_id: 'other', missing: ['preferred_time'] }], 'Mình đã lưu địa chỉ. Bạn muốn thợ tới khi nào?']);
+const reminded = ['Điều khoản không đặt khoản phạt cho thợ trễ hẹn.', 'Còn yêu cầu "Con mèo rớt khe tường, cần người cứu": bạn muốn thợ tới khi nào, cho mình biết nhé?'];
+assert.equal((await noLonger.send({ type: 'message', text: 'thợ trễ hẹn có bị phạt ko' }, [reminded[0]])).text, reminded.join('\n\n'), 'a side question ends with what the open request still needs');
+assert.equal((await noLonger.send({ type: 'message', text: 'thợ trễ hẹn có bị phạt ko' }, [reminded[0]])).text, reminded[0], 'the reminder is not repeated twice in a row');
 assert.deepEqual([noLonger.task().status, noLonger.task().summary], ['cancelled', 'Bạn không cần việc này nữa, chưa gửi gì cho thợ'], 'a job the customer will do alone is dropped, not kept waiting');
 const heldBack = 'khoan gửi vòi bếp, để tối mình hỏi vợ đã. mà bên bạn có nhận chuyển nhà trọ không';
 const heldCard = await openChat({ features: null, judge: readAs({ [heldBack]: { scope: 'service', service: 'other', danger: 'none', price: 'none', ask: [], aside: 'khoan gửi vòi bếp, để tối mình hỏi vợ đã' } }) });

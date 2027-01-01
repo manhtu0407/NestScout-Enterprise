@@ -192,6 +192,7 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "own_draft" => Some(understanding::meant(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str().unwrap_or_default())?.clone()),
         "without_steps" => Some(json!(crate::phrasing::without_steps(input["text"].as_str()?))),
         "complete_beside_a_question" => Some(json!(crate::phrasing::complete_beside_a_question(input["text"].as_str()?) && !understanding::unsaved(&input["artifact"], input["latest"].as_str()?))),
+        "request_beside" => Some(json!(understanding::request_beside(input, input["conversation"].as_str()?)?)),
         "arrival_beside" => Some(json!(understanding::arrival_beside(input)?)),
         "sent_already" => Some(json!(understanding::sent_already(input))),
         "replaced_orders" => Some(json!(understanding::replaced_orders(input))),
