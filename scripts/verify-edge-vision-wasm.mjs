@@ -1051,7 +1051,10 @@ assert.ok(shifted.approval.details['Thay cho đơn'].startsWith(`${ownCode}. Đ�
 const swapped = await slide(shifted);
 assert.match(swapped.text, new RegExp(`mã đơn ${revokedCode}[^]*thay cho đơn cũ \\(mã đơn ${ownCode}\\); đơn cũ đã được hủy`));
 assert.deepEqual(board.map(order => Boolean(order.cancelled_at)), [true, false], 'one job never stays open as two orders');
-const shiftedLate = await resent.send({ type: 'message', text: 'dời lại 4h chiều giùm mình luôn' }, sendAgain({ preferred_time: '16h Chủ Nhật 13/12/2026' }, 'Bạn trượt thẻ để đổi sang 4h chiều nhé.'));
+const shiftedLate = await resent.send({ type: 'message', text: 'à quên, nhà có chó nữa á' }, [
+  ['task_create', { title: 'Bổ sung thông tin nhà có chó', kind: 'workflow_action', status: 'running', note: '' }],
+  ...sendAgain({ description: `${washer.description}. Máy LG 9kg cửa trước. Nhà có chó`, preferred_time: '14h Chủ Nhật 13/12/2026' }, 'Mình thêm vào rồi, bạn trượt thẻ để thay đơn nhé.')]);
+assert.deepEqual([[...resent.db.tasks.values()].every(task => task.kind === 'service_request'), shiftedLate.approval?.details['Thay cho đơn'].startsWith(revokedCode), /Nhà có chó/.test(shiftedLate.approval?.details['Mô tả'])], [true, true, true], 'a forgotten detail goes into the sent order, never into a task with no next step');
 board[1].state = 'assigned';
 const taken = await slide(shiftedLate);
 assert.match(taken.text, /^Chưa gửi lại được vì vừa có thợ nhận đơn cũ/);

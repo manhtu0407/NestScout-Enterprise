@@ -411,7 +411,7 @@ impl Session {
             if open.len() > 1 { return refused("which_order_changes", "Nothing was saved. More than one open order is for this job. Ask in one short question which one changes, naming each by its time or address.", &open); }
             return Ok(Ok(Some((*order).clone())));
         }
-        if requests && !taken.is_empty() && self.holds("changes_a_sent_order", latest) { return refused("worker_already_took_it", "Nothing was saved. A worker already took this order, so its time changes only with their agreement: read customer_requests, use a workflow_action task and call job_change_request.", &taken); }
+        if requests && !taken.is_empty() && self.holds("changes_a_sent_order", latest) { return refused("worker_already_took_it", "Nothing was saved. A worker already took this order, so its time changes only with their agreement: read customer_requests, use a workflow_action task and call job_change_request. Any other detail cannot be passed on to that worker, so say so plainly.", &taken); }
         Ok(if requests { self.sent_already(&args["title"], false).map_or(Ok(None), Err) } else { Ok(None) })
     }
 
