@@ -1079,6 +1079,9 @@ impl Session {
         }
         if let Some(refused) = self.first_things_first(tool.id, args).await? { return Ok(refused); }
         let sovereign = self.sovereign.is_some();
+        let replaced = if tool.id == "task_create" && sovereign && self.desk.actor.is_customer() && matches!(args["kind"].as_str(), Some("service_request" | "workflow_action")) {
+            match self.replaced(args).await? { Ok(replaced) => replaced, Err(refused) => return Ok(refused) }
+        } else { None };
         match tool.id {
             "ask_user_choice" if sovereign && args["topic"].is_string() => self.ask(args).await,
             "service_request_photos" => self.show_photos(args).await,
@@ -1087,7 +1090,11 @@ impl Session {
             "price_estimate_preview" if sovereign => self.estimate_market(args).await,
             "task_create" if sovereign && args["kind"] == "service_request" && self.desk.actor.is_customer() => {
                 let artifact = self.rule("open_draft", json!({"title": args["title"], "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).filter(|artifact| artifact["draft"].is_object()).map(scheduled);
-                self.desk.open(args, artifact.unwrap_or_else(|| json!({"effect_required": true}))).await
+                let artifact = artifact.unwrap_or_else(|| json!({"effect_required": true}));
+                let Some(order) = replaced else { return self.desk.open(args, artifact).await };
+                let mut opened = self.desk.open(args, self.rule("carried_over", json!({"artifact": artifact, "tasks": self.desk.tasks.all(), "order": order})).ok_or(Fault::Broken("replacement_unavailable"))?).await?;
+                if opened.succeeded() { opened.content["notice"] = json!(format!("This request replaces the order already sent, {}. Save the whole corrected request with service_request_draft, then call service_request_submit in this same reply. The old order is cancelled only when the customer slides that card.", text_or(&order["order_reference"], "without a code"))); }
+                Ok(opened)
             }
             id => self.desk.execute(id, args, &|artifact, draft| if sovereign { self.rule("revise_draft", json!({"artifact": artifact, "draft": draft, "tasks": self.desk.tasks.all(), "conversation": self.desk.conversation, "reading": self.reading(), "latest": self.message()})).map(scheduled) } else {
                 let mut artifact = artifact.clone();

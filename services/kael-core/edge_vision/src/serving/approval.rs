@@ -11,7 +11,7 @@ use super::runtime::Outcome;
 use super::store::{Fault, Store};
 use super::text::{clip, text_or};
 use super::tools::{Actor, confirmable};
-use super::workflow::{Effect, perform, pricing_allowed, record_visit};
+use super::workflow::{Effect, perform, pricing_allowed, record_visit, withdraw};
 use crate::agent::evaluate;
 use crate::order_reference::{lookup, noted};
 use crate::tasks::task_view;
@@ -109,6 +109,7 @@ fn because(effect: &Effect) -> Option<&'static str> {
     let Effect::Failed(reason) = effect else { return None };
     Some(match reason.as_str() {
         "open_request_limit" => "Yêu cầu này chưa gửi được vì bạn đang có 5 yêu cầu chưa xong, là mức tối đa cùng lúc. Bản nháp vẫn được giữ. Bạn nhắn \"hủy yêu cầu\" kèm tên việc không còn cần, hoặc chờ một việc xong, rồi nhắn \"gửi tiếp\" để Kael đưa lại thẻ xác nhận.",
+        "replaced_order_taken" => "Chưa gửi lại được vì vừa có thợ nhận đơn cũ của bạn. Chưa có gì thay đổi, đơn cũ vẫn chạy bình thường. Bạn nhắn giờ bạn muốn đổi, mình gửi đề nghị đổi lịch cho thợ.",
         "daily_request_limit" => "Yêu cầu này chưa gửi được vì hôm nay bạn đã gửi đủ 10 yêu cầu. Bản nháp vẫn được giữ. Từ ngày mai, bạn nhắn \"gửi tiếp\" để Kael đưa lại thẻ xác nhận.",
         "worker_paused" => "Chưa thực hiện được vì bạn đang tạm dừng nhận việc do điểm vi phạm. Chưa có gì thay đổi.",
         "worker_at_capacity" => "Chưa nhận được việc này vì bạn đã nhận đủ số việc hoặc bị trùng lịch. Chưa có gì thay đổi; bạn nhắn \"xem lịch của tôi\" để Kael tìm giờ trống.",
@@ -184,6 +185,19 @@ impl Answer<'_> {
         code
     }
 
+    async fn replace(&self, granted: &Value, label: &str) -> Result<String, Fault> {
+        let old = &granted["args"]["replaces_request_id"];
+        let Some(id) = old.as_str() else { return Ok(String::new()) };
+        let failed = withdraw(old, &self.store.rest, self.signal).await.err();
+        let code = self.code("service_request_cancel", &Value::Null, id).await;
+        self.store.record_tool(self.run, &format!("{label}:replaced"), &granted["task_id"], "service_request_cancel", "consequential", if failed.is_some() { "failed" } else { "succeeded" }, self.fingerprint, failed).await?;
+        Ok(match failed {
+            None => format!("\n\nĐơn này thay cho đơn cũ{code}; đơn cũ đã được hủy."),
+            Some("replaced_order_taken") => format!("\n\nĐơn cũ{code} vừa có thợ nhận nên chưa hủy, và bạn đang có hai đơn cho cùng việc này. Bạn nhắn \"hủy đơn mới\" hoặc \"hủy đơn cũ\" để mình hủy đơn bạn không cần."),
+            Some(_) => format!("\n\nĐơn cũ{code} chưa hủy được, nên bạn đang có hai đơn cho cùng việc này. Bạn nhắn \"hủy đơn cũ\" để mình hủy giúp."),
+        })
+    }
+
     async fn schedule(&self, said: &str, request: &str) {
         let Some(saved) = record_visit(&self.store.rest, request, said, self.signal).await else { return };
         log(json!({"event": "kael_visit_recorded", "run_id": self.run, "status": if saved { "saved" } else { "unavailable" }}));
@@ -252,6 +266,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
     answer.emit(json!({"type": "tool_started", "call_id": call, "tool": tool, "label": label}));
     let mut effect = perform(answer.approval, &granted, &answer.store.rest, answer.signal).await;
     if reconciling { effect = answer.settle(effect).await; }
+    let replaced = if submit && matches!(effect, Effect::Succeeded(_)) { answer.replace(&granted, &call).await? } else { String::new() };
     let (state, result) = match &effect {
         Effect::Succeeded(resource) => ("succeeded", json!({"resource_kind": copy.kind, "resource_id": resource})),
         Effect::NotApplied(basis) => ("not_applied", json!({"basis": basis})),
@@ -282,7 +297,7 @@ pub async fn resolve(answer: &Answer<'_>) -> Result<Outcome, Fault> {
             }
             let text = if closed && submit { format!("Yêu cầu dịch vụ bạn đã xác nhận trước đó đã được hệ thống ghi nhận{code}. Việc Kael theo dõi yêu cầu này đã được đóng, nhưng điều đó không hủy yêu cầu dịch vụ; muốn hủy, bạn nhắn \"hủy yêu cầu\".") }
                 else if closed { format!("{done} Việc Kael theo dõi thao tác này đã được đóng trước đó.") } else { done };
-            answer.say(&mut outcome, &text);
+            answer.say(&mut outcome, &format!("{text}{replaced}"));
             if submit && !reconciling { answer.schedule(text_or(&args["preferred_time"], ""), resource).await; }
             if submit { answer.issue_price(&mut outcome, &completion["task"], resource).await; }
             if tool == "worker_job_advance" || (tool == "worker_offer_decision" && args["other_time"].is_string()) || (tool == "work_submission_decision" && args["decision"] == "accepted") || (tool == "job_change_decision" && args["decision"] == "declined") { *answer.advanced.borrow_mut() = Some(args.clone()); }

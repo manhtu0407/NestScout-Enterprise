@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use serde_json::{Value, json};
 
 use super::aids::{Ledger, TECHNICAL_WAIT_MS};
-use super::executor::{Execution, draft_progress, id_of, merge};
+use super::executor::{Execution, Trouble, draft_progress, id_of, merge};
 use super::host::{Halt, elapsed, mono, uuid, wall_ms};
 use super::runtime::{Outcome, PhotoAnswer, Session};
 use super::store::Fault;
@@ -389,11 +389,35 @@ impl Session {
         Ok(Execution::ok(json!({"status": "photo_box_shown", "notice": "The photo box is on screen. End this reply now with one short sentence and wait for the customer."}), id))
     }
 
-    fn sent_already(&self, job: &Value, drafted: bool) -> Option<Execution> {
+    fn orders_read(&self) -> Option<Vec<Value>> {
         let orders: Vec<Vec<Value>> = self.succeeded_reads().iter().filter_map(|content| content["requests"].as_array().cloned()).collect();
-        let known = (!orders.is_empty()).then(|| orders.concat());
-        self.holds("sent_already", json!({"job": job, "orders": known, "latest": self.message(), "reading": self.reading(), "said": self.written(), "drafted": drafted})).then(|| Execution { outcome: "denied", task: None, content: json!({"error": "order_already_sent",
-            "notice": "This is about an order already sent, so nothing was saved and no job question is needed. Read customer_requests if this reply has not, answer from it and take the next step that order allows. Never say an order is missing before that read. When the customer asks to cancel it and can_cancel is true, use a workflow_action task and call service_request_cancel. When they wait for a worker or ask for one again and its dispatch shows can_retry true, use a workflow_action task and call service_request_redispatch with the returned request_id and rounds. Either tool opens the confirmation card by itself, so never ask first. Only when the customer also wants a different job that is not in that order, call this tool again naming only that new job."}) })
+        (!orders.is_empty()).then(|| orders.concat())
+    }
+
+    pub async fn replaced(&self, args: &Value) -> Result<Result<Option<Value>, Execution>, Fault> {
+        let (desk, requests) = (&self.desk, args["kind"] == "service_request");
+        let latest = json!({"latest": self.message()});
+        let named = self.rule("replaced_orders", json!({"kind": args["kind"], "job": args["title"], "orders": self.orders_read(), "tasks": desk.tasks.all(), "conversation": desk.conversation, "latest": self.message()})).unwrap_or_default();
+        let standing = match desk.standing(named.as_array().map_or(&[], Vec::as_slice)).await {
+            Ok(standing) => standing,
+            Err(Trouble::Stopped(fault)) => return Err(fault),
+            Err(Trouble::Backend(status)) => return Ok(Err(Execution::failed(&format!("backend_http_{status}"), None))),
+        };
+        let refused = |error: &str, notice: &str, orders: &[&Value]| Ok(Err(Execution { outcome: "denied", task: None, content: json!({"error": error, "notice": notice, "orders": orders}) }));
+        let (open, taken): (Vec<&Value>, Vec<&Value>) = standing.iter().filter(|order| order["replaceable"] == true || order["state"] == "assigned" && order["job_stage"] != "completed").partition(|order| order["replaceable"] == true);
+        if let Some(order) = open.first() {
+            if !desk.config.allows("service_request_cancel") { return refused("sent_order_changes_in_app", "Nothing was saved. A sent order cannot be changed here, and a second order for the same job must not be opened beside it. Tell the customer to open Yêu cầu của tôi, choose that order, tap Hủy yêu cầu, then tell you, and you will prepare it again with the change.", &open); }
+            if !requests { return refused("send_it_again_instead", "Nothing was saved. No worker has taken this order yet, so it is changed by sending it again. Now call task_create with kind service_request and the same job as its title, then service_request_draft with the whole corrected request, then service_request_submit. That one card replaces the old order.", &open); }
+            if open.len() > 1 { return refused("which_order_changes", "Nothing was saved. More than one open order is for this job. Ask in one short question which one changes, naming each by its time or address.", &open); }
+            return Ok(Ok(Some((*order).clone())));
+        }
+        if requests && !taken.is_empty() && self.holds("changes_a_sent_order", latest) { return refused("worker_already_took_it", "Nothing was saved. A worker already took this order, so its time changes only with their agreement: read customer_requests, use a workflow_action task and call job_change_request.", &taken); }
+        Ok(if requests { self.sent_already(&args["title"], false).map_or(Ok(None), Err) } else { Ok(None) })
+    }
+
+    fn sent_already(&self, job: &Value, drafted: bool) -> Option<Execution> {
+        self.holds("sent_already", json!({"job": job, "orders": self.orders_read(), "latest": self.message(), "reading": self.reading(), "said": self.written(), "drafted": drafted})).then(|| Execution { outcome: "denied", task: None, content: json!({"error": "order_already_sent",
+            "notice": "This is about an order already sent, so nothing was saved and no job question is needed. Read customer_requests if this reply has not, answer from it and take the next step that order allows. Never say an order is missing before that read. When the customer asks to cancel it and can_cancel is true, use a workflow_action task and call service_request_cancel. When they wait for a worker or ask for one again and its dispatch shows can_retry true, use a workflow_action task and call service_request_redispatch with the returned request_id and rounds. When they change its day, time, address or details and no worker has taken it, call task_create with kind service_request and the same job, then service_request_draft and service_request_submit: that card replaces the old order. Each of these opens the confirmation card by itself, so never ask first. Only when the customer also wants a different job that is not in that order, call this tool again naming only that new job."}) })
     }
 
     pub async fn ask(&self, args: &Value) -> Result<Execution, Fault> {
@@ -441,7 +465,6 @@ impl Session {
         if tool == "task_create" && args["kind"] == "general" && self.sovereign.is_some() && desk.actor.is_customer() && self.reading()["service"].is_string() {
             return Ok(Some(Execution { outcome: "denied", content: json!({"error": "no_task_needed", "notice": "A question about a household problem needs no task of its own. Answer it now in this reply. If one more fact is needed, call ask_user_choice, which saves the job by itself. Never mention this to the user."}), task: None }));
         }
-        if tool == "task_create" && args["kind"] == "service_request" && self.sovereign.is_some() && desk.actor.is_customer() && let Some(refused) = self.sent_already(&args["title"], false) { return Ok(Some(refused)); }
         let guarded = PRICED.contains(&tool) || (tool == "service_request_photos" && args["action"] == "ask");
         if self.sovereign.is_some() && guarded && !self.reading().is_null() && !self.question.get()
             && self.rule("understanding_next", json!({"tasks": desk.tasks.all(), "conversation": desk.conversation, "reading": self.reading(), "latest": self.message()})).is_some_and(|next| next == "danger") {

@@ -152,8 +152,8 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             Some(evidence)
         }
         "diagnostic" => research_artifact(&input["task"], &input["evidence"], input["run_id"].as_str()?, input["persisted"] == true),
-        "revise_draft" => Some(understanding::redrafted(&crate::market_evidence::revise_draft_artifact(&input["artifact"], &input["draft"]),
-            &input["tasks"], input["conversation"].as_str().unwrap_or_default(), &input["reading"], input["latest"].as_str().unwrap_or_default())),
+        "revise_draft" => Some(understanding::beside_the_old(understanding::redrafted(&crate::market_evidence::revise_draft_artifact(&input["artifact"], &input["draft"]),
+            &input["tasks"], input["conversation"].as_str().unwrap_or_default(), &input["reading"], input["latest"].as_str().unwrap_or_default()), input["latest"].as_str().unwrap_or_default())),
         "understanding_answered" => Some(json!(understanding::answers_question(&input["tasks"], input["conversation"].as_str()?, input["latest"].as_str()?))),
         "understanding_note" => {
             let task = understanding::focus(&input["tasks"], input["conversation"].as_str()?, &input["reading"], input["latest"].as_str()?)?;
@@ -188,6 +188,9 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
         "complete_beside_a_question" => Some(json!(crate::phrasing::complete_beside_a_question(input["text"].as_str()?) && !understanding::unsaved(&input["artifact"], input["latest"].as_str()?))),
         "arrival_beside" => Some(json!(understanding::arrival_beside(input)?)),
         "sent_already" => Some(json!(understanding::sent_already(input))),
+        "replaced_orders" => Some(json!(understanding::replaced_orders(input))),
+        "changes_a_sent_order" => Some(json!(understanding::changes_a_sent_order(input["latest"].as_str()?))),
+        "carried_over" => Some(understanding::carried_over(&input["artifact"], &input["tasks"], &input["order"])),
         "denies_an_order" => Some(json!(crate::phrasing::denies_an_order(input["text"].as_str()?))),
         "price_beside" => Some(json!(understanding::price_beside(input, input["conversation"].as_str()?)?)),
         "job_sources" => Some(json!(source_check::of_this_job(&input["rows"], &understanding::job_words(input, input["conversation"].as_str().unwrap_or_default())))),

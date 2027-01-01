@@ -1031,6 +1031,32 @@ assert.deepEqual([reinvited.events.filter(event => event.type === 'question').le
 const unreadOrders = await openChat(sentOrders);
 const corrected = await unreadOrders.send({ type: 'message', text: 'bữa trước mình có nhờ dọn nhà đó, tới đâu rồi ta' }, ['Mình chưa thấy yêu cầu dọn nhà nào của bạn.', ['customer_requests', { limit: 5 }], 'Yêu cầu tổng vệ sinh 65m² của bạn vẫn đang chờ thợ phù hợp.']);
 assert.equal(corrected.text, 'Yêu cầu tổng vệ sinh 65m² của bạn vẫn đang chờ thợ phù hợp.');
+const board = [];
+const washer = { description: 'Máy giặt vắt kêu ầm ầm, cần thợ tới xem', service_id: 'other', location: '30 Phan Xích Long, Phú Nhuận', preferred_time: '10h sáng Chủ Nhật 13/12/2026' };
+const resent = await openChat({ features: null, now: december, draft: washer, opening: ['máy giặt kêu quá', 'Mình đã ghi nhận.'], effects: 'service_request_submit,service_request_cancel', rest: (path, body, query) => {
+  if (path === 'rpc/submit_service_request') { board.push({ id: crypto.randomUUID(), description: body.p_description, location: body.p_location, cancelled_at: null, order_reference: [ownCode, revokedCode, inventedCode][board.length], state: 'awaiting_acceptance' }); resent.db.requests.set(board.at(-1).id, { id: board.at(-1).id, owner: users.customer.id, key: body.p_submission_key }); return Response.json(board.at(-1).id); }
+  if (path === 'rpc/cancel_service_request') { board.find(order => order.id === body.p_request_id).cancelled_at = '2026-12-08T03:00:00Z'; return Response.json(body.p_request_id); }
+  if (path === 'rpc/get_dispatch_summary') return Response.json(board.filter(order => body.p_request_ids.includes(order.id)).map(order => ({ request_id: order.id, state: order.cancelled_at ? 'cancelled' : order.state, job_stage: order.state === 'assigned' ? 'assigned' : null, can_cancel: !order.cancelled_at })));
+  return Response.json(path === 'service_requests' ? board.filter(order => query.get('id')?.includes(order.id) ?? true) : []);
+} });
+const slide = reply => resent.send({ type: 'approve', approval_id: reply.approval.id, fingerprint: reply.approval.fingerprint }, []);
+await slide(await resent.send({ type: 'message', text: 'gửi đi' }, [resent.submit, 'Bạn trượt thẻ để gửi nhé.']));
+const sendAgain = (changes, said) => [['task_create', { title: washer.description, kind: 'service_request', status: 'running', note: '' }],
+  () => ['service_request_draft', { task_id: [...resent.db.tasks.keys()].at(-1), ...washer, ...changes, missing: [] }], () => ['service_request_submit', { task_id: [...resent.db.tasks.keys()].at(-1) }], said];
+const shifted = await resent.send({ type: 'message', text: 'à quên, máy LG 9kg cửa trước nha, mà đổi qua 2h chiều được không' }, [
+  ['task_create', { title: 'Đổi giờ yêu cầu máy giặt sang 14h', kind: 'workflow_action', status: 'running', note: '' }],
+  ...sendAgain({ description: `${washer.description}. Máy LG 9kg cửa trước`, preferred_time: '14h Chủ Nhật 13/12/2026' }, 'Được bạn. Thẻ này thay cho đơn cũ, trượt xong thì đơn cũ mới được hủy.')]);
+assert.deepEqual([[...resent.db.tasks.values()].map(task => task.kind), shifted.approval?.details['Thời gian mong muốn'], board.length], [['service_request', 'service_request'], '14h Chủ Nhật 13/12/2026', 1], 'a changed order is sent again on one card and leaves no stray task');
+assert.ok(shifted.approval.details['Thay cho đơn'].startsWith(`${ownCode}. Đơn cũ được hủy`), JSON.stringify(shifted.approval.details));
+const swapped = await slide(shifted);
+assert.match(swapped.text, new RegExp(`mã đơn ${revokedCode}[^]*thay cho đơn cũ \\(mã đơn ${ownCode}\\); đơn cũ đã được hủy`));
+assert.deepEqual(board.map(order => Boolean(order.cancelled_at)), [true, false], 'one job never stays open as two orders');
+const shiftedLate = await resent.send({ type: 'message', text: 'dời lại 4h chiều giùm mình luôn' }, sendAgain({ preferred_time: '16h Chủ Nhật 13/12/2026' }, 'Bạn trượt thẻ để đổi sang 4h chiều nhé.'));
+board[1].state = 'assigned';
+const taken = await slide(shiftedLate);
+assert.match(taken.text, /^Chưa gửi lại được vì vừa có thợ nhận đơn cũ/);
+assert.deepEqual([board.length, board[1].cancelled_at], [2, null], 'an order a worker just took is neither doubled nor cancelled');
+console.log('A change to a sent order replaces it on one card, and an order a worker just took is left alone');
 const eachOnce = await unlisted({ ask: ['quantity'] });
 const mounted = await eachOnce.send({ type: 'message', text: 'khoan tường treo giùm cái gương to với ráp cái tủ quần áo, nhà 45 Nguyễn Trãi q1' }, [
   ['ask_user_choice', { topic: 'quantity', job: 'Khoan tường treo gương và ráp tủ quần áo', question: 'Bạn cần treo mấy cái gương và ráp mấy cái tủ ạ?', options: ['1 gương và 1 tủ', 'Nhiều hơn thế'] }],

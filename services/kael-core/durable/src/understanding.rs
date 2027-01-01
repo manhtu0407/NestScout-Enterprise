@@ -776,8 +776,8 @@ mod turn {
                 "The earlier confirmation card is no longer valid and nothing was sent. Say \"redo it\" and I will check the latest state and open a new card.".into());
         }
         if open("waiting_for_approval").is_some() {
-            return step("Thẻ xác nhận đang chờ bạn trượt để gửi. Muốn sửa chi tiết nào thì cứ nhắn, mình làm lại thẻ mới cho bạn.".into(),
-                "The confirmation card is waiting for you to slide it. Tell me anything you want changed and I will prepare a new card.".into());
+            return if english { "The confirmation card is waiting for you to slide it. Tell me anything you want changed and I will prepare a new card. If I left one of your questions open, ask it again." }
+                else { "Thẻ xác nhận đang chờ bạn trượt để gửi. Muốn sửa chi tiết nào thì cứ nhắn, mình làm lại thẻ mới cho bạn. Còn câu nào mình chưa trả lời thì bạn hỏi lại giúp mình nhé." }.to_owned();
         }
         if let Some(task) = open("waiting_for_input").or(open("running")) {
             let artifact = &task["artifact"];
@@ -850,6 +850,78 @@ mod turn {
         let for_it = FOR_IT.get_or_init(|| Regex::new(r"\bcho (?:cai )?(?:don|vu|viec|yeu cau)\b").expect("the order those workers are for"));
         ((waits.is_match(&plain) || own_records(latest, "client")) && !names_new_work(latest, &Subjects::new(), false))
             || (invites.is_match(&plain) && (for_it.is_match(&plain) || names_a_sent_order(latest) || subjects(&written(latest)).is_empty()))
+    }
+
+    pub(crate) fn changes_a_sent_order(latest: &str) -> bool {
+        static SAID: OnceLock<[Regex; 2]> = OnceLock::new();
+        static ENGLISH: OnceLock<Regex> = OnceLock::new();
+        let said = SAID.get_or_init(|| {
+            let easing = r"(?: (?:lại|giùm|giúp|dùm|hộ|cho|mình|em|anh|chị|tôi|tui|cái|luôn|bớt|với|thợ|qua|sang|thành|vào|lên|xuống|về|tới|đến|lúc|khoảng|tầm|buổi|hôm|ngày))*";
+            let time = r" (?:[0-9]{1,2} ?(?:h|g|giờ)[0-9]{0,2}\b|[0-9]{1,2}:[0-9]{2}\b|(?:sáng|trưa|chiều|tối|mai|mốt|nay|chủ nhật|cn|thứ (?:hai|ba|tư|năm|sáu|bảy|[2-7])|cuối tuần|tuần (?:sau|tới)|trễ|sớm|muộn)\b)";
+            let written = [
+                format!(r"\b(?:đổi|dời|lùi|hoãn|dịch|chuyển|cập nhật|sửa|chỉnh){easing} (?:giờ|ngày|lịch|hẹn|thời gian|địa chỉ|số nhà)\b"),
+                format!(r"\b(?:đổi|dời|lùi|hoãn|dịch){easing}{time}"),
+                format!(r"\b(?:đổi|dời|lùi|hoãn|dịch)(?: [^\s,.;!?]+){{1,6}}? (?:qua|sang|thành|lại){easing}{time}"),
+                format!(r"\bchuyển{easing} (?:qua|sang|thành|lại|về|vào){easing}{time}"),
+                r"\bhẹn lại\b|\b(?:tới|đến|qua|ghé) (?:trễ|sớm|muộn) (?:hơn|lại)\b|\b(?:nhầm|lộn|sai)(?: [^\s,.;!?]+){0,2} (?:giờ|ngày|địa chỉ|số nhà|lịch)\b".to_owned(),
+                r"\b(?:thêm|bổ sung|bớt|ghi)(?: [^\s,.;!?]+){0,6} (?:vào|khỏi|trong)(?: cái)? (?:đơn|yêu cầu)\b".to_owned(),
+            ].join("|");
+            [&written, &normalize(&written)].map(|pattern| Regex::new(pattern).expect("a change to an order already sent"))
+        });
+        let english = ENGLISH.get_or_init(|| Regex::new(r"\b(?:reschedule|(?:change|move|push|shift)(?: \w+){0,6}? (?:time|date|day|address|later|earlier|tomorrow|to [0-9]{1,2}(?::[0-9]{2})? ?(?:am|pm|h)?))\b").expect("a change told in English"));
+        let spoken = written(latest);
+        !wants_one_more(&plain_words(latest)) && (said[usize::from(latest.is_ascii())].is_match(&spoken) || english.is_match(&spoken))
+    }
+
+    fn keeps_both(latest: &str) -> bool {
+        static BOTH: OnceLock<Regex> = OnceLock::new();
+        let plain = plain_words(latest);
+        wants_one_more(&plain) || BOTH.get_or_init(|| Regex::new(r"\b(?:hai|2|ca) don\b|\bdon (?:rieng|khac|moi)\b|\bgiu (?:(?:ca|lai|cai|nguyen|luon) ){0,2}don\b|\b(?:dung|khong|khoi|ko) (?:can )?huy\b").expect("an order kept beside another")).is_match(&plain)
+    }
+
+    pub(crate) fn replaced_orders(input: &Value) -> Vec<Value> {
+        let (latest, conversation) = (input["latest"].as_str().unwrap_or_default(), input["conversation"].as_str().unwrap_or_default());
+        if keeps_both(latest) { return Vec::new(); }
+        let changes = changes_a_sent_order(latest);
+        let job = input["job"].as_str().unwrap_or_default();
+        let same = |described: &Value| described.as_str().is_some_and(|described| one_job(job, described));
+        let here: Vec<&Value> = input["tasks"].as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request"
+            && task["artifact"]["effect_result"]["status"] == "succeeded" && task["artifact"]["effect_result"]["resource_id"].is_string()).collect();
+        let read = || input["orders"].as_array().into_iter().flatten().filter(|order| order["cancelled_at"].is_null() && same(&order["description"])).map(|order| &order["request_id"]);
+        fn resource(task: &Value) -> &Value { &task["artifact"]["effect_result"]["resource_id"] }
+        let mut found: Vec<&Value> = if input["kind"] == "workflow_action" {
+            if !changes || !open_drafts(&input["tasks"], conversation).is_empty() { return Vec::new(); }
+            here.iter().copied().map(resource).chain(read()).collect()
+        } else {
+            here.iter().copied().filter(|task| same(&task["artifact"]["draft"]["description"])).map(resource).chain(read().filter(|_| changes)).collect()
+        };
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|id| id.as_str().is_some_and(|id| seen.insert(id)));
+        found.into_iter().take(20).cloned().collect()
+    }
+
+    pub(crate) fn carried_over(artifact: &Value, tasks: &Value, order: &Value) -> Value {
+        let mut artifact = artifact.clone();
+        artifact["replaces"] = json!({"request_id": order["request_id"], "order_reference": order["order_reference"]});
+        let Some(earlier) = tasks.as_array().into_iter().flatten().map(|task| &task["artifact"]).find(|earlier| earlier["effect_result"]["resource_id"] == order["request_id"]) else { return artifact };
+        let filled = |draft: &Value, field: &str| draft[field].as_str().is_some_and(|value| !value.trim().is_empty());
+        for field in ["location", "preferred_time", "service_id"] {
+            if artifact["draft"].is_object() && !filled(&artifact["draft"], field) && filled(&earlier["draft"], field) { artifact["draft"][field] = earlier["draft"][field].clone(); }
+        }
+        let draft = artifact["draft"].clone();
+        if let Some(missing) = artifact["draft"]["missing"].as_array_mut() { missing.retain(|field| field.as_str().is_some_and(|field| !filled(&draft, field))); }
+        if earlier["understanding"].is_object() {
+            let fresh = current(&artifact);
+            artifact["understanding"] = earlier["understanding"].clone();
+            if fresh["danger"] != "none" { artifact["understanding"]["danger"] = fresh["danger"].clone(); }
+            if fresh["price_request"].is_string() { artifact["understanding"]["price_request"] = fresh["price_request"].clone(); }
+        }
+        artifact
+    }
+
+    pub(crate) fn beside_the_old(mut artifact: Value, latest: &str) -> Value {
+        if artifact["replaces"].is_object() && keeps_both(latest) && let Some(fields) = artifact.as_object_mut() { fields.remove("replaces"); }
+        artifact
     }
 
     pub(crate) fn sent_already(input: &Value) -> bool {
@@ -944,6 +1016,7 @@ mod turn {
         } else { String::new() };
         let unsent = draft.is_object() && artifact["effect_result"]["status"] != "succeeded";
         let step = match next(artifact, reading) {
+            _ if !unsent && matches!(reading["danger"].as_str(), None | Some("none")) && changes_a_sent_order(latest) => "This message changes an order already sent, such as its day, time, address or details. If this conversation did not send that order, read customer_requests first. While no worker has taken it, do all of this in this reply: task_create with kind service_request and the same job as its title, service_request_draft with the whole corrected request, keeping everything that order already had and adding what the customer just said, then service_request_submit. Its one card replaces the old order, and the old order is cancelled only when the customer slides that card, so say exactly that in one short sentence and never say it is changed or cancelled already. Never open a workflow_action task for it and never ask again for what that order already has. Once a worker has taken it, use job_change_request instead.".to_owned(),
             _ if matches!(reading["danger"].as_str(), None | Some("none")) && (follows_a_sent_order(latest) || (!unsent && names_a_sent_order(latest))) => "This message is about an order already sent. Read customer_requests, answer from what it shows, then take the next step that order allows yourself. When the customer asks to cancel it and can_cancel is true, call service_request_cancel in this reply. When they wait for a worker or ask for one again and its dispatch shows can_retry true, call service_request_redispatch in this reply. Either tool opens the confirmation card by itself, so never ask first. Save no new request and ask no job question for it.".to_owned(),
             Some(topic) => format!("One job fact is still open: {topic}. {}Before any photo box, price research or submission, call ask_user_choice with topic \"{topic}\", job as one short Vietnamese line describing the work with only the customer's facts, and one short, natural question in the customer's own words. {} Write your whole reply in the same step as that call: answer what the customer asked first, then stop. The question already shows on screen under your reply, so do not repeat it, do not say you will ask, and ask for an address or a time only after it is answered.",
                 if facts["price_wanted"] == true && matches!(understanding["danger"].as_str(), None | Some("none" | "cleared")) { "The customer also asked about the price, so answer that in one sentence with the way this job gets its price. " } else { "" },
@@ -1154,6 +1227,33 @@ mod tests {
         for asked in ["chở giùm cái kệ từ quận 1 qua quận 7 chiều mai được không", "tôi không biết hư chỗ nào", "9h sáng mai qua giúp mình nha", "giá bao nhiêu vậy"] { assert_eq!(beside(asked, locked), None, "{asked}"); }
         assert_eq!(beside("30 phút nữa tới được hôn", "Mình chưa dám hứa 30 phút nữa có thợ tới."), None);
         assert!(arrival_beside(&json!({"asked": "mai có thợ không", "text": locked, "english": true})).unwrap().contains("cannot promise"));
+    }
+
+    #[test]
+    fn a_change_to_a_sent_order_replaces_it_and_never_stands_beside_it() {
+        for latest in ["đổi giùm mình qua 2h chiều chủ nhật nha", "à quên, máy LG 9kg cửa trước nha, mà đổi qua 2h chiều được không", "dời lại thứ ba tuần sau đi", "đổi địa chỉ giùm mình thành 12 Lê Lợi", "mình ghi nhầm số nhà rồi", "chuyển qua sáng mai giúp mình",
+            "tới trễ hơn một tiếng được hông", "thêm 2 cái quạt vào đơn đó luôn", "sửa lại giờ giùm", "doi qua 2h chieu chu nhat nha", "hen lai sang thu 7", "can you move it to 3pm"] { assert!(changes_a_sent_order(latest), "{latest}"); }
+        for latest in ["sửa vòi nước giùm mình sáng mai", "đợi tới 2h chiều luôn hả", "đổi ý rồi, hủy đơn đi", "chuyển nhà qua quận 7 sáng mai", "thay bóng đèn chiều nay", "đổi cái ổ khóa giùm mình bây giờ", "đặt thêm đơn nữa lúc 3h chiều", "bao giờ thợ tới"] { assert!(!changes_a_sent_order(latest), "{latest}"); }
+        let sent = |id: &str, described: &str| json!({"id": id, "conversation_id": "c1", "kind": "service_request", "status": "completed", "title": described, "artifact": {"draft": {"description": described, "service_id": "other", "location": "30 Phan Xích Long, Phú Nhuận", "preferred_time": "10h sáng Chủ Nhật 03/01/2027", "missing": []},
+            "understanding": {"danger": "none", "coverage": null, "asked": [{"topic": "symptom", "state": "answered"}], "ask": [], "price_request": null}, "effect_result": {"status": "succeeded", "resource_kind": "service_request", "resource_id": id}}});
+        let tasks = json!([sent("r1", "Máy giặt vắt kêu ầm ầm, cần thợ tới xem"), sent("r2", "Sơn lại tường phòng ngủ")]);
+        let found = |kind: &str, job: &str, latest: &str, orders: Value| replaced_orders(&json!({"kind": kind, "job": job, "latest": latest, "tasks": tasks, "conversation": "c1", "orders": orders}));
+        let (moved, washer) = ("đổi giùm mình qua 2h chiều chủ nhật nha", "Máy giặt vắt kêu ầm ầm, cần thợ tới xem");
+        assert_eq!(found("service_request", washer, moved, Value::Null), [json!("r1")]);
+        assert_eq!(found("service_request", washer, "à quên, máy LG 9kg cửa trước nha", Value::Null), [json!("r1")], "a forgotten detail belongs to the order already sent");
+        assert_eq!(found("workflow_action", "Đổi giờ yêu cầu máy giặt", moved, Value::Null), [json!("r1"), json!("r2")]);
+        assert!(found("service_request", "Chuyển tủ lạnh xuống lầu", moved, Value::Null).is_empty() && found("workflow_action", "Hủy yêu cầu", "hủy đơn máy giặt đi", Value::Null).is_empty());
+        for latest in ["đặt thêm đơn nữa cho nhà mẹ mình", "giữ luôn đơn cũ, đổi cái này qua 2h chiều", "đừng hủy đơn cũ nha"] { assert!(found("service_request", washer, latest, Value::Null).is_empty(), "{latest}"); }
+        let orders = json!([{"request_id": "r9", "description": "Thông bồn cầu bị nghẹt", "cancelled_at": null}, {"request_id": "r8", "description": "Thông bồn cầu bị nghẹt", "cancelled_at": "08:00 01/01/2027"}]);
+        assert_eq!(found("service_request", "Thông bồn cầu nghẹt", "dời vụ bồn cầu qua sáng thứ hai", orders.clone()), [json!("r9")]);
+        assert!(found("service_request", "Thông bồn cầu nghẹt", "bồn cầu nghẹt rồi, giúp mình với", orders).is_empty());
+        let fresh = json!({"draft": {"description": washer, "location": "", "preferred_time": "14h Chủ Nhật 03/01/2027", "service_id": "other", "missing": ["location"]}});
+        let carried = carried_over(&fresh, &tasks, &json!({"request_id": "r1", "order_reference": "NS-7K4M-9Q2D-3C5F"}));
+        assert_eq!((&carried["draft"]["location"], &carried["draft"]["preferred_time"], &carried["draft"]["missing"]), (&json!("30 Phan Xích Long, Phú Nhuận"), &json!("14h Chủ Nhật 03/01/2027"), &json!([])));
+        assert_eq!((&carried["replaces"]["request_id"], &carried["understanding"]["asked"][0]["topic"]), (&json!("r1"), &json!("symptom")));
+        assert!(beside_the_old(carried.clone(), "giữ đơn cũ luôn nha")["replaces"].is_null() && beside_the_old(carried, "thêm cái máy sấy")["replaces"].is_object());
+        let step = guidance(&Value::Null, &Value::Null, moved);
+        assert!(step.contains("replaces the old order") && !guidance(&json!({"draft": {"description": "Sơn lại tường phòng ngủ", "service_id": "other"}}), &Value::Null, moved).contains("replaces the old order"));
     }
 
     #[test]

@@ -522,10 +522,36 @@ pub async fn record_visit(rest: &Rest, request: &str, said: &str, signal: Signal
     Some(response.ok() && response.json(signal).await.is_ok_and(|saved| saved.is_string()))
 }
 
+async fn state_of(request: &Value, rest: &Rest, signal: Signal) -> Option<String> {
+    let response = rest.post("rpc/get_dispatch_summary", json!({"p_request_ids": [request]}), signal).await.ok().filter(Response::ok)?;
+    response.json(signal).await.ok()?[0]["state"].as_str().map(str::to_owned)
+}
+
+pub async fn withdraw(request: &Value, rest: &Rest, signal: Signal) -> Result<(), &'static str> {
+    match state_of(request, rest, signal).await.as_deref() {
+        Some("cancelled") => return Ok(()),
+        Some("assigned") => return Err("replaced_order_taken"),
+        Some(_) => {}
+        None => return Err("replaced_order_unread"),
+    }
+    match rest.post("rpc/cancel_service_request", json!({"p_request_id": request}), signal).await {
+        Ok(response) if response.ok() => Ok(()),
+        _ if state_of(request, rest, signal).await.as_deref() == Some("cancelled") => Ok(()),
+        _ => Err("replaced_order_still_open"),
+    }
+}
+
 pub async fn perform(approval: &str, granted: &Value, rest: &Rest, signal: Signal) -> Effect {
     let (tool, args) = (text_or(&granted["tool"], ""), &granted["args"]);
     if !pricing_allowed(tool, args) { return Effect::Failed("production_pricing_unavailable".to_owned()); }
     let Some(call) = effect_call(approval, tool, args) else { return Effect::Failed("unknown_effect".to_owned()) };
+    if call.submits && granted["status"] != "reconcile" && args["replaces_request_id"].is_string() {
+        match state_of(&args["replaces_request_id"], rest, signal).await.as_deref() {
+            Some("assigned") => return Effect::Failed("replaced_order_taken".to_owned()),
+            Some(_) => {}
+            None => return Effect::Failed("replaced_order_unread".to_owned()),
+        }
+    }
     let Ok(response) = rest.post(call.path, call.body.clone(), signal).await else { return Effect::Uncertain("backend_unreachable".to_owned()) };
     if !response.ok() {
         let status = response.status;
