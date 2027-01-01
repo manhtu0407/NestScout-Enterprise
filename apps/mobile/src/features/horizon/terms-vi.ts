@@ -2,8 +2,8 @@ import type { LegalDocument } from './legal-content';
 
 export const termsVi: LegalDocument = {
   title: "Điều khoản dịch vụ",
-  versionId: '2026-12-29-v1.4',
-  version: "Phiên bản dự thảo 2026-12-29 (v1.4) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
+  versionId: '2027-01-01-v1.5',
+  version: "Phiên bản dự thảo 2027-01-01 (v1.5) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
   notice: "Bản dự thảo, chưa phải điều khoản phát hành chính thức. Đang chờ rà soát pháp lý và bổ sung thông tin đơn vị vận hành.",
   summary: [
     "NestScout kết nối Khách hàng với Thợ sửa chữa và chăm sóc nhà ở. Thợ là bên trực tiếp làm việc và chịu trách nhiệm về tay nghề. NestScout dành cho người từ đủ 18 tuổi.",
@@ -60,7 +60,7 @@ export const termsVi: LegalDocument = {
       paragraphs: [
         "5.1. Thợ có trách nhiệm cung cấp thông tin nhận diện, phạm vi dịch vụ, năng lực chuyên môn và giấy tờ hợp pháp cần thiết theo yêu cầu của pháp luật và chính sách được công bố của NestScout; thông báo ngay nếu thông tin thay đổi hoặc mất điều kiện hành nghề.",
         "5.2. Thợ chỉ nhận những công việc có đủ năng lực, điều kiện, công cụ và khả năng thực hiện an toàn; tuân thủ quy chuẩn kỹ thuật, quy định an toàn, bảo vệ tài sản và quyền riêng tư của Khách hàng.",
-        "5.3. Trước khi Khách hàng xác nhận, Thợ phải nói rõ phạm vi công việc, tiền công, vật tư, thời gian dự kiến và khoản phí đi lại hoặc kiểm tra nếu có. Thợ không được tự thêm chi phí khi Khách hàng chưa đồng ý.",
+        "5.3. Công việc được giao theo báo giá do NestScout phát hành và Khách hàng đã chấp nhận (Mục 6.4). Trước khi xác nhận nhận việc, Thợ phải xem phạm vi công việc, giá và thời gian hẹn, và chỉ nhận khi làm được theo đúng nội dung đó. Nếu cần thay đổi, kể cả thêm vật tư, phí đi lại hoặc phí kiểm tra, Thợ gửi đề xuất theo Mục 7. Thợ không được tự thêm chi phí khi Khách hàng chưa đồng ý.",
         "5.4. Thợ phải xuất trình thông tin, chứng từ hoặc hóa đơn theo nghĩa vụ pháp luật áp dụng; hợp tác giải quyết phản ánh, tranh chấp và yêu cầu hợp pháp của cơ quan có thẩm quyền.",
         "5.5. Hoa hồng: NestScout thu 15% trên tiền công của mỗi đơn đã thanh toán. Hoa hồng không tính trên vật tư. Nếu tổng vật tư của đơn từ 200.000đ, phần vật tư không có ảnh hóa đơn được tính như tiền công. Ảnh hóa đơn cần được thêm trước khi Khách hàng mở bước thanh toán.",
         "5.6. Nợ hoa hồng: khi Khách hàng trả tiền trực tiếp cho Thợ, phần hoa hồng được ghi thành khoản Thợ nợ NestScout và có hạn trả 30 ngày. Ứng dụng cảnh báo khi nợ từ 400.000đ và khi vượt mức 500.000đ. Hiện nợ vượt mức chỉ bị cảnh báo, không làm Thợ mất quyền nhận việc hoặc nhận tiền trực tiếp.",
