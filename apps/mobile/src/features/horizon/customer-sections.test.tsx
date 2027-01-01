@@ -131,12 +131,14 @@ test('a signed-in user whose identity is still being checked sees loading, then 
   expect(screen.getByText('Cần đăng nhập')).toBeTruthy();
 });
 
-test('a customer can refresh requests without navigating away', async () => {
-  const refresh = jest.fn();
-  jest.mocked(useCustomerData).mockReturnValue(controller({ refresh }));
-  await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  await fireEvent.press(screen.getByLabelText('Tải lại danh sách'));
-  expect(refresh).toHaveBeenCalledTimes(1);
+test('My requests keeps back navigation without the list refresh action', async () => {
+  const onBack = jest.fn();
+  jest.mocked(useCustomerData).mockReturnValue(controller({}));
+  await render(<CustomerSection id="requests" onBack={onBack} onNavigate={() => undefined} />);
+  expect(screen.getByText('Yêu cầu của tôi')).toBeTruthy();
+  expect(screen.queryByLabelText('Tải lại danh sách')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Quay về'));
+  expect(onBack).toHaveBeenCalledTimes(1);
 });
 
 test('a failed first load offers a reload', async () => {

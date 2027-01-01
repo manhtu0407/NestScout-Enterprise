@@ -17,7 +17,7 @@ import type { ServiceCategoryId } from './service-catalog';
 import { requestStateImages, serviceIconImage } from './sidebar-icon-assets';
 import { useOnboardingTarget } from '@/features/onboarding';
 import type { EmptyArtId } from './empty-art';
-import { RefreshAction, ScreenHeader, SupportEmpty } from './support-shell';
+import { ScreenHeader, SupportEmpty } from './support-shell';
 import { JobChangePanel, type JobChangesApi } from './job-change-panel';
 import { evenFrames, fluidTrackStyle, useFluidTabs } from './fluid-tabs';
 import { formatVisit, PreferredVisitPicker } from './preferred-visit-picker';
@@ -342,7 +342,7 @@ export function RequestsScreen({ requests = [], onBack, onViewQuotes, onAskKael,
 
   return (
     <SwipeView style={styles.root} onSwipeRight={onBack}>
-      <ScreenHeader title={localize("Yêu cầu của tôi", "My requests")} onBack={onBack} action={activity ? <RefreshAction onRefresh={activity.onRefresh} /> : null} />
+      <ScreenHeader title={localize("Yêu cầu của tôi", "My requests")} onBack={onBack} />
       <View style={styles.headerGap} />
       <View {...tabsTarget} {...fluid.panHandlers} accessibilityRole="tablist" onLayout={handleLayout} style={[styles.tabs, fluidTrackStyle]}>
         {fluid.placed && (
