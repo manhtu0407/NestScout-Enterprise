@@ -162,6 +162,7 @@ pub struct Session {
     pub overflow: Cell<bool>,
     pub tally: RefCell<Outcome>,
     pub message: RefCell<String>,
+    earlier: RefCell<String>,
     pub reading: RefCell<Value>,
     pub lead: RefCell<String>,
     pub kept: RefCell<String>,
@@ -276,7 +277,7 @@ fn open(turn: Turn) -> (Session, Vec<Provider>, Option<PhotoAnswer>) {
     let desk = Desk { actor, config, store, run, conversation, tasks: Tasks::default(), signal: within, references: instructed, guided: instructed, screened: instructed || guarded, bookings: RefCell::default(), out: emit };
     let session = Session {
         desk, sovereign, guided, client: signal, clock, signal: within, guarded, image, scoped_image, opened: mono(), overflow: Cell::default(),
-        tally: RefCell::new(Outcome { error: None, ..Outcome::failed("internal") }), message: RefCell::default(), reading: RefCell::default(), lead: RefCell::default(), kept: RefCell::default(),
+        tally: RefCell::new(Outcome { error: None, ..Outcome::failed("internal") }), message: RefCell::default(), earlier: RefCell::default(), reading: RefCell::default(), lead: RefCell::default(), kept: RefCell::default(),
         hidden: RefCell::default(), rescued: Cell::default(), recalls: RefCell::default(), executed: RefCell::default(), used: Cell::default(), focus: RefCell::default(),
         estimate: RefCell::default(), refusal: RefCell::default(), researched: Cell::default(), priced: RefCell::default(), proposal: RefCell::default(), repricing: RefCell::default(), items: RefCell::default(), claims: RefCell::default(),
         question: Cell::default(), parted: Cell::default(), terms: Cell::default(), photos: RefCell::default(), asked: RefCell::default(), prompt: RefCell::default(),
@@ -577,6 +578,7 @@ impl Session {
         let Conversation { history, tasks } = desk.store.load_context(&desk.conversation, desk.actor.mode, desk.config.limits.history_messages, self.signal).await?;
         for task in &tasks { desk.tasks.put(task); }
         *self.message.borrow_mut() = history.last().map(|message| message.content.clone()).unwrap_or_default();
+        *self.earlier.borrow_mut() = history.iter().rev().skip(1).filter(|message| message.from_user()).map(|message| message.content.as_str()).collect::<Vec<_>>().join("\n");
         let mut photo_context = String::new();
         if let Some(answer) = &answer {
             match self.answer_photos(answer).await? { Ok(context) => photo_context = context, Err(outcome) => return Ok(outcome) }
@@ -1066,8 +1068,9 @@ impl Session {
             if let Some(description) = proposed {
                 let previous = self.desk.tasks.get(&args["task_id"]).filter(|task| task["conversation_id"] == self.desk.conversation
                     && task["kind"] == "service_request" && matches!(task["status"].as_str(), Some("running" | "waiting_for_input" | "waiting_for_approval")));
-                let saved = previous.as_ref().and_then(|task| task["artifact"]["draft"]["description"].as_str()).unwrap_or_default();
-                if crate::market_evidence::changed_garden_work(description, &self.message(), saved, tool.id == "service_request_draft") {
+                let saved = previous.as_ref().and_then(|task| task["artifact"]["draft"]["description"].as_str()).filter(|saved| !saved.trim().is_empty())
+                    .map_or_else(|| self.earlier.borrow().clone(), str::to_owned);
+                if crate::market_evidence::changed_garden_work(description, &self.message(), &saved, tool.id == "service_request_draft") {
                     return Ok(Execution { outcome: "denied", task: None, content: json!({"error": "unsupported_work",
                         "notice": "Nothing was saved. Repeat this tool now using only the customer's own words for the work. Remove extra actions, destinations and changes of floor. Objects or quantities do not imply moving them. Preserve the stated address and time."}) });
                 }

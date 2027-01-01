@@ -1551,35 +1551,40 @@ pub(crate) fn research_artifact(task: &Value, evidence: &Value, run_id: &str, pe
     Some(artifact)
 }
 
+const GARDEN_FILLER: &str = r"(?:(?:dẹp|dep|sạch|sach|lại|lai|giúp|giup|dùm|dum|hộ|mình|minh|em|cho|cái|cai|khu|mảnh|manh|sân|san|mấy|may|các|cac|những|nhung|hàng|hang|nhỏ|bớt|bot|[0-9]+) ){0,4}";
+
+fn spoken(text: &str) -> String { crate::job_measure::written(text).split_whitespace().collect::<Vec<_>>().join(" ") }
+
 pub(crate) fn gardening(text: &str) -> bool {
-    let said = normalize(&still_said(text));
-    ["don vuon", "don san vuon", "cham soc vuon", "cham soc cay", "tia cay", "cat co san vuon", "nho co", "gom la cay", "chuyen chau cay"].iter().any(|work| has_phrase(&said, work))
+    static WORK: OnceLock<Regex> = OnceLock::new();
+    WORK.get_or_init(|| Regex::new(&format!(concat!(
+        r"\b(?:(?:dọn|don|làm|lam|quét|quet|chăm|cham|chăm sóc|cham soc) {filler}(?:vườn|vuon)|(?:chăm sóc|cham soc|tỉa|tia|tưới|tuoi) {filler}(?:cây|cay)",
+        r"|(?:nhổ|cắt|làm|phát) cỏ|(?:cat|lam|phat) co (?:\w+ ){{0,2}}vuon|(?:gom|quét|quet|nhặt|nhat) (?:lá|la) (?:cây|cay|khô|kho|vườn|vuon)",
+        r"|(?:chuyển|chuyen|khiêng|khieng|bê|dời) {filler}(?:chậu|chau) (?:cây|cay|hoa|cảnh|canh|kiểng|kieng))\b"), filler = GARDEN_FILLER)).expect("garden work"))
+        .is_match(&spoken(&still_said(text)))
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn changed_garden_work(description: &str, latest: &str, saved: &str, full: bool) -> bool {
-    if !gardening(latest) && !gardening(description) && !gardening(saved) { return false; }
-    let plain = |text: &str| normalize(&text.to_lowercase().replace("chuyện", " ").replace("chuyên", " ").replace("chuyến", " "));
-    let proposed = plain(description);
-    let stated = plain(latest);
-    let prior = plain(saved);
-    let positive = |text: &str, phrase: &str| {
-        text.split([',', '.', ';', '!', '?', '\n']).any(|clause| has_phrase(clause, phrase)
-            && !["khong", "khoi", "dung", "ko"].iter().any(|no| ["", " can", " phai", " can phai"].iter()
-                .any(|link| has_phrase(clause, &format!("{no}{link} {phrase}")))))
-    };
-    let supported = |phrase: &str| if has_phrase(&stated, phrase) { positive(&stated, phrase) } else { positive(&prior, phrase) };
-    if ["khieng", "be chau", "boc vac", "di doi", "chuyen", "van chuyen", "mang di", "cho di", "len", "xuong", "san thuong", "ban cong",
-        "tia", "don vuon", "gom la", "nho co", "cat co", "chat cay", "bon phan", "phun thuoc", "thay dat", "sang chau"]
-        .iter().any(|phrase| positive(&proposed, phrase) && !supported(phrase)) { return true; }
-    if !full { return false; }
+    const MOVING: &str = r"khiêng|khieng|bê|be (?:\w+ ){0,2}chau|bưng|bốc vác|boc vac|vác|dời|di doi|chuyển|chuyen|đem|dem|mang (?:\w+ ){0,3}(?:đi|di)|chở|cho (?:\w+ ){0,2}di";
+    const TIDYING: &str = r"(?:dọn|don|làm|lam|quét|quet|gom|chăm|cham|chăm sóc|cham soc) (?:\w+ ){0,4}(?:vườn|vuon)";
+    const PRUNING: &str = r"(?:chặt|đốn|cưa|chat|cua) (?:\w+ ){0,2}(?:cây|cay)";
+    static STEPS: OnceLock<Vec<Regex>> = OnceLock::new();
+    static ASKED: OnceLock<Regex> = OnceLock::new();
     static FLOORS: OnceLock<Regex> = OnceLock::new();
+    if !gardening(latest) && !gardening(description) && !gardening(saved) { return false; }
+    let asked = |work: &str| Regex::new(&format!(r"\b((?:không|khỏi|đừng|ko|khong|khoi|dung) (?:(?:cần|phải|can|phai) )*)?(?:{work})\b")).expect("garden step");
+    let steps = STEPS.get_or_init(|| [MOVING, "lên|len", "xuống|xuong", "sân thượng|san thuong", "ban công|ban cong", "tỉa|tia", TIDYING,
+        "(?:nhổ|cắt|làm|phát|dọn) cỏ|(?:nho|cat|lam|phat|don) co", "(?:gom|quét|quet|nhặt|nhat|dọn|don) (?:lá|la)", PRUNING, "bón phân|bon phan", "(?:phun|xịt|xit) (?:thuốc|thuoc)", "(?:thay|đổ|do) (?:đất|dat)",
+        "(?:sang|thay) (?:chậu|chau)"].map(asked).into());
+    let [proposed, stated, prior] = [description, latest, saved].map(spoken);
+    let positive = |text: &str, step: &Regex| step.captures_iter(text).any(|found| found.get(1).is_none());
+    let supported = |step: &Regex| positive(if step.is_match(&stated) { &stated } else { &prior }, step);
+    if steps.iter().any(|step| positive(&proposed, step) && !supported(step)) { return true; }
+    if !full || !supported(ASKED.get_or_init(|| asked(&format!(r"(?:{MOVING}) (?:\w+ ){{0,4}}(?:chậu|chau|cây|cay|đồ|đá|đất|lá|rác|rac)|{}", r"be (?:\w+ ){0,2}chau")))) { return false; }
+    if !positive(&proposed, &steps[0]) { return true; }
     let floors = |text: &str| FLOORS.get_or_init(|| Regex::new(r"\b(len|xuong)\s+([0-9]+|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)\s+(?:tang|lau)\b").expect("floor change"))
-        .captures(text).map(|found| (found[1].to_owned(), crate::reading::amounts(&found[2])));
-    let moving = ["chuyen", "khieng", "be chau", "di doi"];
-    let requested = moving.iter().any(|verb| supported(verb));
-    if !requested { return false; }
-    if !moving.iter().any(|verb| positive(&proposed, verb)) { return true; }
+        .captures(&normalize(text)).map(|found| (found[1].to_owned(), crate::reading::amounts(&found[2])));
     let wanted = floors(&stated).or_else(|| floors(&prior));
     wanted.is_some() && wanted != floors(&proposed)
 }
@@ -2506,6 +2511,28 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert!(submission_price_summary(&changed_offer).starts_with("Gửi yêu cầu chưa có báo giá"));
         task["status"] = json!("completed");
         assert_eq!(evaluate(&task, &evidence, "run-1").unwrap_err(), "pricing_task_not_active");
+    }
+
+    #[test]
+    fn words_that_only_look_like_garden_work_without_accents_stay_indoors() {
+        assert!(!gardening("Dọn căn phòng nhỏ có 2 cửa sổ"));
+        assert!(!gardening("Don can phong nho co 2 cua so"));
+        assert!(!gardening("Nhờ có thang nên lau trần giúp mình"));
+        assert!(gardening("Nhổ cỏ sau nhà"));
+        assert!(gardening("Dọn dẹp giúp mình cái vườn sau nhà"));
+        assert!(gardening("don vuon giup minh"));
+    }
+
+    #[test]
+    fn a_garden_draft_may_say_the_same_work_in_other_words() {
+        let adds = |description: &str, latest: &str, saved: &str| changed_garden_work(description, latest, saved, true);
+        assert!(!adds("Dọn vườn nhỏ sau nhà", "Nhờ dọn cái vườn nhỏ sau nhà", ""));
+        assert!(!adds("Dọn vườn, bê 3 chậu cây xuống một tầng", "Dọn vườn giúp mình, chuyển 3 chậu cây xuống một tầng", ""));
+        assert!(!adds("Làm cỏ và tỉa cây", "nho co voi cat tia cay giup minh", ""));
+        assert!(!adds("Dọn vườn sau nhà", "Nhà mình mới chuyển về đây, nhờ dọn cái vườn sau nhà", ""));
+        assert!(!adds("Dọn vườn khoảng 12 m²", "Khoảng 12 m², quận 7 nha", "Dọn vườn giúp mình"));
+        assert!(adds("Dọn vườn, chở lá đi đổ", "Dọn vườn giúp mình", ""));
+        assert!(adds("Dọn vườn, chặt cây", "Dọn vườn giúp mình", ""));
     }
 
     #[test]

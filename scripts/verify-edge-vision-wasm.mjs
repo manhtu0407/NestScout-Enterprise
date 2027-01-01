@@ -418,6 +418,11 @@ await gardenUpdate.send({ type: 'message', text: 'Tỉa cây và gom lá nữa' 
   ['service_request_draft', { task_id: gardenUpdate.taskId, description: both, service_id: 'other' }], 'Bạn muốn thợ đến đâu?',
 ]);
 assert.equal(gardenUpdate.task().artifact.draft.description, both);
+const toldBefore = await openChat({ features: null, draft: null, opening: ['Nhờ dọn cái vườn nhỏ sau nhà, chuyển 3 chậu cây xuống một tầng giúp mình', 'Nhà bạn ở đâu?'] });
+const gardenLater = await toldBefore.send({ type: 'message', text: 'Ở 12/3 Lê Lợi, Quận 1.' }, [
+  ['task_create', { title: 'Dọn vườn, bê 3 chậu cây', kind: 'service_request', status: 'running', note: '' }], 'Bạn muốn thợ đến lúc nào?',
+]);
+assert.deepEqual(gardenLater.events.filter(event => event.type === 'tool_completed').map(event => event.outcome), ['succeeded'], 'work the customer described in an earlier message is still their own words');
 const fromMemory = `Đơn ${ownCode} vẫn đang tạm dừng.`;
 const readAgain = await askReference([() => Response.json([jobRow(ownCode, activeJob)]), () => Response.json([jobRow(ownCode, activeJob)])], [fromMemory, readJobs, `Đơn ${ownCode} đã nhận.`], { judge: verified });
 assert.deepEqual([readAgain.read, readAgain.text, readAgain.logs.filter(event => event.event === 'kael_order_unread').length], [2, `Đơn ${ownCode} đã nhận.`, 1], 'an answer about an order is written from a read in the same turn');
