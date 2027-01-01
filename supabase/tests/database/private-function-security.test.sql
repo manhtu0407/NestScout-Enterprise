@@ -24,7 +24,7 @@ select is_empty($$
     and p.oid <> 'nestscout_private.admin_journeys_with_references(text,integer,uuid,date,date,text)'::regprocedure
     and p.proname not in ('accept_service_quote','reject_service_quote','current_worker_eligible','current_workspace_worker','request_session_live','admin_can_review_qualifications','worker_document_registered','my_worker_qualification','submit_worker_qualification','admin_worker_qualifications','admin_worker_qualification_detail','admin_decide_worker_qualification',
       'worker_offers','worker_jobs','accept_service_invitation','decline_service_invitation',
-      'kael_evidence_quote_ready','worker_scope_proposals','worker_decide_quote_scope','worker_counter_quote_scope',
+      'kael_evidence_quote_ready','worker_scope_proposals','worker_decide_quote_scope',
       'advance_service_job','job_arrival','submit_service_work','decide_service_submission','open_service_aftercare',
       'kael_read_context','propose_service_scope','decide_service_scope','report_service_job',
       'pause_service_job','request_service_resume','consent_service_resume','save_worker','saved_workers','account_phone','add_request_photo','job_worker_cards','review_job_worker','worker_job_cards','save_worker_profile','save_worker_coverage','set_worker_accepting','add_worker_certificate','remove_worker_certificate','my_worker_profile','worker_earnings',
@@ -42,7 +42,7 @@ select is_empty($$
       'propose_itemized_scope','attach_material_receipt','material_receipt_access',
       'admin_finance_collection_review','admin_finance_collection_reviews',
       'prepare_request_place','my_work_areas','save_work_areas','save_work_location','forget_my_locations',
-      'service_job_terms','my_conduct','appeal_conduct_event','admin_decide_conduct_event','admin_quality_review',
+      'service_job_terms','my_conduct','appeal_conduct_event','admin_decide_conduct_event','admin_quality_review','admin_quote_queue','admin_issue_quote',
       'issue_fixture_quote','invite_fixture_worker','fixture_dispatch_queue','fixture_dispatch_candidates','set_kael_autonomy',
       'set_request_preferred_visit','set_kael_feedback',
       'dispatch_summary','cancel_service_request','redispatch_service_request','retry_service_dispatch','set_request_service','release_service_job','request_service_reassignment','escalate_service_job',
@@ -54,7 +54,7 @@ select is_empty($$
   where n.nspname='nestscout_private' and has_function_privilege('service_role',p.oid,'execute')
     and p.proname not in ('kael_start_run','kael_finish_run','kael_save_task','kael_record_tool',
       'kael_request_approval','kael_consume_approval','kael_complete_approval','kael_conclude_effect','kael_reject_approval','kael_pilot_charge',
-      'kael_pilot_search','kael_prior_market_research','kael_native_model_attempt','kael_edge_start_leased_run','kael_issue_evidence_quote','kael_read_quote_counter','kael_pricing_recovery',
+      'kael_pilot_search','kael_prior_market_research','kael_native_model_attempt','kael_edge_start_leased_run','kael_issue_evidence_quote','kael_pricing_recovery',
       'kael_edge_start_account_run','kael_account_model_attempt','kael_account_search',
       'kael_durable_start_run','kael_durable_claim','kael_durable_heartbeat','kael_durable_release','kael_durable_claim_next','kael_durable_expire',
       'kael_durable_purge_queue','kael_durable_mark_purged','kael_durable_known','kael_durable_erasure_pending',
@@ -63,7 +63,7 @@ select is_empty($$
       'kael_memory_open','kael_memory_search','kael_technical_search','kael_photo_reserve','kael_edge_start_photos_run','kael_vision_authorize_photos','kael_vision_close_photos',
       'dispatch_devices','claim_push_deliveries','finish_push_delivery','process_account_deletions','purge_expired_data',
       'finance_checkout_basis','finance_open_direct','finance_withdrawal_basis','finance_request_withdrawal','finance_reward_basis','finance_credit_reward',
-      'finance_v2_checkout_basis','finance_v2_open','finance_simulation_context','finance_record_collection',
+      'finance_checkout_preview','finance_v2_checkout_basis','finance_v2_open','finance_simulation_context','finance_record_collection',
       'finance_open_debt_repayment','finance_debt_repayment_context','finance_record_debt_repayment','finance_post_cash_refund',
       'record_payment_evidence','reconcile_deposit_intent','begin_service_refund','record_service_refund_outcome','sweep_expired_booking_holds','reconcile_job_settlement','begin_worker_payout','record_worker_payout_outcome')
 $$, 'The trusted server role reaches only the reviewed Kael-internal operations in the private schema');

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { submitRequest, streamKaelTurn, WorkflowError } from '@/features/shared';
+import { readOrderReference, submitRequest, streamKaelTurn, WorkflowError } from '@/features/shared';
 
 import { serviceCategories } from './service-catalog';
 import { clearIntakeDraft } from './service-intake-drafts';
@@ -21,11 +21,13 @@ jest.mock('expo-crypto', () => {
   let counter = 0;
   return { randomUUID: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}` };
 });
-jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), submitRequest: jest.fn(), streamKaelTurn: jest.fn() }));
+jest.mock('@/features/shared', () => ({ ...jest.requireActual('@/features/shared'), readOrderReference: jest.fn(), submitRequest: jest.fn(), streamKaelTurn: jest.fn() }));
 
 const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 const requestId = 'abcdef12-3456-4789-8abc-def123456789';
+const reference = 'NS-7K4M-9Q2D-3C5F';
 const mockSubmit = jest.mocked(submitRequest);
+const mockReference = jest.mocked(readOrderReference);
 
 const onBack = jest.fn();
 const onOpenRequests = jest.fn();
@@ -45,6 +47,7 @@ beforeEach(() => {
   mockStore.clear();
   serviceCategories.forEach(item => clearIntakeDraft('customer-a', item.id));
   mockSubmit.mockResolvedValue(requestId);
+  mockReference.mockResolvedValue(reference);
 });
 
 test('manual intake: fill, review the summary, edit, confirm, and see a server-confirmed record', async () => {
@@ -68,7 +71,9 @@ test('manual intake: fill, review the summary, edit, confirm, and see a server-c
   expect(mockSubmit).toHaveBeenCalledTimes(1);
   expect(mockSubmit).toHaveBeenCalledWith('customer-a', expect.stringMatching(/^[0-9a-f-]{36}$/), 'Máy lạnh — Máy lạnh phòng ngủ không mát\nLoại máy: Treo tường\nHiện tượng: Không lạnh\nSố máy (nếu biết): 2\nThời gian mong muốn (chưa phải lịch hẹn đã xác nhận): Ngày mai', expect.any(AbortSignal), 'Căn 12B, Quận 7', 'aircon');
   expect(screen.getByText('Yêu cầu Máy lạnh đã được gửi')).toBeTruthy();
-  expect(screen.getByText('Mã yêu cầu: ABCDEF12')).toBeTruthy();
+  expect(mockReference).toHaveBeenCalledWith('customer-a', requestId, expect.any(AbortSignal));
+  expect(await screen.findByText(reference)).toBeTruthy();
+  expect(screen.queryByText(/ABCDEF12/i)).toBeNull();
   expect(screen.getByText(/Chưa có thợ, giá, lịch hẹn hay thanh toán được xác nhận/)).toBeTruthy();
   await press('Xem trong Yêu cầu của tôi');
   expect(onOpenRequests).toHaveBeenCalledWith(requestId);
@@ -104,7 +109,19 @@ test('an uncertain network result keeps one stable key and reconciles on retry w
   await press('Kiểm tra và gửi nếu cần');
   expect(mockSubmit).toHaveBeenCalledTimes(2);
   expect(mockSubmit.mock.calls[1]?.slice(1, 3)).toEqual(mockSubmit.mock.calls[0]?.slice(1, 3));
-  expect(screen.getByText('Mã yêu cầu: ABCDEF12')).toBeTruthy();
+  expect(await screen.findByText(reference)).toBeTruthy();
+});
+
+test('a sent request stays confirmed without a code when the code cannot be read', async () => {
+  mockReference.mockRejectedValueOnce(new Error('offline'));
+  await show('plumbing');
+  await type('Mô tả sự cố', 'Vòi bồn rửa bị rò');
+  await type('Địa điểm thực hiện', 'Quận 3');
+  await press('Xem lại yêu cầu');
+  await press('Xác nhận gửi yêu cầu');
+  expect(screen.getByText('Yêu cầu Sửa nước đã được gửi')).toBeTruthy();
+  expect(screen.queryByText('Mã đơn')).toBeNull();
+  expect(screen.queryByText(/ABCDEF12/i)).toBeNull();
 });
 
 test('a definitive refusal says the request was not created and returns to the review', async () => {
@@ -141,7 +158,7 @@ test('what was typed survives a trip to Kael and is cleared once the request is 
   expect(screen.getByDisplayValue('Quận 2')).toBeTruthy();
   await press('Xem lại yêu cầu');
   await press('Xác nhận gửi yêu cầu');
-  await waitFor(() => expect(screen.getByText('Mã yêu cầu: ABCDEF12')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(reference)).toBeTruthy());
   expect(mockSubmit).toHaveBeenCalledTimes(1);
   await screen.unmount();
   await show('sofa-cleaning');

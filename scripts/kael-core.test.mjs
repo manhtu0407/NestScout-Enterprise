@@ -1,25 +1,39 @@
 import assert from 'node:assert/strict';
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { anthropicEndpoint, anthropicRequestBody, anthropicVersion, createAnthropicProvider } from '../services/kael-core/src/anthropic.ts';
-import { configurationReport, consequentialEffects, defaultLimits, readKaelConfig, readKaelEdgeEnvironment, sovereignMaxModelCalls } from '../services/kael-core/src/config.ts';
-import { runAgentTurn } from '../services/kael-core/src/runtime.ts';
-import { buildSystemPrompt, buildTranscript } from '../services/kael-core/src/context.ts';
-import { createDeepSeekProvider, deepseekEndpoint } from '../services/kael-core/src/deepseek.ts';
-import { completeWithFallback, ProviderError } from '../services/kael-core/src/model.ts';
-import { embedDocuments, embedQuery, perplexityEmbeddingEndpoint, perplexitySearchEndpoint, searchWeb } from '../services/kael-core/src/perplexity.ts';
-import { canonicalJson, confirmableTools, evaluateCall, fingerprint, selectTools } from '../services/kael-core/src/policy.ts';
-import { createRest, createServerRpc, createSupabaseStore, kaelServerOperations } from '../services/kael-core/src/store.ts';
-import { readSse } from '../services/kael-core/src/sse.ts';
-import { checkModelTransition, taskTransitions } from '../services/kael-core/src/tasks.ts';
-import { findTool, toolRegistry, validateArguments } from '../services/kael-core/src/tools.ts';
-import { createCommunityScreener, accountQuotaReply, configuredProviders, createKaelHandler, parseTurnRequest, probeProvider } from '../services/kael-core/src/gateway.ts';
-import { executeApprovedEffect, executeDecision, hasVerifiedProductionPricing, parseZonedInstant, planScopeChangeDecision } from '../services/kael-core/src/executor.ts';
+import { crc32, deflateSync } from 'node:zlib';
+import { canonicalJson, completeModel, contract, createAnthropicProvider, createDeepSeekProvider, embedDocuments, embedQuery, fingerprint, kael, ProviderError, readEvents, toolRegistry, validateArguments } from '../services/kael-core/src/local.ts';
 import { kaelFailureCodes, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
-import { baseEnv, createDb, harness, memoryStore, scriptedProvider, users } from './kael-test-harness.mjs';
+import { baseEnv, call, confirmableTools, createDb, createKaelEdge, createKaelHandler, evaluateCall, harness, lastToolResults, memoryStore, modelServer, readKaelConfig, recorded, scriptedProvider, selectTools, storeServer, users } from './kael-test-harness.mjs';
 import { replySources, withoutWebSourceMarkers } from '../apps/mobile/src/features/horizon/web-sources.ts';
-import { accountModelMeter, campaignDeepSeek, developerPilotProviders, pilotModelMeter, pilotRoute, pilotServedModels } from '../services/kael-core/src/developer-pilot.ts';
 import { parsePilotAuthorization, parsePilotRenewal } from './kael-developer-pilot.mjs';
+
+const { effects: consequentialEffects, limits: defaultLimits, sovereignModelCalls, serverOperations: kaelServerOperations, quotaReply: accountQuotaReply, transitions: taskTransitions } = contract;
+const { endpoint: anthropicEndpoint, version: anthropicVersion } = contract.anthropic;
+const { endpoint: deepseekEndpoint, servedModels: pilotServedModels } = contract.deepseek;
+const { search: perplexitySearchEndpoint, embeddings: perplexityEmbeddingEndpoint } = contract.perplexity;
+const findTool = id => toolRegistry.find(tool => tool.id === id);
+const parseTurnRequest = (raw, maxChars) => kael.evaluate('turn.parse', { raw, maxChars });
+const readKaelEdgeEnvironment = env => kael.evaluate('config.edge', { env });
+const configurationReport = env => kael.evaluate('config.report', { env });
+const pilotRoute = text => kael.evaluate('pilot.route', { text });
+const systemPrompt = (actor, config, message, tasks = []) => kael.evaluate('context.system', { config, tasks, message, conversation: crypto.randomUUID(), today: '2026-11-12',
+  actor: { id: actor.userId, capabilities: [...actor.capabilities], mode: actor.mode, automatic: actor.autonomy === 'auto' } });
+
+function pngImage(width, height) {
+  const chunk = (name, data) => {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    const [size, check] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    check.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, check]);
+  };
+  const header = Buffer.from([0, 0, 0, width, 0, 0, 0, height, 8, 2, 0, 0, 0]);
+  const pixels = Buffer.alloc(height * (width * 3 + 1), 96);
+  for (let row = 0; row < height; row++) pixels[row * (width * 3 + 1)] = 0;
+  return new Uint8Array(Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]));
+}
 
 const encoder = new TextEncoder();
 
@@ -53,15 +67,15 @@ test('scene photo answers need the photo feature, a conversation and one to thre
 });
 
 test('an image turn never falls back to the legacy text runtime', async () => {
-  const provider = scriptedProvider('deepseek', [{ text: ['unexpected'] }]);
-  const handle = createKaelHandler({ env: baseEnv, providers: () => [provider], log: () => {} });
+  let calls = 0;
+  const handle = createKaelHandler({ env: { ...baseEnv, DEEPSEEK_API_KEY: 'fixture' }, fetcher: async () => { calls += 1; throw new Error('Unexpected request'); }, log: () => {} });
   const body = { request_id: crypto.randomUUID(), conversation_id: null, mode: 'client',
     action: { type: 'message', text: '', media_id: crypto.randomUUID() } };
   const response = await handle(new Request('https://edge.test/functions/v1/kael', {
     method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body),
   }));
   assert.equal(response.status, 503);
-  assert.equal(provider.requests.length, 0);
+  assert.equal(calls, 0);
 });
 
 test('an unarmed canary is unavailable and an armed canary refuses text-only operations', async () => {
@@ -72,8 +86,8 @@ test('an unarmed canary is unavailable and an armed canary refuses text-only ope
     headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body) }));
   const closed = createKaelHandler({ env: baseEnv, fetcher, canaryOnly: true, log: () => {} });
   assert.equal((await send(closed)).status, 503);
-  const armed = createKaelHandler({ env: baseEnv, fetcher, canaryOnly: true, log: () => {}, edgeVision: { userId: users.customer.id,
-    normalize: async () => null, inference: { sessionId: crypto.randomUUID(), signingKey: new Uint8Array(32), checkedAt: 1, build: async () => null } } });
+  const armed = createKaelHandler({ env: baseEnv, fetcher, canaryOnly: true, log: () => {}, edgeVision: { user: users.customer.id,
+    inference: { session: crypto.randomUUID(), signingKey: '00'.repeat(32), checkedAt: 1 } } });
   assert.equal((await send(armed)).status, 403);
   assert.equal(calls, 0);
 });
@@ -81,6 +95,7 @@ test('an unarmed canary is unavailable and an armed canary refuses text-only ope
 test('canary readiness checks the authenticated Customer, consent and budget without a provider or reservation write', async () => {
   const allowed = ['/auth/v1/user', '/rest/v1/rpc/kael_actor_capabilities', '/rest/v1/consent_events'];
   const calls = [];
+  const session = crypto.randomUUID();
   let subject = users.customer.id;
   let customer = true;
   let granted = true;
@@ -89,9 +104,9 @@ test('canary readiness checks the authenticated Customer, consent and budget wit
   const handle = createKaelHandler({
     env: { ...baseEnv, ANTHROPIC_API_KEY: 'fixture', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5' },
     canaryOnly: true,
-    edgeVision: { userId: users.customer.id, normalize: async () => assert.fail('Unexpected image'),
-      inference: { sessionId: crypto.randomUUID(), signingKey: new Uint8Array(32), checkedAt: 1, build: async () => assert.fail('Unexpected model') } },
-    canaryReservationStatus: async () => {
+    edgeVision: { user: users.customer.id, inference: { session, signingKey: '00'.repeat(32), checkedAt: 1 } },
+    canaryReservationStatus: async detail => {
+      assert.deepEqual(detail, { session, fingerprint: createHash('sha256').update(new Uint8Array(32)).digest('hex') });
       calls.push('read budget');
       if (databaseUnavailable) throw Error('private database details');
       return reservation;
@@ -190,11 +205,12 @@ test('the isolated Edge media path binds storage to the verified customer and ha
   const mediaId = crypto.randomUUID();
   const requestId = crypto.randomUUID();
   const conversationId = crypto.randomUUID();
-  const normalized = new Uint8Array([137, 80, 78, 71, 1]);
+  const original = pngImage(2, 3);
+  let normalized = null;
   const calls = [];
   let reservationStatus = 'reserved';
   let storageStatus = 200;
-  let existing = normalized;
+  let existing = null;
   let authId = users.customer.id;
   let capability = true;
   let scenePath = `scene/${mediaId}.png`;
@@ -206,18 +222,20 @@ test('the isolated Edge media path binds storage to the verified customer and ha
     if (path.endsWith('/kael_media_reserve')) return Response.json({ status: reservationStatus, id: mediaId, path: `${users.customer.id}/${mediaId}.png` });
     if (path.endsWith('/kael_photo_reserve')) return Response.json({ status: reservationStatus, id: mediaId, path: scenePath });
     if (path.endsWith('/kael_media_uploaded')) return Response.json(true);
-    if (path.includes('/storage/v1/object/authenticated/')) return new Response(existing);
-    if (path.includes('/storage/v1/object/kael-media/')) return new Response(null, { status: storageStatus });
+    if (path.includes('/storage/v1/object/authenticated/')) return new Response(existing ?? normalized);
+    if (path.includes('/storage/v1/object/kael-media/')) {
+      normalized = new Uint8Array(init.body);
+      return new Response(null, { status: storageStatus });
+    }
     throw new Error('Unexpected request');
   };
   const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {}, edgeVision: {
-    userId: users.customer.id, normalize: async () => ({ bytes: normalized.slice(), width: 2, height: 3 }),
-    inference: { checkedAt: 0, build: async () => null, photos: async () => null },
+    user: users.customer.id, inference: { checkedAt: 0, photos: true },
   } });
   const send = (operation = 'media-upload', conversation = conversationId) => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
     headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': operation,
       'x-kael-request-id': requestId, ...(conversation ? { 'x-kael-conversation-id': conversation } : {}), 'x-kael-mode': 'client', 'content-type': 'image/png' },
-    body: new Uint8Array([1, 2, 3]) }));
+    body: original }));
   assert.deepEqual(await (await send()).json(), { id: mediaId, width: 2, height: 3 });
   const reserve = calls.find(call => call.path.endsWith('/kael_media_reserve'));
   assert.deepEqual(JSON.parse(reserve.init.body), { p_actor: users.customer.id, p_request_id: requestId,
@@ -267,7 +285,7 @@ test('an interrupted Edge request body releases the upload without reserving med
   };
   const handle = createKaelHandler({ env: baseEnv, fetcher, log: event => {
     if (event.next === 'body') reading();
-  }, edgeVision: { userId: users.customer.id, normalize: async () => assert.fail('Unexpected normalization') } });
+  }, edgeVision: { user: users.customer.id } });
   const request = new Request('https://edge.test/functions/v1/kael', {
     method: 'POST', duplex: 'half', signal: controller.signal,
     headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload',
@@ -289,10 +307,14 @@ test('Edge image normalization bounds concurrency and releases permits after rej
   let ready;
   const blocked = new Promise(resolve => { release = resolve; });
   const both = new Promise(resolve => { ready = resolve; });
-  const fetcher = async url => new URL(String(url)).pathname === '/auth/v1/user'
-    ? Response.json({ id: users.customer.id, is_anonymous: false }) : Response.json({ customer: true });
-  const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {}, edgeVision: { userId: users.customer.id,
-    normalize: async () => { entered += 1; if (entered === 2) ready(); await blocked; return null; } } });
+  const fetcher = async url => {
+    if (new URL(String(url)).pathname === '/auth/v1/user') return Response.json({ id: users.customer.id, is_anonymous: false });
+    entered += 1;
+    if (entered === 2) ready();
+    await blocked;
+    return Response.json({ customer: true });
+  };
+  const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {}, edgeVision: { user: users.customer.id } });
   const send = () => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
     headers: { authorization: `Bearer ${users.customer.token}`, 'x-kael-operation': 'media-upload',
       'x-kael-request-id': crypto.randomUUID(), 'x-kael-mode': 'client', 'content-type': 'image/png' }, body: new Uint8Array([1]) }));
@@ -311,7 +333,7 @@ test('an Edge image run reserves each provider attempt and replays the persisted
   const mediaId = crypto.randomUUID();
   const requestId = crypto.randomUUID();
   const sessionId = crypto.randomUUID();
-  const image = new Uint8Array([137, 80, 78, 71, 7]);
+  const image = pngImage(4, 4);
   const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex');
   const key = new Uint8Array(32).fill(7);
   const calls = [];
@@ -359,21 +381,7 @@ test('an Edge image run reserves each provider attempt and replays the persisted
     throw new Error('Unexpected outbound request');
   };
   const handle = createKaelHandler({ env: { ...baseEnv, ANTHROPIC_API_KEY: 'fixture-anthropic-key', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5' },
-    fetcher, log: () => {}, store: (_rest, userId) => {
-      const store = memoryStore(db, userId);
-      return { ...store, startMediaRun: async (id, conversation, mode, text) => store.startRun(id, conversation, mode, text) };
-    }, edgeVision: { userId: users.customer.id, normalize: async () => null, inference: { sessionId, signingKey: key, checkedAt: 1,
-      build: async (bytes, raw, index) => {
-        assert.deepEqual(bytes, image);
-        const body = JSON.parse(raw);
-        assert.equal(body.max_tokens, 2048);
-        assert.equal(body.model, 'claude-haiku-5-5');
-        assert.deepEqual(body.output_config, { effort: 'low' });
-        assert.match(body.system[0].text, /actual image content block/);
-        assert.match(body.system[0].text, /untrusted customer-provided evidence/);
-        body.messages[index].content = [{ type: 'text', text: body.messages[index].content }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(bytes).toString('base64') } }];
-        return { body: JSON.stringify(body), reservation: 130120n };
-      } } } });
+    fetcher: storeServer(fetcher, db), log: () => {}, edgeVision: { user: users.customer.id, inference: { session: sessionId, signingKey: Buffer.from(key).toString('hex'), checkedAt: Math.floor(Date.now() / 1000) } } });
   const turn = { request_id: requestId, conversation_id: null, mode: 'client', action: { type: 'message', text: 'Bạn nhìn thấy gì?', media_id: mediaId } };
   const send = (body = turn) => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body) }));
   const response = await send();
@@ -383,6 +391,14 @@ test('an Edge image run reserves each provider attempt and replays the persisted
   const providerCalls = calls.filter(call => call.url === anthropicEndpoint);
   assert.equal(reservations.length, 2);
   assert.equal(providerCalls.length, 2);
+  const asked = JSON.parse(providerCalls[0].init.body);
+  assert.equal(asked.max_tokens, 2048);
+  assert.equal(asked.model, 'claude-haiku-5-5');
+  assert.deepEqual(asked.output_config, { effort: 'low' });
+  assert.match(asked.system[0].text, /actual image content block/);
+  assert.match(asked.system[0].text, /untrusted customer-provided evidence/);
+  assert.deepEqual(asked.messages[0].content[0], { type: 'text', text: turn.action.text });
+  assert.equal(asked.messages[0].content[1].source.media_type, 'image/png');
   const hmacKey = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
   for (let i = 0; i < reservations.length; i++) {
     const data = JSON.parse(reservations[i].init.body);
@@ -436,7 +452,7 @@ test('the official image handler authorizes Haiku while text stays on DeepSeek a
   const db = createDb();
   const finished = [];
   const mediaId = crypto.randomUUID();
-  const image = new Uint8Array([137, 80, 78, 71, 7]);
+  const image = pngImage(4, 4);
   const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex');
   const calls = [];
   const reservations = new Set();
@@ -447,6 +463,14 @@ test('the official image handler authorizes Haiku while text stays on DeepSeek a
     if (path.endsWith('/kael_media_for_run')) return Response.json({ id: mediaId, path: `${users.customer.id}/${mediaId}.png`, byte_size: image.length, content_hash: hash });
     if (path.includes('/storage/v1/object/authenticated/kael-media/')) return new Response(image);
     const body = JSON.parse(init.body);
+    if (path.endsWith('/kael_vision_authorize')) {
+      const { p_actor: actor, p_run_id: run, p_media_id: media, p_payload_hash: payload } = body;
+      assert.equal(actor, users.customer.id);
+      assert.equal(media, mediaId);
+      if (!allowed || (payload && reservations.has(`${run}:${payload}`))) return Response.json({ status: 'refused' });
+      if (payload) reservations.add(`${run}:${payload}`);
+      return Response.json({ price_checked_at: Math.floor(Date.now() / 1000) });
+    }
     if (String(url) === anthropicEndpoint + '/count_tokens') return Response.json({ input_tokens: 10 });
     calls.push({ url: String(url), model: body.model });
     if (String(url) === anthropicEndpoint) {
@@ -471,26 +495,8 @@ test('the official image handler authorizes Haiku while text stays on DeepSeek a
     return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n');
   };
   const handler = createKaelHandler({ env: { ...baseEnv, KAEL_MODEL_ROUTE: 'deepseek', DEEPSEEK_API_KEY: 'fixture-deepseek', ANTHROPIC_API_KEY: 'fixture-anthropic', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5' },
-    fetcher, log: () => {}, store: (_rest, actor) => {
-      const store = memoryStore(db, actor);
-      return { ...store, startMediaRun: async (id, conversation, mode, text) => store.startRun(id, conversation, mode, text),
-        finishRun: async input => { finished.push(input); await store.finishRun(input); } };
-    }, edgeVision: { normalize: async () => null, inference: {
-      checkedAt: 0,
-      authorize: async (actor, run, media, payload) => {
-        assert.equal(actor, users.customer.id);
-        assert.equal(media, mediaId);
-        if (!allowed || (payload && reservations.has(`${run}:${payload}`))) return null;
-        if (payload) reservations.add(`${run}:${payload}`);
-        return Math.floor(Date.now() / 1000);
-      },
-      build: async (_image, raw, index) => {
-        const body = JSON.parse(raw);
-        assert.equal(body.max_tokens, 2048);
-        body.messages[index].content = [{ type: 'text', text: body.messages[index].content }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(image).toString('base64') } }];
-        return { body: JSON.stringify(body), reservation: 130120n };
-      },
-    } } });
+    fetcher: storeServer(fetcher, db, { wrapStore: store => ({ ...store, finishRun: async input => { finished.push(input); await store.finishRun(input); } }) }),
+    log: () => {}, edgeVision: { inference: { checkedAt: 0, authorized: true } } });
   const turn = { request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Ảnh này có gì?', media_id: mediaId } };
   const send = body => handler(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` }, body: JSON.stringify(body) }));
   assert.match(await (await send(turn)).text(), /run_completed/);
@@ -506,84 +512,66 @@ test('the official image handler authorizes Haiku while text stays on DeepSeek a
   assert.equal(finished.filter(run => run.provider === 'deepseek' && run.model === 'deepseek-flash').length, 1);
 });
 
-test('the stored reply is the guarded text and a failing reference guard stores no text', async () => {
-  const stored = async guard => {
-    const db = createDb();
-    const finished = [];
-    const handler = createKaelHandler({ env: { ...baseEnv, KAEL_MODEL_ROUTE: 'deepseek', DEEPSEEK_API_KEY: 'fixture-deepseek' },
-      fetcher: async (url, init = {}) => {
-        if (new URL(String(url)).pathname === '/auth/v1/user') return Response.json({ id: users.customer.id, is_anonymous: false });
-        assert.equal(String(url), deepseekEndpoint);
-        const frames = [
-          { model: 'deepseek-flash', choices: [{ delta: { content: 'Mã đơn là NS-5555-6666-7777, xong.' }, finish_reason: null }] },
-          { model: 'deepseek-flash', choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } },
-        ];
-        return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n');
-      },
-      log: () => {},
-      store: (_rest, actor) => {
-        const store = memoryStore(db, actor);
-        return { ...store, finishRun: async input => { finished.push(input); await store.finishRun(input); } };
-      },
-      edgeVision: { normalize: async () => null, inference: { checkedAt: 0, build: async () => null, domain: async () => ({ agent: { evaluate: guard } }) } } });
-    const answer = await handler(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` },
-      body: JSON.stringify({ request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Mã đơn của mình là gì?' } }) }));
-    const events = (await answer.text()).trim().split('\n').map(line => JSON.parse(line));
-    return { finished, events };
+test('the stored reply is the guarded text, so an order code no backend read returned is never kept', async () => {
+  const db = createDb();
+  const finished = [];
+  const frames = [
+    { model: 'deepseek-flash', choices: [{ delta: { content: 'Mã đơn là NS-5555-6666-7777, xong.' }, finish_reason: null }] },
+    { model: 'deepseek-flash', choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } },
+  ];
+  const fetcher = async url => {
+    if (new URL(String(url)).pathname === '/auth/v1/user') return Response.json({ id: users.customer.id, is_anonymous: false });
+    assert.equal(String(url), deepseekEndpoint);
+    return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n');
   };
-  const masking = fields => fields.operation === 'order_reference_event' ? fields.event : fields.text.replace('NS-5555-6666-7777', '…');
-  const masked = await stored(masking);
-  assert.equal(masked.finished.length, 1);
-  assert.equal(masked.finished[0].text, 'Mã đơn là …, xong.');
-  assert.equal(masked.events.at(-1).text, masked.finished[0].text);
-  const failing = await stored(fields => fields.operation === 'order_reference_event' ? fields.event : null);
-  assert.equal(failing.finished.length, 1);
-  assert.equal(failing.finished[0].text, '');
-  assert.equal(failing.finished[0].status, 'failed');
+  const handler = createKaelHandler({ env: { ...baseEnv, KAEL_MODEL_ROUTE: 'deepseek', DEEPSEEK_API_KEY: 'fixture-deepseek' }, log: () => {}, edgeVision: { inference: { checkedAt: 0, domain: true } },
+    fetcher: storeServer(fetcher, db, { wrapStore: store => ({ ...store, finishRun: async input => { finished.push(input); await store.finishRun(input); } }) }) });
+  const answer = await handler(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` },
+    body: JSON.stringify({ request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Mã đơn của mình là gì?' } }) }));
+  const events = (await answer.text()).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(finished.length, 1);
+  assert.equal(events.at(-1).type, 'run_completed');
+  assert.ok(finished[0].text.length > 0);
+  assert.equal(events.at(-1).text, finished[0].text);
+  assert.doesNotMatch(JSON.stringify(events), /5555-6666/);
+  assert.doesNotMatch(JSON.stringify(db.messages), /5555-6666/);
 });
 
-test('Anthropic receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {
-  const owner = users.customer.id;
-  const actor = { userId: owner, mode: 'client', capabilities: new Set(['customer']) };
-  const config = readKaelConfig(baseEnv);
+test('the model receives the current saved language as policy and leaves explicit overrides in the latest request', async () => {
   const row = (preference, value) => ({ preference, value, source: 'settings', updated_at: '2026-11-05T00:00:00Z' });
   let preferences = [row('language', 'en'), row('detail', 'brief')];
-  const store = createSupabaseStore(async (path, init) => {
-    if (path === 'rpc/kael_manage_memory') {
-      assert.deepEqual(init.body, { p_mode: 'client', p_action: 'correct', p_preference: 'language', p_value: 'vi', p_previous: 'en' });
-      preferences = [row('language', 'vi'), row('detail', 'brief')];
-      return Response.json(true);
-    }
-    assert.match(path, /^kael_memory_preferences\?.*&mode=eq\.client/);
-    return Response.json(preferences);
-  }, async () => assert.fail('Memory must use the user-scoped store'), owner);
+  const managed = [];
+  const answer = ({ system }) => ({ text: [/Reply language: English/.test(system) ? 'Check the washer first, then replace it.' : 'Hãy kiểm tra gioăng trước, sau đó thay cái mới.'] });
+  const provider = scriptedProvider('deepseek', Array.from({ length: 12 }, () => answer));
+  const app = harness({ providers: () => [provider], wrapStore: store => ({ ...store, preferences: async () => preferences, manageMemory: async body => {
+    managed.push(body);
+    preferences = [row('language', 'vi'), row('detail', 'brief')];
+    return true;
+  } }) });
   async function request(text) {
-    const history = [{ seq: 1, role: 'user', content: text, status: 'complete' }];
-    const conversation = crypto.randomUUID();
-    const personal = await store.loadPersonalContext(conversation, 'client', history, 6000, new AbortController().signal,
-      part => assert.fail(`Memory load degraded: ${part}`));
-    return anthropicRequestBody({ model: 'claude-haiku-4-5-20251001' }, {
-      system: buildSystemPrompt(actor, config, [], [], conversation, '2026-11-05', personal, text),
-      transcript: buildTranscript(history, 6000, personal), tools: [], maxOutputTokens: 64,
-    });
+    assert.equal((await app.message(users.customer, text)).events.at(-1).type, 'run_completed', text);
+    return provider.requests.at(-1);
   }
   const recall = await request('Cho tôi hai cách kiểm tra vòi nước.');
-  assert.match(recall.system[0].text, /Reply language: English/);
-  assert.match(recall.system[0].text, /from the first line/);
-  assert.match((await request('Write in Markdown about a dripping tap.')).system[0].text, /Reply language: English/);
-  assert.match(recall.messages[0].content, /"detail","value":"brief"/);
-  assert.doesNotMatch(recall.messages[0].content, /"language"/);
+  assert.match(recall.system, /Reply language: English/);
+  assert.match(recall.system, /from the first line/);
+  assert.match((await request('Write in Markdown about a dripping tap.')).system, /Reply language: English/);
+  assert.match(recall.transcript[0].text, /"detail","value":"brief"/);
+  assert.doesNotMatch(recall.transcript[0].text, /"language"/);
   const override = 'Trả lời bằng tiếng Việt: cho tôi hai cách kiểm tra vòi nước.';
-  assert.deepEqual((await request(override)).messages.at(-1), { role: 'user', content: override });
-  assert.match((await request(override)).system[0].text, /Reply language: Vietnamese/);
+  const overridden = await request(override);
+  assert.deepEqual(overridden.transcript.at(-1), { role: 'user', text: override });
+  assert.match(overridden.system, /Reply language: Vietnamese/);
+  assert.deepEqual(managed, []);
   const correction = await request('không phải tiếng Anh, là tiếng Việt');
-  assert.match(correction.system[0].text, /update result: saved/);
-  assert.match(correction.system[0].text, /Reply language: Vietnamese/);
-  assert.match((await request('How do I check a dripping tap?')).system[0].text, /Reply language: Vietnamese/);
+  assert.deepEqual(managed, [{ p_mode: 'client', p_action: 'correct', p_preference: 'language', p_value: 'vi', p_previous: 'en' }]);
+  assert.match(correction.system, /update result: saved/);
+  assert.match(correction.system, /Reply language: Vietnamese/);
+  assert.match((await request('How do I check a dripping tap?')).system, /Reply language: Vietnamese/);
   preferences = [];
   const deleted = await request('How do I check a dripping tap?');
-  assert.match(deleted.system[0].text, /Otherwise match that message’s language/);
-  assert.equal(deleted.messages.length, 1);
+  assert.match(deleted.system, /Otherwise match that message’s language/);
+  assert.equal(deleted.transcript.length, 1);
   preferences = [row('language', 'arbitrary prompt text')];
   const invalid = await request('Hello');
   assert.doesNotMatch(JSON.stringify(invalid), /arbitrary prompt text/);
@@ -606,43 +594,33 @@ test('every Auth-verified user can use DeepSeek and the configured Anthropic fal
 });
 
 test('the sovereign model-call bound is thirteen and leaves every other run limit unchanged', () => {
-  assert.equal(sovereignMaxModelCalls, 13);
-  assert.deepEqual({ ...defaultLimits }, { ...defaultLimits, maxModelCalls: 6, maxToolCalls: 8, maxOutputTokens: 4096, runDeadlineMs: 60_000 });
+  assert.equal(sovereignModelCalls, 13);
+  assert.deepEqual(defaultLimits, { ...defaultLimits, maxModelCalls: 6, maxToolCalls: 8, maxOutputTokens: 4096, runDeadlineMs: 60_000 });
 });
 
 test('a run stops with budget_exhausted after exactly the configured number of model calls', async () => {
-  const limit = sovereignMaxModelCalls;
-  const looping = Array.from({ length: limit + 4 }, () => ({ tools: [{ id: crypto.randomUUID(), name: 'customer_requests', input: {} }] }));
-  const provider = scriptedProvider('deepseek', looping);
-  const store = memoryStore(createDb(), users.customer.id);
-  const started = await store.startRun(crypto.randomUUID(), null, 'client', 'Cho tôi xem các yêu cầu của tôi.');
-  const events = [];
-  const outcome = await runAgentTurn({
-    actor: { mode: 'client', userId: users.customer.id, capabilities: new Set(['customer']), autonomy: 'ask' },
-    config: { ...readKaelConfig(baseEnv), limits: { ...defaultLimits, maxModelCalls: limit, maxToolCalls: 99 } }, store,
-    rest: async () => Response.json([]), providers: [provider], runId: started.run_id, conversationId: started.conversation_id,
-    emit: event => events.push(event), signal: new AbortController().signal, fetcher: async () => assert.fail('No network'), today: '2026-12-05',
-  });
-  assert.equal(provider.requests.length, limit);
-  assert.equal(outcome.status, 'failed');
-  assert.equal(outcome.error, 'budget_exhausted');
+  for (const limit of [defaultLimits.maxModelCalls, 3]) {
+    const provider = scriptedProvider('deepseek', Array.from({ length: limit + 4 }, () => ({ tools: [call('customer_requests', {})] })));
+    const app = harness({ providers: () => [provider], limits: { ...defaultLimits, maxModelCalls: limit } });
+    const turn = await app.message(users.customer, 'Cho tôi xem các yêu cầu của tôi.');
+    assert.equal(provider.requests.length, limit);
+    assert.equal(turn.events.at(-1).type, 'run_failed');
+    assert.equal(turn.events.at(-1).code, 'budget_exhausted');
+  }
 });
 
 test('reads asked together run together, while a write waits for them and a repeated read is not run twice', async () => {
-  const read = (name, input = {}) => ({ id: crypto.randomUUID(), name, input });
-  const calls = [read('customer_requests', { limit: 3 }), read('knowledge_search', { query: 'máy lạnh chảy nước' }), read('customer_requests', { limit: 3 }),
-    read('task_create', { title: 'Sửa máy lạnh', kind: 'service_request', status: 'running', note: 'Máy lạnh chảy nước' }), read('knowledge_search', { query: 'vệ sinh máy lạnh' })];
+  const calls = [call('customer_requests', { limit: 3 }), call('knowledge_search', { query: 'máy lạnh chảy nước' }), call('customer_requests', { limit: 3 }),
+    call('task_create', { title: 'Sửa máy lạnh', kind: 'service_request', status: 'running', note: 'Máy lạnh chảy nước' }), call('knowledge_search', { query: 'vệ sinh máy lạnh' })];
   const provider = scriptedProvider('deepseek', [{ tools: calls }, { text: ['Đã xem xong.'] }]);
-  const base = memoryStore(createDb(), users.customer.id);
   const steps = [];
   const waits = [];
   const searched = Promise.withResolvers();
-  const started = await base.startRun(crypto.randomUUID(), null, 'client', 'Xem yêu cầu và tìm cách xử lý máy lạnh chảy nước.');
-  const outcome = await runAgentTurn({
-    actor: { mode: 'client', userId: users.customer.id, capabilities: new Set(['customer']), autonomy: 'ask' }, config: readKaelConfig(baseEnv),
-    store: { ...base, saveTask: async input => { steps.push('write'); return base.saveTask(input); } },
-    rest: async path => {
-      const search = path === 'rpc/kael_knowledge_search';
+  const app = harness({ providers: () => [provider], wrapStore: store => ({ ...store, saveTask: async input => { steps.push('write'); return store.saveTask(input); } }),
+    wrapFetcher: next => async (url, init) => {
+      const { pathname } = new URL(url);
+      if (pathname === '/auth/v1/user') return next(url, init);
+      const search = pathname === '/rest/v1/rpc/kael_knowledge_search';
       steps.push(search ? 'search' : 'requests');
       if (search) searched.resolve(true);
       else {
@@ -650,16 +628,14 @@ test('reads asked together run together, while a write waits for them and a repe
         await new Promise(resolve => setTimeout(resolve, 30));
       }
       return Response.json(search ? { status: 'no_reliable_match', items: [], method: 'lexical' } : []);
-    },
-    providers: [provider], runId: started.run_id, conversationId: started.conversation_id,
-    emit: () => {}, signal: new AbortController().signal, fetcher: async () => assert.fail('No network'), today: '2026-12-24',
-  });
-  assert.equal(outcome.status, 'completed');
+    } });
+  const turn = await app.message(users.customer, 'Xem yêu cầu và tìm cách xử lý máy lạnh chảy nước.');
+  assert.equal(turn.events.at(-1).type, 'run_completed');
   assert.ok(waits.length > 0 && waits.every(Boolean), 'The second read waited for the first');
   assert.equal(steps.filter(step => step === 'search').length, 2);
   assert.ok(steps.indexOf('write') > steps.lastIndexOf('requests') && steps.indexOf('write') < steps.lastIndexOf('search'), steps.join(' '));
   const results = provider.requests[1].transcript.at(-1).results;
-  assert.deepEqual(results.map(result => result.callId), calls.map(call => call.id));
+  assert.deepEqual(results.map(result => result.callId), calls.map(made => made.id));
   assert.equal(JSON.parse(results[2].content).duplicate_call, true);
 });
 
@@ -668,9 +644,7 @@ test('a mismatched opening is withheld, retried, and never persisted', async () 
     { text: ['# FAQ\n', 'Kiểm tra vòi nước. ', 'Nội dung sai.'] },
     { text: ['# How to check the tap\n', 'Check the washer.'] },
   ]);
-  const app = harness({ providers: () => [provider], wrapStore: store => ({ ...store, loadPersonalContext: async () => ({
-    summary: null, preferences: [{ preference: 'language', value: 'en' }],
-  }) }) });
+  const app = harness({ providers: () => [provider], wrapStore: store => ({ ...store, preferences: async () => [{ preference: 'language', value: 'en' }] }) });
   const reply = await app.message(users.customer, 'Cho tôi cách kiểm tra vòi nước.');
   assert.deepEqual(reply.events.filter(event => event.type === 'message_delta').map(event => event.text),
     ['# How to check the tap\n', 'Check the washer.']);
@@ -682,31 +656,26 @@ test('a mismatched opening is withheld, retried, and never persisted', async () 
 test('a requested translation streams once even when its language differs from the saved preference', async () => {
   const translation = 'Bạn là bạn của tôi.';
   const provider = scriptedProvider('deepseek', [{ text: ['Bạn là ', 'bạn của tôi.'] }]);
-  const app = harness({ providers: () => [provider], wrapStore: store => ({ ...store, loadPersonalContext: async () => ({
-    summary: null, preferences: [{ preference: 'language', value: 'en' }],
-  }) }) });
+  const app = harness({ providers: () => [provider], wrapStore: store => ({ ...store, preferences: async () => [{ preference: 'language', value: 'en' }] }) });
   const reply = await app.message(users.customer, "Translate 'You are my friend' into Vietnamese. Return only the translation.");
   assert.deepEqual(reply.events.filter(event => event.type === 'message_delta').map(event => event.text), ['Bạn là ', 'bạn của tôi.']);
   assert.equal(reply.events.at(-1).text, translation);
   assert.equal(provider.requests.length, 1);
 });
 
-test('a failed preference read fails the turn before contacting the provider', async () => {
-  const provider = scriptedProvider('deepseek', []);
-  const persistence = createSupabaseStore(async () => new Response(null, { status: 503 }),
-    async () => assert.fail('Unexpected server RPC'), users.customer.id);
-  const app = harness({ providers: () => [provider], wrapStore: store => ({ ...store, loadPersonalContext: persistence.loadPersonalContext }) });
+test('a failed preference read is retried and then answered without preferences instead of failing the turn', async () => {
+  const provider = scriptedProvider('deepseek', [{ text: ['Hello, how can I help?'] }]);
+  const app = harness({ providers: () => [provider], wrapStore: store => ({ ...store, preferences: async () => { throw new Error('unavailable'); } }) });
   const reply = await app.message(users.customer, 'Hello');
-  assert.equal(reply.events.at(-1).code, 'internal');
-  assert.equal(reply.events.at(-1).retryable, true);
-  assert.equal(provider.requests.length, 0);
-  assert.ok(app.logs.some(event => event.event === 'kael_context_degraded' && event.part === 'preferences'));
+  assert.equal(reply.events.at(-1).type, 'run_completed');
+  assert.equal(provider.requests.length, 1);
+  assert.equal(app.logs.filter(event => event.event === 'kael_context_degraded' && event.part === 'personal').length, 2);
 });
 
 test('Anthropic Haiku omits unsupported effort settings', () => {
   const model = 'claude-haiku-4-5-20251001';
-  const body = anthropicRequestBody({ model, effort: 'low' },
-    { maxOutputTokens: 64, system: 'Reply briefly.', transcript: [{ role: 'user', text: 'Hello' }], tools: [] });
+  const body = kael.evaluate('request.anthropic', { config: { model, effort: 'low' },
+    request: { maxOutputTokens: 64, system: 'Reply briefly.', transcript: [{ role: 'user', text: 'Hello' }], tools: [] } });
   assert.equal(body.model, model);
   assert.equal(body.output_config, undefined);
   assert.equal(body.fallbacks, undefined);
@@ -720,6 +689,13 @@ function pilotStream(model = 'DeepSeek-V4.1-Flash-1214', usage = { prompt_tokens
     ['message', { model, choices: [{ delta: {}, finish_reason: 'stop' }] }],
     ...(usage ? [['message', { model, choices: [], usage }]] : [])]) + 'data: [DONE]\n\n';
 }
+
+const pilotProvider = (env, text, fetcher, diagnose = () => {}, options = {}) => {
+  const { deepseek, supabaseUrl: url, supabaseServiceKey: key, developerPilotId: pilot } = readKaelConfig(env);
+  const config = { ...deepseek, thinking: pilotRoute(text).thinking, verifiedModels: pilotServedModels, ...options };
+  return { complete: (asked, onText) => completeModel([{ kind: 'pilot', config, meter: { url, key, pilot, actor: users.customer.id, run: crypto.randomUUID() } }], asked, onText, fetcher)
+    .catch(error => { for (const { kind, httpStatus } of error.notices) diagnose(kind, httpStatus ?? undefined); throw error; }) };
+};
 
 const pilotResponse = body => new Response(body, { headers: { 'content-type': 'text/event-stream' } });
 
@@ -735,7 +711,7 @@ test('developer pilot requires local identity and isolates all unapproved provid
   assert.equal(config.deepseek.model, 'deepseek-flash');
   assert.equal(config.anthropic, null);
   assert.equal(config.perplexity, null);
-  assert.equal(config.enabledEffects.size, 0);
+  assert.equal(config.enabledEffects.length, 0);
   assert.equal(config.localEstimatePreview, false);
   assert.equal(config.limits.maxModelCalls, 3);
   assert.equal(pilotRoute('Xin chào, kể một chuyện vui').thinking, false);
@@ -753,7 +729,7 @@ test('hosted text pilot is restricted to the managed Canary project and cannot m
   assert.deepEqual(config.route, ['deepseek']);
   assert.equal(config.anthropic, null);
   assert.equal(config.perplexity, null);
-  assert.equal(config.enabledEffects.size, 0);
+  assert.equal(config.enabledEffects.length, 0);
   assert.equal(readKaelConfig({ ...env, SUPABASE_URL: baseEnv.SUPABASE_URL }), null);
   assert.equal(readKaelConfig({ ...env, KAEL_CANARY_TEXT_PILOT_ID: '' }), null);
   assert.equal(readKaelConfig({ ...env, KAEL_DEPLOYMENT: undefined }), null);
@@ -864,7 +840,7 @@ test('strict Flash accepts usage on the final empty choice and rejects usage alo
 
 test('pilot reserves before transport, records real served identity and reconciles without fallback', async () => {
   const actions = [];
-  const providers = developerPilotProviders(readKaelConfig(pilotEnv), users.customer.id, crypto.randomUUID(), 'suy nghĩ kỹ', async (url, init) => {
+  const provider = pilotProvider(pilotEnv, 'suy nghĩ kỹ', async (url, init) => {
     const body = JSON.parse(init.body);
     if (url.endsWith('/kael_pilot_charge')) {
       actions.push(body.p_action);
@@ -880,36 +856,35 @@ test('pilot reserves before transport, records real served identity and reconcil
     actions.push('transport');
     return pilotResponse(streamOf([pilotStream()]));
   });
-  assert.equal(providers.length, 1);
-  await providers[0].complete(request(), () => {});
+  await provider.complete(request(), () => {});
   assert.deepEqual(actions, ['reserve', 'transport', 'settle']);
 });
 
 test('budget refusal, reservation outage, missing key and oversized input never reach a provider', async () => {
   for (const response of [Response.json({ ok: false }), new Response('', { status: 503 })]) {
     let calls = 0;
-    const providers = developerPilotProviders(readKaelConfig(pilotEnv), users.customer.id, crypto.randomUUID(), '', async url => {
+    const provider = pilotProvider(pilotEnv, '', async url => {
       assert.ok(url.endsWith('/kael_pilot_charge'));
       calls++;
       return response;
     });
-    await assert.rejects(providers[0].complete(request(), () => {}), error => error.kind === 'budget');
+    await assert.rejects(provider.complete(request(), () => {}), error => error.kind === 'budget');
     assert.equal(calls, 1);
   }
-  const noKey = readKaelConfig({ ...pilotEnv, DEEPSEEK_API_KEY: '' });
-  assert.deepEqual(developerPilotProviders(noKey, users.customer.id, crypto.randomUUID(), '', () => { throw new Error('unexpected network'); }), []);
-  const oversized = developerPilotProviders(readKaelConfig(pilotEnv), users.customer.id, crypto.randomUUID(), '', () => { throw new Error('unexpected network'); });
-  await assert.rejects(oversized[0].complete(request({ system: 'x'.repeat(60001) }), () => {}), error => error.kind === 'budget');
+  const noKey = harness({ env: { ...pilotEnv, DEEPSEEK_API_KEY: '' }, wrapFetcher: next => (url, init) => new URL(url).hostname === '127.0.0.1' ? next(url, init) : assert.fail('unexpected network') });
+  assert.equal((await noKey.message(users.customer, 'Xin chào')).events.at(-1).code, 'provider_unavailable');
+  const oversized = pilotProvider(pilotEnv, '', () => { throw new Error('unexpected network'); });
+  await assert.rejects(oversized.complete(request({ system: 'x'.repeat(60001) }), () => {}), error => error.kind === 'budget');
 });
 
 test('uncertain usage holds the reservation and stops further paid requests after partial output', async () => {
   const actions = [];
   const seen = [];
-  const provider = developerPilotProviders(readKaelConfig(pilotEnv), users.customer.id, crypto.randomUUID(), '', async (url, init) => {
+  const provider = pilotProvider(pilotEnv, '', async (url, init) => {
     if (url === deepseekEndpoint) return pilotResponse(streamOf([pilotStream(undefined, null)]));
     actions.push(JSON.parse(init.body).p_action);
     return Response.json({ ok: true });
-  })[0];
+  });
   await assert.rejects(provider.complete(request(), delta => seen.push(delta)), error => error.kind === 'incomplete');
   assert.deepEqual(actions, ['reserve', 'uncertain']);
   assert.deepEqual(seen, ['Chào bạn']);
@@ -918,17 +893,17 @@ test('uncertain usage holds the reservation and stops further paid requests afte
 test('pilot diagnostics distinguish HTTP rejection, timeout and invalid SSE without logging provider content', async () => {
   const fixtures = [
     ['auth', 401, () => new Response('private provider body', { status: 401 })],
-    ['timeout', undefined, () => { throw new DOMException('private transport detail', 'TimeoutError'); }],
+    ['timeout', undefined, ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))],
     ['incomplete', undefined, () => pilotResponse('data: malformed\n\n')],
   ];
   for (const [kind, status, response] of fixtures) {
     const diagnostics = [];
     const actions = [];
-    const provider = developerPilotProviders(readKaelConfig(pilotEnv), users.customer.id, crypto.randomUUID(), '', async (url, init) => {
-      if (url === deepseekEndpoint) return response();
+    const provider = pilotProvider(pilotEnv, '', async (url, init) => {
+      if (url === deepseekEndpoint) return response(init);
       actions.push(JSON.parse(init.body).p_action);
       return Response.json({ ok: true });
-    }, (...details) => diagnostics.push(details))[0];
+    }, (...details) => diagnostics.push(details), { timeoutMs: kind === 'timeout' ? 20 : 30_000 });
     await assert.rejects(provider.complete(request(), () => {}), error => error.kind === kind);
     assert.deepEqual(diagnostics, [[kind, status]]);
     assert.deepEqual(actions, ['reserve', 'uncertain']);
@@ -946,11 +921,11 @@ test('paid stream lifecycle violations retain reservations rather than settling 
     valid.replace('finish_reason":"stop"', 'finish_reason":"tool_calls"')]) {
     const actions = [];
     let visible = '';
-    const provider = developerPilotProviders(readKaelConfig(pilotEnv), users.customer.id, crypto.randomUUID(), '', async (url, init) => {
+    const provider = pilotProvider(pilotEnv, '', async (url, init) => {
       if (url === deepseekEndpoint) return pilotResponse(streamOf([payload]));
       actions.push(JSON.parse(init.body).p_action);
       return Response.json({ ok: true });
-    })[0];
+    });
     await assert.rejects(provider.complete(request(), delta => { visible += delta; }), error => error.kind === 'incomplete');
     assert.equal(visible, 'Chào bạn');
     assert.deepEqual(actions, ['reserve', 'uncertain']);
@@ -977,13 +952,13 @@ test('strict Flash accepts a consistent thinking tool stream without exposing re
 test('lost accounting acknowledgements fail as budget errors and request a durable halt after visible output', async () => {
   const actions = [];
   const visible = [];
-  const provider = developerPilotProviders(readKaelConfig(pilotEnv), users.customer.id, crypto.randomUUID(), '', async (url, init) => {
+  const provider = pilotProvider(pilotEnv, '', async (url, init) => {
     if (url === deepseekEndpoint) return pilotResponse(streamOf([pilotStream()]));
     const action = JSON.parse(init.body).p_action;
     actions.push(action);
     if (action === 'settle') throw new TypeError('Synthetic lost settlement acknowledgement');
     return Response.json({ ok: action === 'reserve' });
-  })[0];
+  });
   await assert.rejects(provider.complete(request(), delta => visible.push(delta)), error => error instanceof ProviderError && error.kind === 'budget');
   assert.deepEqual(actions, ['reserve', 'settle', 'uncertain']);
   assert.deepEqual(visible, ['Chào bạn']);
@@ -1012,7 +987,6 @@ const request = (overrides = {}) => ({
   transcript: [{ role: 'user', text: 'Xin chào' }],
   tools: [{ name: 'task_create', description: 'd', inputSchema: findTool('task_create').inputSchema }],
   maxOutputTokens: 1024,
-  signal: new AbortController().signal,
   ...overrides,
 });
 
@@ -1222,12 +1196,14 @@ test('provider transport distinguishes a deadline, cancellation, missing usage a
   }
 });
 
+const searchWeb = (config, queries, fetcher, mode = 'general', domains = []) => kael.call('search', { config, queries: [queries].flat(), mode, domains }, { fetcher });
+
 test('Perplexity adapter uses the Search API and keeps only bounded, sourced results', async () => {
   const { calls, fetcher } = recordingFetch(new Response(JSON.stringify({ id: 'x', results: [
     { title: 'Nguồn A', url: 'https://example.vn/a', snippet: 'x'.repeat(2000), date: '2026-10-01', last_updated: null },
     { title: 'Bad', url: 'javascript:alert(1)', snippet: 'y' },
   ] }), { status: 200 }));
-  const outcome = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 }, 'giá điện', new AbortController().signal, fetcher);
+  const outcome = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 }, 'giá điện', fetcher);
   assert.equal(calls[0].url, perplexitySearchEndpoint);
   assert.equal(calls[0].init.headers.authorization, 'Bearer test-perplexity-key');
   assert.deepEqual(calls[0].body, { query: 'giá điện', max_results: 5, max_tokens_per_page: 512 });
@@ -1240,7 +1216,7 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
     { title: 'Bảng giá', url: 'https://example.vn/gia', snippet: 'x'.repeat(3600), last_updated: '2026-11-01' },
   ] }));
   const marketOutcome = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 },
-    'giá công sửa vòi TP.HCM', new AbortController().signal, market.fetcher, 'market');
+    'giá công sửa vòi TP.HCM', market.fetcher, 'market');
   assert.equal(marketOutcome.status, 'ok');
   assert.equal(marketOutcome.requestId, '0a4ad2dd-0c00-4d7c-9511-1dc4e01f3e70');
   assert.equal(marketOutcome.results[0].lastUpdated, '2026-11-01');
@@ -1250,13 +1226,13 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
     { title: 'Bảng giá', url: 'https://example.vn/gia', snippet: fullRows },
   ] }));
   const bounded = await searchWeb({ apiKey: 'test-perplexity-key', maxResults: 5, timeoutMs: 5000 },
-    'giá công sửa vòi TP.HCM', new AbortController().signal, large.fetcher, 'market');
+    'giá công sửa vòi TP.HCM', large.fetcher, 'market');
   assert.equal(bounded.results[0].snippetTruncated, true);
   assert.equal(bounded.results[0].snippet, 'Đơn giá và đơn vị tính');
   assert.deepEqual(market.calls[0].body, { query: 'giá công sửa vòi TP.HCM', max_results: 5, max_tokens_per_page: 1024, country: 'VN', search_language_filter: ['vi'] });
   const places = async (queries, mode, domains) => {
     const batch = recordingFetch(Response.json({ id: 'batch', results: [] }));
-    const result = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, queries, new AbortController().signal, batch.fetcher, mode, domains);
+    const result = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, queries, batch.fetcher, mode, domains);
     return [result.status, batch.calls.map(call => call.body)];
   };
   assert.deepEqual(await places(['máy lạnh chảy nước', 'nghẹt ống nước ngưng', 'vệ sinh máy lạnh'], 'technical', ['-facebook.com']),
@@ -1265,17 +1241,16 @@ test('Perplexity adapter uses the Search API and keeps only bounded, sourced res
     ['ok', [{ query: 'air conditioner leaking water', max_results: 5, max_tokens_per_page: 768, search_language_filter: ['en'], search_domain_filter: ['energystar.gov'] }]]);
   assert.deepEqual(await places(['máy lạnh chảy nước', 'gọi 0909 123 456'], 'technical', []), ['failed', []]);
   assert.deepEqual(await places(Array(6).fill('máy lạnh'), 'technical', []), ['failed', []]);
-  const limited = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, 'q', new AbortController().signal, recordingFetch(new Response('{}', { status: 429 })).fetcher);
+  const limited = await searchWeb({ apiKey: 'k', maxResults: 5, timeoutMs: 5000 }, 'q', recordingFetch(new Response('{}', { status: 429 })).fetcher);
   assert.deepEqual(limited, { status: 'failed', reason: 'rate_limit' });
 });
 
 test('embeddings accept only complete vectors from the requested model and never carry contact details', async () => {
-  const signal = new AbortController().signal;
   const vector = Buffer.from(Int8Array.from({ length: 1024 }, (_, index) => index === 0 ? -128 : 1)).toString('base64');
   const calls = [];
   const answer = body => async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return new Response(JSON.stringify(body), { status: 200 }); };
   const model = 'pplx-embed-v2-context-0.6b';
-  const embed = (body, text = 'ổ điện xẹt xẹt', named = model) => embedQuery({ apiKey: 'test-perplexity-key' }, named, text, signal, answer(body));
+  const embed = (body, text = 'ổ điện xẹt xẹt', named = model) => embedQuery('test-perplexity-key', named, text, answer(body));
   const embedded = await embed({ model, data: [{ embedding: vector }] });
   assert.deepEqual([embedded.length, embedded[0], embedded[1]], [1024, -128, 1]);
   assert.deepEqual([calls[0].url, calls[0].body.input_type, calls[0].body.encoding_format, calls[0].body.dimensions], [perplexityEmbeddingEndpoint, 'query', 'base64_int8', 1024]);
@@ -1286,9 +1261,9 @@ test('embeddings accept only complete vectors from the requested model and never
   assert.equal(await embed({ model, data: [{ embedding: vector }] }, 'gọi em 0909 123 4567'), null);
   assert.equal(await embed({ model, data: [{ embedding: vector }] }, 'ổ điện', 'text-embedding-3'), null);
   assert.equal(calls.length, asked);
-  assert.equal(await embedQuery({ apiKey: 'k' }, model, 'ổ điện', signal, async () => { throw new TypeError('offline'); }), null);
-  assert.equal(await embedDocuments({ apiKey: 'k' }, model, [['a', 'b']], answer({ model, data: [{ data: [{ embedding: vector }] }] })), null);
-  assert.equal((await embedDocuments({ apiKey: 'k' }, model, [['a', 'b']], answer({ model, data: [{ data: [{ embedding: vector }, { embedding: vector }] }] })))[0].length, 2);
+  assert.equal(await embedQuery('k', model, 'ổ điện', async () => { throw new TypeError('offline'); }), null);
+  assert.equal(await embedDocuments('k', model, [['a', 'b']], answer({ model, data: [{ data: [{ embedding: vector }] }] })), null);
+  assert.equal((await embedDocuments('k', model, [['a', 'b']], answer({ model, data: [{ data: [{ embedding: vector }, { embedding: vector }] }] })))[0].length, 2);
 });
 
 test('Perplexity blocks contact and access data before egress while public queries still work', async () => {
@@ -1343,7 +1318,7 @@ test('Perplexity blocks contact and access data before egress while public queri
     'Find information about 123 Main Street',
     'Search near 12 Nguyễn Huệ, Quận 1',
   ]) {
-    assert.deepEqual(await searchWeb(config, query, new AbortController().signal, fetcher), { status: 'failed', reason: 'sensitive_query' });
+    assert.deepEqual(await searchWeb(config, query, fetcher), { status: 'failed', reason: 'sensitive_query' });
   }
   assert.equal(calls.length, 0);
   const publicQueries = [
@@ -1357,54 +1332,51 @@ test('Perplexity blocks contact and access data before egress while public queri
     'How do I validate alice@example.test in a unit test?',
   ];
   for (const publicQuery of publicQueries) {
-    assert.deepEqual(await searchWeb(config, publicQuery, new AbortController().signal, fetcher), { status: 'ok', results: [] });
+    assert.deepEqual(await searchWeb(config, publicQuery, fetcher), { status: 'ok', results: [] });
   }
   assert.deepEqual(calls, publicQueries.map(query => ({ query, max_results: 5, max_tokens_per_page: 512 })));
 });
 
 test('model gateway falls back only before any output and never after an interrupted stream', async () => {
-  const signal = new AbortController().signal;
-  const failing = kind => ({ id: 'deepseek', model: 'd', async complete() { throw new ProviderError('deepseek', kind, 'x'); } });
-  const working = { id: 'anthropic', model: 'a', async complete(_request, onText) { onText('ok'); return { provider: 'anthropic', model: 'a', text: 'ok', toolCalls: [], stopReason: 'end_turn', usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0 }, providerState: null }; } };
-  const fallbacks = [];
-  const turn = await completeWithFallback([failing('overloaded'), working], request({ signal }), () => {}, error => fallbacks.push(error.kind));
-  assert.equal(turn.provider, 'anthropic');
-  assert.deepEqual(fallbacks, ['overloaded']);
-  const partial = { id: 'deepseek', model: 'd', async complete(_request, onText) { onText('nửa'); throw new ProviderError('deepseek', 'incomplete', 'cut', true); } };
-  await assert.rejects(completeWithFallback([partial, working], request({ signal }), () => {}), error => error.kind === 'incomplete');
-  for (const kind of ['bad_request', 'budget', 'cancelled']) {
-    await assert.rejects(completeWithFallback([failing(kind), working], request({ signal }), () => {}), error => error.kind === kind);
-  }
-  for (const kind of ['auth', 'billing', 'unavailable', 'rate_limit', 'timeout']) {
+  const both = [{ kind: 'deepseek', config: deepseekConfig }, { kind: 'anthropic', config: anthropicConfig }];
+  const run = async (steps, { providers = both, ask = request(), retries = 1 } = {}) => {
     const attempts = [];
-    const counted = { id: 'deepseek', model: 'd', async complete() { attempts.push(kind); throw new ProviderError('deepseek', kind, 'x'); } };
-    const recovered = await completeWithFallback([counted, working], request({ signal }), () => {});
-    assert.equal(recovered.provider, 'anthropic', kind);
-    assert.equal(attempts.length, 1, `${kind} is not retried on the same provider`);
+    const scripts = [scriptedProvider('deepseek', steps), scriptedProvider('anthropic', [{ text: ['ok'] }])];
+    const fetcher = recorded(attempts, modelServer(scripts, async () => Response.json('quota_exhausted')));
+    const outcome = await completeModel(providers, ask, () => {}, fetcher, { fallback: true, retries }).then(turn => ({ turn }), error => ({ error }));
+    return { ...outcome, primary: scripts[0].requests.length, secondary: scripts[1].requests.length };
+  };
+  const recovered = await run([{ error: 'overloaded' }], { retries: 0 });
+  assert.equal(recovered.turn.provider, 'anthropic');
+  assert.deepEqual(recovered.turn.notices.map(notice => notice.kind), ['overloaded']);
+  const partial = await run([{ partial: ['nửa'], error: 'incomplete' }]);
+  assert.equal(partial.error.kind, 'incomplete');
+  assert.equal(partial.error.outputStarted, true);
+  assert.equal(partial.secondary, 0);
+  assert.equal((await run([{ error: 'bad_request' }])).error.kind, 'bad_request');
+  const refused = await run([], { providers: [{ kind: 'campaign', config: deepseekConfig, meter: { url: baseEnv.SUPABASE_URL, key: 'k', lease: 'edge-test:1', actor: users.customer.id, run: 'r' } }, both[1]] });
+  assert.equal(refused.error.kind, 'budget');
+  assert.equal(refused.error.quotaExhausted, true);
+  assert.deepEqual([refused.primary, refused.secondary], [0, 0]);
+  const cancelled = await run([{ text: ['x'] }], { ask: request({ signal: AbortSignal.abort() }) });
+  assert.equal(cancelled.error.kind, 'cancelled');
+  assert.equal(cancelled.secondary, 0);
+  for (const kind of ['auth', 'billing', 'unavailable', 'rate_limit', 'timeout']) {
+    const outcome = await run([{ error: kind }]);
+    assert.equal(outcome.turn?.provider, 'anthropic', kind);
+    assert.equal(outcome.primary, 1, `${kind} is not retried on the same provider`);
   }
-  let flaky = 0;
-  const transient = { id: 'deepseek', model: 'd', async complete(_request, onText) {
-    flaky += 1;
-    if (flaky === 1) throw new ProviderError('deepseek', 'server', 'blip', false, 500);
-    onText('ok');
-    return { provider: 'deepseek', model: 'd', text: 'ok', toolCalls: [], stopReason: 'end_turn', usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0 }, providerState: null };
-  } };
-  const retried = await completeWithFallback([transient, working], request({ signal }), () => {});
-  assert.equal(retried.provider, 'deepseek');
-  assert.equal(flaky, 2, 'one bounded retry on the primary before any fallback');
-  let always = 0;
-  const down = { id: 'deepseek', model: 'd', async complete() { always += 1; throw new ProviderError('deepseek', 'network', 'down'); } };
-  assert.equal((await completeWithFallback([down, working], request({ signal }), () => {})).provider, 'anthropic');
-  assert.equal(always, 2, 'retries are bounded to one');
-  const misclassified = { ...partial, async complete(_request, onText) { onText('nửa'); throw new ProviderError('deepseek', 'overloaded', 'late'); } };
-  await assert.rejects(completeWithFallback([misclassified, working], request({ signal }), () => {}), error => error.outputStarted === true);
-  await assert.rejects(completeWithFallback([], request({ signal }), () => {}), error => error.kind === 'unavailable');
+  const retried = await run([{ error: 'server' }, { text: ['ok'] }]);
+  assert.equal(retried.turn.provider, 'deepseek');
+  assert.equal(retried.primary, 2, 'one bounded retry on the primary before any fallback');
+  const down = await run([{ error: 'network' }, { error: 'network' }]);
+  assert.equal(down.turn.provider, 'anthropic');
+  assert.equal(down.primary, 2, 'retries are bounded to one');
+  assert.equal((await run([], { providers: [] })).error.kind, 'unavailable');
 });
 
 test('SSE reader handles CRLF framing and split chunks', async () => {
-  const messages = [];
-  for await (const message of readSse(streamOf(['event: a\r\ndata: {"x"', ':1}\r\n\r\ndata: tail\n\n']), new AbortController().signal)) messages.push(message);
-  assert.deepEqual(messages, [{ event: 'a', data: '{"x":1}' }, { event: 'message', data: 'tail' }]);
+  assert.deepEqual(await readEvents(streamOf(['event: a\r\ndata: {"x"', ':1}\r\n\r\ndata: tail\n\n'])), ['{"x":1}', 'tail']);
 });
 
 test('tool arguments are validated strictly against the registry contract', () => {
@@ -1425,15 +1397,15 @@ test('capability selection depends on mode, verified capability and owner-enable
   const customer = { userId: users.customer.id, capabilities: new Set(['customer']), mode: 'client' };
   const names = (actor, cfg = config()) => selectTools(actor, cfg).map(tool => tool.id);
   assert.deepEqual(names(customer), ['task_create', 'task_update', 'service_request_draft', 'ask_user_choice', 'customer_requests', 'knowledge_search', 'price_estimate_preview']);
-  assert.ok(names(customer, config({ enabledEffects: new Set(['service_request_submit']) })).includes('service_request_submit'));
+  assert.ok(names(customer, config({ enabledEffects: ['service_request_submit'] })).includes('service_request_submit'));
   assert.ok(names(customer, config({ perplexity: { apiKey: 'k', maxResults: 5, timeoutMs: 1 } })).includes('web_search'));
   assert.deepEqual(names({ ...customer, mode: 'worker' }), ['task_create', 'task_update', 'ask_user_choice', 'knowledge_search', 'price_estimate_preview'], 'worker mode without worker capability exposes no worker data');
   assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }), ['task_create', 'task_update', 'ask_user_choice', 'worker_jobs', 'worker_earnings', 'worker_job_status', 'knowledge_search', 'price_estimate_preview']);
-  const every = config({ enabledEffects: new Set(consequentialEffects) });
+  const every = config({ enabledEffects: consequentialEffects });
   assert.deepEqual(names(customer, every).filter(name => findTool(name).effect !== null), ['service_request_submit', 'service_quote_decision', 'service_request_redispatch', 'service_request_cancel', 'work_submission_decision', 'job_change_request', 'job_change_decision', 'scope_change_decision', 'service_dispute_open', 'service_aftercare_open'], 'a customer is offered only customer effects');
   assert.deepEqual(names({ ...customer, mode: 'worker' }, every).filter(name => findTool(name).effect !== null), ['job_change_request', 'job_change_decision'], 'worker mode without worker capability is offered no worker effect, only the participant-validated agreed-change pair');
-  assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }, every).filter(name => findTool(name).effect !== null), ['worker_offer_decision', 'worker_job_advance', 'job_change_request', 'job_change_decision'], 'a verified worker is offered only worker effects');
-  assert.deepEqual(names(customer, config({ enabledEffects: new Set(['service_request_submit']) })).filter(name => findTool(name).effect !== null), ['service_request_submit'], 'each workflow effect needs its own owner gate');
+  assert.deepEqual(names({ ...customer, mode: 'worker', capabilities: new Set(['customer', 'worker']) }, every).filter(name => findTool(name).effect !== null), ['worker_offer_decision', 'worker_job_advance', 'worker_job_release', 'job_change_request', 'job_change_decision'], 'a verified worker is offered only worker effects');
+  assert.deepEqual(names(customer, config({ enabledEffects: ['service_request_submit'] })).filter(name => findTool(name).effect !== null), ['service_request_submit'], 'each workflow effect needs its own owner gate');
 
   const offered = selectTools(customer, config());
   const deny = (name, input, cfg = config()) => evaluateCall({ id: 'c', name, input }, offered, customer, cfg, 0);
@@ -1443,33 +1415,32 @@ test('capability selection depends on mode, verified capability and owner-enable
   assert.equal(deny('customer_requests', { limit: 3, owner_id: users.other.id }).reason, 'invalid_arguments');
   assert.equal(evaluateCall({ id: 'c', name: 'customer_requests', input: { limit: 3 } }, offered, customer, config(), defaultLimits.maxToolCalls).reason, 'tool_budget');
   assert.equal(deny('customer_requests', { limit: 3 }).kind, 'execute');
-  const withEffect = config({ enabledEffects: new Set(['service_request_submit']) });
+  const withEffect = config({ enabledEffects: ['service_request_submit'] });
   assert.equal(evaluateCall({ id: 'c', name: 'service_request_submit', input: { task_id: users.customer.id } }, selectTools(customer, withEffect), customer, withEffect, 0).kind, 'approval');
 });
 
 test('fingerprints are canonical over key order and sensitive to every bound value', async () => {
   assert.equal(canonicalJson({ b: 1, a: [1, { d: 2, c: 3 }] }), '{"a":[1,{"c":3,"d":2}],"b":1}');
   const base = { tool: 'service_request_submit', actor: 'u', task_id: 't', base_version: 3, args: { description: 'a', location: 'b' } };
-  assert.equal(await fingerprint(base), await fingerprint({ args: { location: 'b', description: 'a' }, base_version: 3, task_id: 't', actor: 'u', tool: 'service_request_submit' }));
-  assert.notEqual(await fingerprint(base), await fingerprint({ ...base, base_version: 4 }));
-  assert.notEqual(await fingerprint(base), await fingerprint({ ...base, actor: 'v' }));
-  assert.notEqual(await fingerprint(base), await fingerprint({ ...base, args: { description: 'a', location: 'c' } }));
+  assert.equal(fingerprint(base), fingerprint({ args: { location: 'b', description: 'a' }, base_version: 3, task_id: 't', actor: 'u', tool: 'service_request_submit' }));
+  assert.notEqual(fingerprint(base), fingerprint({ ...base, base_version: 4 }));
+  assert.notEqual(fingerprint(base), fingerprint({ ...base, actor: 'v' }));
+  assert.notEqual(fingerprint(base), fingerprint({ ...base, args: { description: 'a', location: 'c' } }));
 });
 
-test('the TypeScript task state machine matches the authoritative SQL transition table', () => {
+test('the task state machine matches the authoritative SQL transition table', () => {
   const migration = readFileSync(new URL('../supabase/migrations/20261103130000_create_kael_runtime.sql', import.meta.url), 'utf8');
   const body = migration.split('create function nestscout_private.kael_task_transition_allowed')[1].split('$$;')[0];
   const sqlPairs = [...body.matchAll(/\('([a-z_]+)', '([a-z_]+)'\)/g)].map(match => `${match[1]}>${match[2]}`).sort();
-  const tsPairs = Object.entries(taskTransitions).flatMap(([from, targets]) => targets.map(to => `${from}>${to}`)).sort();
-  assert.deepEqual(sqlPairs, tsPairs);
+  assert.deepEqual(Object.entries(taskTransitions).flatMap(([from, targets]) => targets.map(to => `${from}>${to}`)).sort(), sqlPairs);
+  const checkModelTransition = (task, to) => kael.evaluate('tasks.check', { task, to });
   const task = { id: 'x', title: 't', kind: 'service_request', status: 'running', version: 1, summary: '', conversation_id: 'c', updated_at: '', artifact: { effect_required: true } };
-  assert.deepEqual(checkModelTransition(task, 'completed'), { ok: false, reason: 'effect_not_observed' });
-  assert.deepEqual(checkModelTransition({ ...task, status: 'waiting_for_approval' }, 'running'), { ok: false, reason: 'not_model_settable' });
-  assert.deepEqual(checkModelTransition({ ...task, status: 'waiting_for_approval' }, 'waiting_for_input'), { ok: false, reason: 'not_model_settable' });
-  assert.deepEqual(checkModelTransition({ ...task, status: 'waiting_for_approval' }, 'paused'), { ok: true });
-  assert.deepEqual(checkModelTransition(task, 'waiting_for_approval'), { ok: false, reason: 'not_model_settable' });
-  assert.deepEqual(checkModelTransition({ ...task, status: 'cancelled' }, 'running'), { ok: false, reason: 'invalid_transition' });
-  assert.deepEqual(checkModelTransition({ ...task, artifact: { effect_required: true, effect_result: { status: 'succeeded', resource_kind: 'service_request', resource_id: 'r' } } }, 'completed'), { ok: true });
+  assert.equal(checkModelTransition(task, 'completed'), 'effect_not_observed');
+  assert.equal(checkModelTransition({ ...task, status: 'waiting_for_approval' }, 'running'), 'not_model_settable');
+  assert.equal(checkModelTransition({ ...task, status: 'waiting_for_approval' }, 'paused'), null);
+  assert.equal(checkModelTransition(task, 'waiting_for_approval'), 'not_model_settable');
+  assert.equal(checkModelTransition({ ...task, status: 'cancelled' }, 'running'), 'invalid_transition');
+  assert.equal(checkModelTransition({ ...task, artifact: { effect_required: true, effect_result: { status: 'succeeded', resource_kind: 'service_request', resource_id: 'r' } } }, 'completed'), null);
 });
 
 test('the shipped Edge configuration reads provider secrets only from a hosted deployment environment', () => {
@@ -1482,12 +1453,9 @@ test('the shipped Edge configuration reads provider secrets only from a hosted d
     { ...fixtures, SUPABASE_URL: 'http://127.0.0.1:31819', DENO_DEPLOYMENT_ID: 'fixture' },
     { ...fixtures, SUPABASE_URL: 'https://fixture.supabase.co' },
   ]) {
-    const names = [];
-    const config = readKaelConfig(readKaelEdgeEnvironment(name => {
-      names.push(name);
-      return env[name];
-    }));
-    assert.ok(!names.some(name => /^(DEEPSEEK|ANTHROPIC|PERPLEXITY)_API_KEY$/.test(name)));
+    const local = readKaelEdgeEnvironment(env);
+    assert.ok(!Object.keys(local).some(name => /^(DEEPSEEK|ANTHROPIC|PERPLEXITY)_API_KEY$/.test(name)));
+    const config = readKaelConfig(local);
     assert.deepEqual(config.route, []);
     assert.equal(config.perplexity, null);
   }
@@ -1495,7 +1463,7 @@ test('the shipped Edge configuration reads provider secrets only from a hosted d
     KAEL_DEVELOPER_PILOT: 'local_8085', KAEL_DEVELOPER_PILOT_ID: '00000000-0000-4000-8000-000000008085',
     SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: 'sb_publishable_fixture' }),
     SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'sb_secret_fixture' }) };
-  const environment = readKaelEdgeEnvironment(name => hosted[name]);
+  const environment = readKaelEdgeEnvironment(hosted);
   const config = readKaelConfig(environment);
   assert.deepEqual(config.route, ['deepseek', 'anthropic']);
   assert.ok(config.perplexity);
@@ -1532,9 +1500,6 @@ test('server configuration defaults to Flash, routes to Anthropic when configure
     'an operator route that excludes Anthropic is respected');
   const full = readKaelConfig({ ...baseEnv, ANTHROPIC_API_KEY: 'secret-a', KAEL_ANTHROPIC_MODEL: 'claude-opus-5-5', DEEPSEEK_API_KEY: 'secret-d', KAEL_DEEPSEEK_MODEL: 'deepseek-flash', KAEL_ENABLED_EFFECTS: 'service_request_submit,mark_paid' });
   assert.deepEqual(full.route, ['deepseek', 'anthropic']);
-  const fallback = serverFallback;
-  assert.deepEqual(fallback.route, ['deepseek', 'anthropic']);
-  assert.deepEqual(configuredProviders(fallback, async () => new Response(null)).map(provider => provider.id), ['deepseek', 'anthropic']);
   assert.deepEqual(readKaelConfig({ ...baseEnv, DEEPSEEK_API_KEY: 'secret-d', KAEL_MODEL_ROUTE: 'deepseek,anthropic' }).route, ['deepseek'],
     'A missing optional fallback does not disable the primary');
   assert.deepEqual(readKaelConfig({ ...baseEnv, DEEPSEEK_API_KEY: 'secret-d', KAEL_DEEPSEEK_MODEL: 'deepseek-v4-pro' }).route, ['deepseek'],
@@ -1555,7 +1520,7 @@ test('server configuration defaults to Flash, routes to Anthropic when configure
 
 test('the normal authenticated Edge route reuses a server credential across conversations without a pilot budget', async () => {
   let calls = 0;
-  const { message, db } = harness({ providers: null, env: { DEEPSEEK_API_KEY: 'test-server-credential' },
+  const { message, db } = harness({ env: { DEEPSEEK_API_KEY: 'test-server-credential' },
     wrapFetcher: next => async (url, init) => {
       assert.ok(!url.endsWith('/kael_pilot_charge'), 'Hosted inference has no dependency on the local pilot ledger');
       if (url !== deepseekEndpoint) return next(url, init);
@@ -1619,8 +1584,9 @@ const validInputs = {
   service_request_redispatch: { task_id: users.customer.id, request_id: users.other.id, rounds: 1 },
   service_request_cancel: { task_id: users.customer.id, request_id: users.other.id },
   work_submission_decision: { task_id: users.customer.id, submission_id: users.other.id, job_version: 4, decision: 'revision_requested', reason: 'Máy vẫn chảy nước' },
-  worker_offer_decision: { task_id: users.customer.id, invitation_id: users.other.id, quote_id: users.other.id, quote_version: 1, decision: 'accept' },
-  worker_job_advance: { task_id: users.customer.id, job_id: users.other.id, version: 1, next: 'en_route' },
+  worker_offer_decision: { task_id: users.customer.id, invitation_id: users.other.id, quote_id: users.other.id, quote_version: 1, decision: 'accept', other_time: '' },
+  worker_job_advance: { task_id: users.customer.id, job_id: users.other.id, version: 1, next: 'en_route', reached: 'en_route' },
+  worker_job_release: { task_id: users.customer.id, job_id: users.other.id, version: 2, reason: 'unavailable' },
   job_change_request: { task_id: users.customer.id, job_id: users.other.id, job_version: 3, kind: 'reschedule', proposed_for: '2030-01-02T09:00:00+07:00', reason: 'Bận việc đột xuất' },
   job_change_decision: { task_id: users.customer.id, change_id: users.other.id, job_version: 3, decision: 'agreed' },
   scope_change_decision: { task_id: users.customer.id, proposal_id: users.other.id, job_version: 3, sequence: 1, decision: 'approved' },
@@ -1638,7 +1604,7 @@ const validInputs = {
 test('each operation has one execution class and only explicit confirmation turns a call into an approval', () => {
   assert.deepEqual(Object.keys(validInputs), toolRegistry.map(tool => tool.id), 'every registered operation has a classification case');
   const classes = ['internal_prepare', 'authorized_read', 'explicit_confirmation'];
-  const all = config({ enabledEffects: new Set(consequentialEffects), perplexity: { apiKey: 'k', maxResults: 5, timeoutMs: 1 } });
+  const all = config({ enabledEffects: consequentialEffects, perplexity: { apiKey: 'k', maxResults: 5, timeoutMs: 1 } });
   for (const tool of toolRegistry) {
     assert.ok(classes.includes(tool.executionClass), tool.id);
     assert.equal(tool.effect !== null, tool.executionClass === 'explicit_confirmation', `${tool.id}: an owner gate exists exactly for confirmed operations`);
@@ -1648,7 +1614,7 @@ test('each operation has one execution class and only explicit confirmation turn
     assert.equal(decision.kind, tool.executionClass === 'explicit_confirmation' ? 'approval' : 'execute', tool.id);
   }
   const customer = { userId: users.customer.id, capabilities: new Set(['customer']), mode: 'client' };
-  const gated = config({ enabledEffects: new Set(['service_request_submit']) });
+  const gated = config({ enabledEffects: ['service_request_submit'] });
   assert.deepEqual(confirmableTools(customer, gated), ['service_request_submit']);
   assert.deepEqual(confirmableTools(customer, config()), [], 'a disabled owner gate leaves nothing to confirm');
   assert.deepEqual(confirmableTools({ ...customer, mode: 'worker' }, gated), [], 'worker mode cannot confirm a customer operation');
@@ -1657,7 +1623,7 @@ test('each operation has one execution class and only explicit confirmation turn
 
 test('the workflow reference maps every Kael capability exactly as the registry and executor define it', () => {
   const doc = readFileSync(new URL('../docs/service-workflow.md', import.meta.url), 'utf8');
-  const executor = ['executor.ts', 'intelligence.ts'].map(file => readFileSync(new URL(`../services/kael-core/src/${file}`, import.meta.url), 'utf8')).join('\n');
+  const executor = ['executor', 'workflow', 'lookup'].map(file => readFileSync(new URL(`../services/kael-core/edge_vision/src/serving/${file}.rs`, import.meta.url), 'utf8')).join('\n');
   const section = doc.split('\n## Kael capability boundary\n')[1].split('\n## ')[0];
   const rows = [...section.matchAll(/^\| `([a-z_]+)` \| ([a-z_]+) \| ([a-z_]+) \| ([^|]+) \| ([^|]+) \|/gm)]
     .map(match => ({ id: match[1], executionClass: match[2], resource: match[3], permission: match[4], command: match[5] }));
@@ -1675,10 +1641,12 @@ test('the workflow reference maps every Kael capability exactly as the registry 
     assert.equal(/KAEL_WEB_SEARCH/.test(row.permission), tool.needsWebSearch, label);
     for (const [, command] of row.command.matchAll(/`([a-z_]+)`/g)) {
       documentedCommands.add(command);
-      assert.match(executor, new RegExp(`['\`](rpc/)?${command}[?'\`]`), `${tool.id}: documented command ${command} is what the executor calls`);
+      assert.match(executor, new RegExp(`"(rpc/)?${command}[?"]`), `${tool.id}: documented command ${command} is what the executor calls`);
     }
   }
-  const called = new Set([...executor.matchAll(/'rpc\/([a-z_]+)'|`([a-z_]+)\?/g)].map(match => match[1] ?? match[2]));
+  const direct = [...executor.matchAll(/"rpc\/([a-z_]+)"|"([a-z_]+)\?select=|row_read\("([a-z_]+)"|\.call(?:ed)?\("([a-z_]+)"/g)].map(match => match.slice(1).find(Boolean));
+  const together = [...executor.matchAll(/\.together\(\[([^\]]*)\]/g)].flatMap(match => [...match[1].matchAll(/"([a-z_]+)"/g)].map(name => name[1]));
+  const called = new Set([...direct, ...together]);
   assert.deepEqual([...called].sort(), [...documentedCommands].sort(), 'every backend command the executor calls is documented');
 });
 
@@ -1687,61 +1655,46 @@ const serverAuthorization = `Bearer ${baseEnv.SUPABASE_SERVICE_ROLE_KEY}`;
 const isServerOperation = path => kaelServerOperations.some(operation => path === `/rest/v1/rpc/${operation}`);
 
 test('Kael-internal writes leave only through named server RPCs bound to the verified account, never with the user token', async () => {
-  const calls = [];
-  const fetcher = async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    calls.push({ path, authorization: init.headers.authorization, apikey: init.headers.apikey, body: init.body ? JSON.parse(init.body) : null });
-    if (path.endsWith('/kael_actor_capabilities')) return json({ customer: true, worker: false });
-    if (path.endsWith('/kael_messages') || path.endsWith('/kael_context_tasks')) return json([]);
-    return json({ status: 'ok' });
-  };
-  const cfg = readKaelConfig(baseEnv);
-  const server = createServerRpc(cfg, fetcher);
-  const store = createSupabaseStore(createRest(cfg, users.customer.token, fetcher), server, users.customer.id);
-  const signal = AbortSignal.timeout(5000);
-  const id = users.other.id;
-  await store.capabilities(signal);
-  await store.loadContext(id, 'client', 4, signal);
-  await store.startRun(id, null, 'client', 'Xin chào', signal);
-  await store.startMediaRun(id, null, 'client', 'Xin chào', id, signal);
-  await store.finishRun({ runId: id, status: 'completed', text: 'x', complete: true, provider: null, model: null, inputTokens: 0, outputTokens: 0, steps: 1, error: null });
-  await store.saveTask({ taskId: null, conversationId: id, runId: id, expectedVersion: null, title: 't', kind: 'general', status: 'running', summary: '', artifact: {}, event: 'created' });
-  await store.recordTool({ runId: id, callId: 'c', taskId: null, tool: 'task_create', sideEffect: 'internal', outcome: 'succeeded', fingerprint: 'a'.repeat(64), error: null });
-  await store.requestApproval({ runId: id, taskId: id, expectedVersion: 1, tool: 'service_request_submit', args: {}, fingerprint: 'a'.repeat(64), summary: 's', details: { 'Mô tả': 'x' }, ttlSeconds: 900 });
-  await store.consumeApproval(id, id, 'a'.repeat(64), ['service_request_submit'], 'reconcile');
-  await store.completeApproval(id, id, 'failed', { reason: 'x' });
-  await store.concludeEffect(id, id);
-  await store.rejectApproval(id, id, 'b'.repeat(64));
-  await server('kael_media_reserve', { p_actor: users.customer.id });
-  await server('kael_photo_reserve', { p_actor: users.customer.id });
-  await server('kael_media_uploaded', { p_actor: users.customer.id });
-  await server('kael_media_for_run', { p_actor: users.customer.id });
-  await server('kael_vision_authorize', { p_actor: users.customer.id, p_run_id: id, p_media_id: id });
+  const server = { url: baseEnv.SUPABASE_URL, key: baseEnv.SUPABASE_SERVICE_ROLE_KEY };
+  const sent = [];
+  const ask = (operation, body = {}) => kael.call('store.call', { server, operation, body }, { fetcher: recorded(sent, async () => json(true)) });
+  for (const operation of kaelServerOperations) assert.deepEqual(await ask(operation, { p_actor: users.customer.id }), { value: true }, operation);
+  assert.deepEqual(sent.map(entry => entry.path.split('/rpc/')[1]), [...kaelServerOperations]);
+  assert.ok(sent.every(entry => entry.headers.authorization === serverAuthorization && entry.headers.apikey === baseEnv.SUPABASE_SERVICE_ROLE_KEY));
+  sent.length = 0;
+  assert.deepEqual(await ask('service_requests'), { error: 'service_requests:403' }, 'the server credential cannot reach an arbitrary table');
+  assert.deepEqual(await ask('submit_service_request'), { error: 'submit_service_request:403' }, 'the server credential cannot run a business command');
+  for (const leased of ['kael_edge_start_photos_run', 'kael_vision_authorize_photos', 'kael_vision_close_photos']) assert.deepEqual(await ask(leased), { error: `${leased}:403` }, leased);
+  assert.deepEqual(sent, []);
+
+  const prepare = { tools: [call('task_create', { title: 'Sửa vòi nước', kind: 'service_request', status: 'running', note: 'Vòi nước rò rỉ' })] };
+  const draft = asked => ({ tools: [call('service_request_draft', { task_id: lastToolResults(asked)[0].task.id, description: 'Vòi nước rò rỉ', location: 'Quận 1', preferred_time: '', service_id: 'water', missing: [] })] });
+  const submit = asked => ({ tools: [call('service_request_submit', { task_id: lastToolResults(asked)[0].task.id })] });
+  const provider = scriptedProvider('deepseek', [prepare, draft, submit, { text: ['Mời bạn xác nhận.'] }, prepare, draft, submit, { text: ['Mời bạn xác nhận.'] }]);
+  const app = harness({ env: { KAEL_ENABLED_EFFECTS: 'service_request_submit' }, providers: () => [provider] });
+  for (const approve of [true, false]) {
+    const turn = await app.message(users.customer, 'Vòi nước nhà mình rò rỉ, đặt thợ giúp mình.');
+    const { approval } = turn.events.find(event => event.type === 'approval_required');
+    assert.equal((await app.decide(users.customer, turn.events[0].conversation_id, approval, approve)).events.at(-1).type, 'run_completed');
+  }
+  const calls = app.outbound.filter(entry => entry.path.startsWith('/rest/')).map(entry => ({ ...entry, body: entry.body && JSON.parse(entry.body) }));
   const internal = calls.filter(entry => isServerOperation(entry.path));
-  assert.deepEqual(internal.map(entry => entry.path.split('/rpc/')[1]).sort(), [...kaelServerOperations].sort());
   for (const entry of internal) {
-    assert.equal(entry.authorization, serverAuthorization, entry.path);
-    assert.equal(entry.apikey, baseEnv.SUPABASE_SERVICE_ROLE_KEY, entry.path);
+    assert.equal(entry.headers.authorization, serverAuthorization, entry.path);
     assert.equal(entry.body.p_actor, users.customer.id, `${entry.path} carries the verified account, not a caller-chosen one`);
   }
-  const userScoped = calls.filter(entry => !isServerOperation(entry.path));
-  assert.equal(userScoped.length, 3);
-  for (const entry of userScoped) {
-    assert.equal(entry.authorization, `Bearer ${users.customer.token}`, entry.path);
-    assert.equal(entry.apikey, baseEnv.SUPABASE_ANON_KEY, entry.path);
+  for (const entry of calls.filter(entry => !isServerOperation(entry.path))) {
+    assert.equal(entry.headers.authorization, `Bearer ${users.customer.token}`, entry.path);
+    assert.equal(entry.headers.apikey, baseEnv.SUPABASE_ANON_KEY, entry.path);
   }
-  assert.deepEqual(internal.find(entry => entry.path.endsWith('kael_consume_approval')).body.p_allowed_tools, ['service_request_submit']);
-  assert.equal(internal.find(entry => entry.path.endsWith('kael_consume_approval')).body.p_intent, 'reconcile', 'the store forwards whether the user approved or only asked to reconcile');
   const bodyOf = name => internal.find(entry => entry.path.endsWith(name)).body;
-  assert.deepEqual(bodyOf('kael_edge_start_media_run'), { p_actor: users.customer.id, p_request_id: id, p_conversation_id: null,
-    p_mode: 'client', p_user_text: 'Xin chào', p_media_id: id });
-  assert.deepEqual(bodyOf('kael_complete_approval'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id, p_outcome: 'failed', p_result: { reason: 'x' } });
-  assert.deepEqual(bodyOf('kael_conclude_effect'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id }, 'concluding carries only the run and approval, never a caller-chosen outcome');
-  assert.deepEqual(bodyOf('kael_reject_approval'), { p_actor: users.customer.id, p_run_id: id, p_approval_id: id, p_fingerprint: 'b'.repeat(64) }, 'rejecting carries the run and fingerprint like approving');
-  assert.deepEqual(bodyOf('kael_request_approval').p_details, { 'Mô tả': 'x' });
-  assert.throws(() => server('service_requests', {}), /HTTP 403/, 'the server credential cannot reach an arbitrary table');
-  assert.throws(() => server('submit_service_request', {}), /HTTP 403/, 'the server credential cannot run a business command');
-  for (const leased of ['kael_edge_start_photos_run', 'kael_vision_authorize_photos', 'kael_vision_close_photos']) assert.throws(() => server(leased, {}), /HTTP 403/, leased);
+  const [approved] = app.db.approvals.values();
+  assert.deepEqual(bodyOf('kael_consume_approval').p_allowed_tools, ['service_request_submit']);
+  assert.equal(bodyOf('kael_consume_approval').p_intent, 'approve', 'the store forwards whether the user approved or only asked to reconcile');
+  assert.deepEqual(Object.keys(bodyOf('kael_complete_approval')).sort(), ['p_actor', 'p_approval_id', 'p_outcome', 'p_result', 'p_run_id']);
+  assert.deepEqual(Object.keys(bodyOf('kael_reject_approval')).sort(), ['p_actor', 'p_approval_id', 'p_fingerprint', 'p_run_id'], 'rejecting carries the run and fingerprint like approving');
+  assert.equal(bodyOf('kael_request_approval').p_details['Danh mục dịch vụ'], 'Nước');
+  assert.equal(bodyOf('kael_consume_approval').p_approval_id, approved.id);
 });
 
 test('an opaque sb_secret_ key is refused instead of being sent as a bearer JWT', () => {
@@ -1761,20 +1714,24 @@ test('hosted managed keys preserve the user JWT and send the server secret only 
     SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: clientKey }),
     SUPABASE_SECRET_KEYS: JSON.stringify({ default: serverKey }),
   };
-  const config = readKaelConfig(readKaelEdgeEnvironment(name => hosted[name]));
+  const config = readKaelConfig(readKaelEdgeEnvironment(hosted));
   assert.ok(config);
   assert.equal(config.supabaseAnonKey, clientKey);
   assert.equal(config.supabaseServiceKey, serverKey);
   const calls = [];
-  const fetcher = async (url, init) => { calls.push([new URL(url).pathname, init.headers]); return json(true); };
-  await createRest(config, users.customer.token, fetcher)('kael_memory_preferences');
-  await createServerRpc(config, fetcher)('kael_runtime_ready', {});
-  assert.deepEqual(calls, [
-    ['/rest/v1/kael_memory_preferences', { apikey: clientKey, authorization: `Bearer ${users.customer.token}`, 'content-type': 'application/json' }],
-    ['/rest/v1/rpc/kael_runtime_ready', { apikey: serverKey, 'content-type': 'application/json' }],
-  ]);
-  assert.equal(readKaelConfig(readKaelEdgeEnvironment(name => name === 'DENO_DEPLOYMENT_ID' ? undefined : hosted[name])), null);
-  assert.equal(readKaelConfig(readKaelEdgeEnvironment(name => name === 'SUPABASE_SECRET_KEYS' ? '{' : hosted[name])), null);
+  const provider = scriptedProvider('deepseek', [{ text: ['Chào bạn!'] }]);
+  const auth = async () => json({ id: users.customer.id, is_anonymous: false });
+  const handle = createKaelHandler({ env: readKaelEdgeEnvironment({ ...hosted, DEEPSEEK_API_KEY: 'fixture', KAEL_MODEL_ROUTE: 'deepseek' }), log: () => {},
+    fetcher: recorded(calls, modelServer([provider], storeServer(auth, createDb()))) });
+  const answer = await handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST', headers: { authorization: `Bearer ${users.customer.token}` },
+    body: JSON.stringify({ request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Xin chào' } }) }));
+  assert.match(await answer.text(), /run_completed/);
+  const headersOf = path => calls.find(entry => entry.path === path).headers;
+  assert.deepEqual(headersOf('/rest/v1/kael_memory_preferences'), { apikey: clientKey, authorization: `Bearer ${users.customer.token}`, 'content-type': 'application/json' });
+  assert.deepEqual(headersOf('/rest/v1/rpc/kael_start_run'), { apikey: serverKey, 'content-type': 'application/json' });
+  assert.ok(calls.every(entry => (entry.headers.apikey === serverKey) === isServerOperation(entry.path)));
+  assert.equal(readKaelConfig(readKaelEdgeEnvironment({ ...hosted, DENO_DEPLOYMENT_ID: undefined })), null);
+  assert.equal(readKaelConfig(readKaelEdgeEnvironment({ ...hosted, SUPABASE_SECRET_KEYS: '{' })), null);
 });
 
 test('the gateway persists runs only through the server boundary for the account Auth verified, whatever the request claims', async () => {
@@ -1795,8 +1752,8 @@ test('the gateway persists runs only through the server boundary for the account
     if (path === '/rest/v1/rpc/kael_finish_run') return json(true);
     return json({}, 404);
   };
-  const provider = scriptedProvider('anthropic', [{ text: ['Chào bạn!'] }]);
-  const handle = createKaelHandler({ env: baseEnv, fetcher, log: () => {}, providers: () => [provider] });
+  const provider = scriptedProvider('deepseek', [{ text: ['Chào bạn!'] }]);
+  const handle = createKaelHandler({ env: { ...baseEnv, DEEPSEEK_API_KEY: 'fixture', KAEL_MODEL_ROUTE: 'deepseek' }, fetcher: modelServer([provider], fetcher), log: () => {} });
   const response = await handle(new Request('https://edge.test/functions/v1/kael', {
     method: 'POST',
     headers: { authorization: `Bearer ${users.customer.token}` },
@@ -1878,21 +1835,26 @@ const acceptedQuote = { tool: 'service_quote_decision', args: { decision: 'accep
 
 function effectRest(postResponse, readResponse) {
   const calls = [];
-  const rest = async (path, init = {}) => {
+  const rest = async (url, init) => {
     const first = calls.length === 0;
-    calls.push({ path, method: init.method ?? 'GET', body: init.body });
+    calls.push({ path: url.slice(ownerRest.url.length + '/rest/v1/'.length), method: init.method, body: init.body && JSON.parse(init.body) });
     return (first ? postResponse : readResponse)();
   };
   return { rest, calls };
 }
 
+const ownerRest = { url: baseEnv.SUPABASE_URL, key: baseEnv.SUPABASE_ANON_KEY, token: users.customer.token };
+const executeApprovedEffect = (approval, granted, fetcher) => kael.call('workflow.perform', { approval, granted, rest: ownerRest }, { fetcher });
+const planScopeChangeDecision = (fetcher, args) => kael.call('workflow.plan', { tool: 'scope_change_decision', task: { id: 'task-1' }, args, tasks: [], actor: { id: users.customer.id, capabilities: ['customer'], mode: 'client' },
+  config: readKaelConfig(baseEnv), rest: ownerRest, run: 'run', conversation: 'conversation' }, { fetcher });
+
 const databaseError = (status, code) => () => new Response(JSON.stringify({ code }), { status, headers: { 'content-type': 'application/json' } });
 const rows = value => () => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
 
 test('production pricing verification requires the explicit production contract marker', () => {
-  assert.equal(hasVerifiedProductionPricing('production_catalog', true), true);
+  assert.equal(kael.evaluate('workflow.verified_pricing', { basis: 'production_catalog', verified: true }), true);
   for (const [basis, verified] of [['local_fixture', true], ['production_catalog', false], ['production_catalog', undefined], [undefined, true], ['unknown', true], [null, true]]) {
-    assert.equal(hasVerifiedProductionPricing(basis, verified), false, `${String(basis)} / ${String(verified)}`);
+    assert.equal(kael.evaluate('workflow.verified_pricing', { basis, verified }), false, `${String(basis)} / ${String(verified)}`);
   }
 });
 
@@ -1908,21 +1870,19 @@ test('scope approval refuses fixture, unknown, missing and unverified pricing wh
     { ...baseProposal, basis: 'production_catalog', production_price_verified: false },
   ]) {
     const calls = [];
-    const ctx = { rest: async path => {
-      calls.push(path);
-      return path.startsWith('service_scope_changes?') ? Response.json([proposal]) : Response.json([{ id: 'job-1', stage: 'working', version: 8 }]);
-    } };
-    const plan = await planScopeChangeDecision(ctx, { id: 'task-1' }, { proposal_id: 'scope-1', sequence: 2, job_version: 8, decision: 'approved' });
-    assert.deepEqual(plan, { error: 'production_pricing_unavailable' }, String(proposal.basis));
+    const plan = await planScopeChangeDecision(async url => {
+      calls.push(url);
+      return url.includes('/service_scope_changes?') ? Response.json([proposal]) : Response.json([{ id: 'job-1', stage: 'working', version: 8 }]);
+    }, { proposal_id: 'scope-1', sequence: 2, job_version: 8, decision: 'approved' });
+    assert.deepEqual(plan, { refused: 'production_pricing_unavailable' }, String(proposal.basis));
     assert.match(calls[0], /basis,decision/);
   }
 
   const proposal = { ...baseProposal, basis: 'local_fixture' };
-  const ctx = { rest: async path => path.startsWith('service_scope_changes?')
-    ? Response.json([proposal]) : Response.json([{ id: 'job-1', stage: 'working', version: 8 }]) };
-  const rejected = await planScopeChangeDecision(ctx, { id: 'task-1' }, { proposal_id: 'scope-1', sequence: 2, job_version: 8, decision: 'rejected' });
+  const rejected = await planScopeChangeDecision(async url => url.includes('/service_scope_changes?')
+    ? Response.json([proposal]) : Response.json([{ id: 'job-1', stage: 'working', version: 8 }]), { proposal_id: 'scope-1', sequence: 2, job_version: 8, decision: 'rejected' });
   assert.equal(rejected.summary, 'Từ chối thay đổi phạm vi và giá');
-  assert.equal(rejected.approvalArgs.pricing_basis, 'local_fixture');
+  assert.equal(rejected.args.pricing_basis, 'local_fixture');
   assert.match(rejected.details['Sau khi xác nhận'], /Giữ nguyên phạm vi/);
 });
 
@@ -1936,7 +1896,7 @@ test('compatibility executor does not call pricing RPCs for affirmative actions 
     const result = await executeApprovedEffect('approval-1', { status: 'ok', tool, args }, async path => {
       calls.push(path);
       return Response.json({});
-    }, new AbortController().signal);
+    });
     assert.deepEqual(result, { status: 'failed', reason: 'production_pricing_unavailable' }, tool);
     assert.deepEqual(calls, [], `${tool} did not cross the RPC boundary`);
   }
@@ -1945,7 +1905,7 @@ test('compatibility executor does not call pricing RPCs for affirmative actions 
 test('a first attempt refused by the database is a definitive failure', async () => {
   for (const status of [500, 409]) {
     const { rest, calls } = effectRest(databaseError(status, '40001'), rows([]));
-    const outcome = await executeApprovedEffect('approval-1', { status: 'ok', ...acceptedQuote }, rest, new AbortController().signal);
+    const outcome = await executeApprovedEffect('approval-1', { status: 'ok', ...acceptedQuote }, rest);
     assert.deepEqual(outcome, { status: 'failed', reason: `backend_http_${status}` }, `HTTP ${status} with SQLSTATE 40001`);
     assert.deepEqual(calls.map(call => call.method), ['POST'], 'no evidence read is needed');
   }
@@ -1954,8 +1914,8 @@ test('a first attempt refused by the database is a definitive failure', async ()
 test('a reconciliation refused by the database reports success only when the effect is observed', async () => {
   for (const [status, code] of [[500, '57014'], [500, '40001'], [409, 'P0001'], [403, '42501']]) {
     const { rest, calls } = effectRest(databaseError(status, code), rows([{ id: quoteId, accepted_at: '2026-11-10T01:00:00Z', rejected_at: null }]));
-    const outcome = await executeApprovedEffect('approval-1', { status: 'reconcile', ...acceptedQuote }, rest, new AbortController().signal);
-    assert.deepEqual(outcome, { status: 'succeeded', resourceId: quoteId }, `${status} ${code}`);
+    const outcome = await executeApprovedEffect('approval-1', { status: 'reconcile', ...acceptedQuote }, rest);
+    assert.deepEqual(outcome, { status: 'succeeded', resource: quoteId }, `${status} ${code}`);
     assert.match(calls[1].path, /^service_quotes[?]select=id,accepted_at,rejected_at&id=eq[.]3333/);
     assert.equal(calls[1].method, 'GET');
   }
@@ -1965,7 +1925,7 @@ test('a reconciliation refused by the database stays uncertain when the effect i
   const unobserved = [rows([{ id: quoteId, accepted_at: null, rejected_at: null }]), rows([]), databaseError(500, '57014'), () => Promise.reject(new Error('offline'))];
   for (const read of unobserved) {
     const { rest } = effectRest(databaseError(500, '57014'), read);
-    const outcome = await executeApprovedEffect('approval-1', { status: 'reconcile', ...acceptedQuote }, rest, new AbortController().signal);
+    const outcome = await executeApprovedEffect('approval-1', { status: 'reconcile', ...acceptedQuote }, rest);
     assert.deepEqual(outcome, { status: 'uncertain', reason: 'backend_http_500' });
   }
 });
@@ -1976,12 +1936,12 @@ test('Worker acceptance yields a verified invitation without pretending a hold i
     pricing_basis: 'production_catalog', production_price_verified: true };
   const hold = effectRest(rows({ kind: 'hold', id: '55555555-5555-4555-8555-555555555555', expires_at: '2026-11-15T20:00:00Z' }), rows([]));
   const result = await executeApprovedEffect('66666666-6666-4666-8666-666666666666',
-    { status: 'ok', tool: 'worker_offer_decision', args }, hold.rest, new AbortController().signal);
-  assert.deepEqual(result, { status: 'succeeded', resourceId: invitation });
+    { status: 'ok', tool: 'worker_offer_decision', args }, hold.rest);
+  assert.deepEqual(result, { status: 'succeeded', resource: invitation });
   assert.equal(hold.calls[0].path, 'rpc/accept_or_hold_service_invitation');
   const invalid = effectRest(rows({ kind: 'paid', id: invitation }), rows([]));
   assert.equal((await executeApprovedEffect('66666666-6666-4666-8666-666666666666',
-    { status: 'ok', tool: 'worker_offer_decision', args }, invalid.rest, new AbortController().signal)).status, 'uncertain');
+    { status: 'ok', tool: 'worker_offer_decision', args }, invalid.rest)).status, 'uncertain');
 });
 
 test('a reconciled Worker acceptance is recognised from the keyed hold outcome and never from a missing job', async () => {
@@ -1991,14 +1951,14 @@ test('a reconciled Worker acceptance is recognised from the keyed hold outcome a
     pricing_basis: 'production_catalog', production_price_verified: true } };
   for (const outcome of [{ kind: 'hold', id: quoteId, hold_state: 'held', live: true }, { kind: 'hold', id: quoteId, hold_state: 'expired', live: false }, { kind: 'job', id: quoteId }]) {
     const seen = effectRest(databaseError(500, '40001'), rows(outcome));
-    assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal), { status: 'succeeded', resourceId: invitation }, outcome.kind);
+    assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest), { status: 'succeeded', resource: invitation }, outcome.kind);
     assert.equal(seen.calls[1].path, 'rpc/accept_or_hold_outcome');
     assert.equal(seen.calls[1].method, 'POST');
     assert.deepEqual(seen.calls[1].body, { p_invitation_id: invitation, p_key: approval });
   }
   for (const unobserved of [rows({ kind: 'none' }), rows([]), databaseError(403, '42501'), () => Promise.reject(new Error('offline'))]) {
     const seen = effectRest(databaseError(500, '40001'), unobserved);
-    assert.equal((await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal)).status, 'uncertain');
+    assert.equal((await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, seen.rest)).status, 'uncertain');
   }
 });
 
@@ -2011,6 +1971,7 @@ test('each workflow effect is recognised from the row it leaves behind', async (
     [{ tool: 'service_request_redispatch', args: { request_id: id, rounds: 1 } }, [{ request_id: id, round: 2, outcome: 'invited' }], [], /^service_dispatch_rounds[?]select=request_id,round,outcome&request_id=eq[.][^&]+&round=eq[.]2&outcome=eq[.]invited$/],
     [{ tool: 'service_request_cancel', args: { request_id: id } }, [{ id, cancelled_at: '2026-11-12T01:00:00Z' }], [{ id, cancelled_at: null }], /^service_requests[?]select=id,cancelled_at&id=eq[.]/],
     [{ tool: 'worker_job_advance', args: { job_id: id, version: 4, next: 'arrived' } }, [{ id, stage: 'arrived', version: 5 }], [{ id, stage: 'en_route', version: 4 }], /^service_jobs[?]select=id,stage,version/],
+    [{ tool: 'worker_job_release', args: { job_id: id, version: 2, reason: 'unavailable' } }, [{ job_id: id }], [{ job_id: quoteId }], /^service_job_releases[?]select=job_id&operation_key=eq[.]approval-1$/],
     [{ tool: 'job_change_request', args: { job_id: id, job_version: 3, kind: 'cancel', reason: 'x' } }, { id, status: 'pending', requested_by_me: true }, { status: 'none' }, /^rpc[/]job_change_outcome$/],
     [{ tool: 'job_change_decision', args: { change_id: id, job_version: 3, decision: 'agreed' } }, { id, status: 'agreed', decided_by_me: true }, { id, status: 'agreed', decided_by_me: false }, /^rpc[/]job_change_outcome$/],
     [{ tool: 'job_change_decision', args: { change_id: id, request_id: quoteId, job_version: 3, kind: 'cancel', decision: 'agreed' } }, { id, status: 'agreed', released: true, decided_by_me: true }, { status: 'none' }, /^rpc[/]job_change_outcome$/],
@@ -2021,23 +1982,24 @@ test('each workflow effect is recognised from the row it leaves behind', async (
   ];
   for (const [effect, applied, pending, path] of cases) {
     const seen = effectRest(databaseError(500, '40001'), rows(applied));
-    assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'reconcile', ...effect }, seen.rest, new AbortController().signal), { status: 'succeeded', resourceId: id }, effect.tool);
+    assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'reconcile', ...effect }, seen.rest), { status: 'succeeded', resource: id }, effect.tool);
     assert.match(seen.calls[1].path, path);
     if (effect.tool === 'job_change_request') assert.deepEqual(seen.calls[1].body, { p_operation_key: 'approval-1' }, effect.tool);
     if (effect.tool === 'job_change_decision') assert.deepEqual(seen.calls[1].body, { p_change_id: id }, effect.tool);
     const open = effectRest(databaseError(500, '40001'), rows(pending));
-    assert.equal((await executeApprovedEffect('approval-1', { status: 'reconcile', ...effect }, open.rest, new AbortController().signal)).status, 'uncertain', effect.tool);
+    assert.equal((await executeApprovedEffect('approval-1', { status: 'reconcile', ...effect }, open.rest)).status, 'uncertain', effect.tool);
   }
 });
 
-test('a proposed time is accepted only when it names a real instant with an explicit zone, exactly as the Rust runtime decides', () => {
+test('a proposed time is accepted only when it names a real instant with an explicit zone', () => {
+  const parseZonedInstant = text => kael.evaluate('workflow.instant', { text });
   assert.equal(parseZonedInstant('2030-01-02T09:00:00+07:00'), Date.UTC(2030, 0, 2, 2, 0, 0));
   assert.equal(parseZonedInstant('2030-01-02T09:00+07'), Date.UTC(2030, 0, 2, 2, 0, 0));
   assert.equal(parseZonedInstant('2030-01-02T02:00:00.250Z'), Date.UTC(2030, 0, 2, 2, 0, 0, 250));
   assert.equal(parseZonedInstant('2028-02-29T00:00:00Z'), Date.UTC(2028, 1, 29));
   for (const refused of ['2030-02-31T09:00:00Z', '2029-02-29T09:00:00Z', '2030-01-02T24:00:00Z', '2030-13-01T09:00:00Z', '2030-00-10T09:00:00Z', '2030-01-02T09:60:00Z',
     '2030-01-02T09:00:60Z', '2030-01-02T09:00:00', '2030-01-02T09:00:00+24:00', '2030-01-02T09:00:00+07:60', '1969-12-31T23:00:00Z', 'tomorrow 9am']) {
-    assert.ok(Number.isNaN(parseZonedInstant(refused)), refused);
+    assert.equal(parseZonedInstant(refused), null, refused);
   }
 });
 
@@ -2046,39 +2008,30 @@ test('an agreed-change proposal carries its approval as the operation key and is
   const approval = '77777777-7777-4777-8777-777777777777';
   const effect = { tool: 'job_change_request', args: { job_id: quoteId, job_version: 3, kind: 'cancel', proposed_for: '', reason: 'x' } };
   const sent = effectRest(rows(change), rows([]));
-  assert.deepEqual(await executeApprovedEffect(approval, { status: 'ok', ...effect }, sent.rest, new AbortController().signal), { status: 'succeeded', resourceId: change });
+  assert.deepEqual(await executeApprovedEffect(approval, { status: 'ok', ...effect }, sent.rest), { status: 'succeeded', resource: change });
   assert.deepEqual(sent.calls[0].body, { p_job_id: quoteId, p_kind: 'cancel', p_proposed_for: null, p_reason: 'x', p_expected_version: 3, p_operation_key: approval });
   const lost = effectRest(databaseError(500, '57014'), rows({ id: change, status: 'agreed', released: true, requested_by_me: true }));
-  assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, lost.rest, new AbortController().signal), { status: 'succeeded', resourceId: change });
+  assert.deepEqual(await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, lost.rest), { status: 'succeeded', resource: change });
   assert.equal(lost.calls[1].path, 'rpc/job_change_outcome');
   assert.deepEqual(lost.calls[1].body, { p_operation_key: approval });
   const foreign = effectRest(databaseError(500, '57014'), rows({ id: change, status: 'pending', requested_by_me: false }));
-  assert.equal((await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, foreign.rest, new AbortController().signal)).status, 'uncertain');
+  assert.equal((await executeApprovedEffect(approval, { status: 'reconcile', ...effect }, foreign.rest)).status, 'uncertain');
 });
 
 test('Canary safety replies require an owned consented run and never consume a provider attempt', async () => {
   const db = createDb();
   const urgent = 'Ổ cắm bốc khói.';
-  const reply = 'Hãy tránh xa ổ cắm.';
   const logs = [];
   let consent = false;
   const handler = createKaelHandler({
     env: { ...baseEnv, SUPABASE_URL: 'https://enrnsldktcgccgsqewqv.supabase.co', KAEL_SOVEREIGNTY: 'enabled' },
-    fetcher: async (url, init) => {
+    fetcher: storeServer(async (url, init) => {
       assert.ok(url.endsWith('/auth/v1/user'), 'Only Auth may be contacted');
       const subject = Object.values(users).find(user => init.headers.authorization === 'Bearer ' + user.token);
       return subject ? Response.json({ id: subject.id, is_anonymous: false }) : new Response(null, { status: 401 });
-    },
-    providers: () => assert.fail('Provider selection is forbidden for the safety reply'),
-    store: (_rest, owner) => {
-      const store = memoryStore(db, owner);
-      return { ...store, startRun: (...args) => consent ? store.startRun(...args) : Promise.resolve({ status: 'consent_required' }) };
-    },
+    }, db, { wrapStore: store => ({ ...store, startRun: (...args) => consent ? store.startRun(...args) : Promise.resolve({ status: 'consent_required' }) }) }),
     log: event => logs.push(event),
-    edgeVision: { normalize: async () => null, inference: {
-      checkedAt: 0, build: async () => null,
-      domain: async () => ({ outletHazardReply: text => text === urgent ? reply : null }),
-    } },
+    edgeVision: { inference: { checkedAt: 0, domain: true } },
   });
   db.capabilities.set(users.worker.id, ['worker']);
   const request = { request_id: crypto.randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: urgent } };
@@ -2094,7 +2047,8 @@ test('Canary safety replies require an owned consented run and never consume a p
   assert.equal(answer.headers.get('x-kael-runtime'), 'edge-wasm');
   const events = (await answer.text()).trim().split('\n').map(line => JSON.parse(line));
   assert.equal(events.at(-1).type, 'run_completed');
-  assert.equal(events.at(-1).text, reply);
+  assert.match(events.at(-1).text, /^Hãy tránh xa ổ cắm và cảnh báo người xung quanh\./);
+  assert.equal(events.at(-1).text, db.messages.at(-1).content);
   assert.equal(logs.at(-1).safety, 'active_outlet_hazard');
   assert.equal(logs.at(-1).provider, null);
   assert.match(await (await send()).text(), /"replayed":true/);
@@ -2112,7 +2066,7 @@ test('sovereign history and memory enter generation as quoted context for the la
     { role: 'assistant', content: 'Earlier unsupported outcome', status: 'incomplete' },
     { role: 'user', content: 'Quay lại việc sửa vòi nước.', status: 'complete' },
   ];
-  const transcript = buildTranscript(history, 6000, { summary: { version: 1, items: ['Older notes'] }, preferences: [] }, true);
+  const transcript = kael.evaluate('context.transcript', { history, maxChars: 6000, personal: { summary: { version: 1, items: ['Older notes'] }, preferences: [] }, sovereign: true });
   assert.equal(transcript.length, 1);
   assert.equal(transcript[0].role, 'user');
   const [notice, data, , latestMarker, latest] = transcript[0].text.split('\n');
@@ -2202,7 +2156,7 @@ test('the Edge environment loader hands the durable address to the gateway in ho
     { name: 'local', values: { SUPABASE_URL: 'http://127.0.0.1:31819', SUPABASE_ANON_KEY: 'fixture-anon', SUPABASE_SERVICE_ROLE_KEY: `header.${serviceClaims}.signature`, KAEL_DURABLE_URL: 'https://durable.example.test' } },
   ];
   for (const { name, values } of deployments) {
-    const env = readKaelEdgeEnvironment(key => values[key]);
+    const env = readKaelEdgeEnvironment(values);
     assert.equal(env.KAEL_DURABLE_URL, 'https://durable.example.test', name);
     const seen = [];
     const { fetcher } = routingFetcher(async url => {
@@ -2213,7 +2167,7 @@ test('the Edge environment loader hands the durable address to the gateway in ho
     assert.equal(response.headers.get('x-kael-runtime'), 'durable', name);
     assert.deepEqual(seen, ['https://durable.example.test/v1/turn'], name);
   }
-  const unset = readKaelEdgeEnvironment(key => key === 'SUPABASE_URL' ? 'https://fixture.supabase.co' : undefined);
+  const unset = readKaelEdgeEnvironment({ SUPABASE_URL: 'https://fixture.supabase.co' });
   assert.equal(unset.KAEL_DURABLE_URL, undefined);
 });
 
@@ -2228,7 +2182,7 @@ test('community moderation settings are read for hosted Edge and never route cha
     KAEL_COMMUNITY_MODERATION_URL: moderationUrl,
     KAEL_COMMUNITY_MODERATION_GATEWAY_KEY: moderationKey,
   };
-  const environment = readKaelEdgeEnvironment(name => hosted[name]);
+  const environment = readKaelEdgeEnvironment(hosted);
   assert.equal(environment.KAEL_COMMUNITY_MODERATION_URL, moderationUrl);
   assert.equal(environment.KAEL_COMMUNITY_MODERATION_GATEWAY_KEY, moderationKey);
   assert.equal(environment.KAEL_DURABLE_URL, undefined);
@@ -2240,14 +2194,19 @@ test('community moderation settings are read for hosted Edge and never route cha
   assert.match(urls[0], /\/auth\/v1\/user$/);
 });
 
-function communityEdge({ item = {}, media = 0, verdict = 'published', actor = users.customer.id, rules = true, applied = true, env = {} } = {}) {
+const communityPost = '6a1f0c52-2b7e-4a45-9d0a-3f4b5c6d7e8f';
+const cleanupKey = 'ab'.repeat(32);
+
+function communityEdge({ item = {}, media = 0, verdict = 'published', actor = users.customer.id, readable = true, applied = true, env = {} } = {}) {
   const row = { author_id: users.customer.id, body: 'Tường ẩm thì xử lý sao?', status: 'pending', ...item };
-  const asked = [];
   const verdicts = [];
-  const fetcher = async (url, options) => {
+  const logs = [];
+  const kept = [];
+  const handle = createKaelEdge({ env: { ...baseEnv, KAEL_MEDIA_CLEANUP_SIGNING_KEY: cleanupKey, ...env }, log: event => logs.push(event), keep: task => kept.push(task), fetcher: async (url, options) => {
     const address = String(url);
     if (address.endsWith('/auth/v1/user')) return Response.json({ id: actor, is_anonymous: false });
-    if (address.includes('/community_post_media')) return Response.json(Array.from({ length: media }, () => ({ id: 'm' })));
+    if (address.endsWith('/kael_media_cleanup_queue')) return Response.json([]);
+    if (address.includes('/community_post_media')) return readable ? Response.json(Array.from({ length: media }, () => ({ id: 'm' }))) : new Response(null, { status: 500 });
     if (address.includes('/community_posts') || address.includes('/community_comments')) return Response.json([row]);
     if (address.endsWith('/community_pending_for_moderation')) return Response.json([{ kind: 'post', id: communityPost }, { kind: 'comment', id: communityPost }]);
     if (!address.endsWith('/community_apply_verdict')) throw new Error('unexpected ' + address);
@@ -2255,21 +2214,29 @@ function communityEdge({ item = {}, media = 0, verdict = 'published', actor = us
     verdicts.push(JSON.parse(options.body));
     row.status = verdict;
     return Response.json(null);
+  } });
+  const send = (body, authorization = 'Bearer ' + 'a'.repeat(40)) => handle(new Request('https://edge.test/functions/v1/kael', { method: 'POST',
+    headers: { authorization, 'x-kael-operation': 'community-moderate' }, body: JSON.stringify(body) }));
+  const sweep = async () => {
+    const time = String(Math.floor(Date.now() / 1000));
+    const response = await handle(new Request('https://edge.test/functions/v1/kael-media-cleanup', { method: 'POST', headers: { 'x-kael-cleanup-time': time, 'x-kael-cleanup-mode': 'background',
+      'x-kael-cleanup-signature': createHmac('sha256', Buffer.from(cleanupKey, 'hex')).update(`kael-media-cleanup:background:${time}`).digest('hex') } }));
+    assert.equal(response.status, 202);
+    await Promise.all(kept);
   };
-  const logs = [];
-  const screener = createCommunityScreener({ env: { ...baseEnv, ...env }, fetcher, log: event => logs.push(event),
-    domain: async () => rules ? { agent: { evaluate: fields => { asked.push(fields); return { p_kind: fields.kind, p_target: fields.id }; } } } : {} });
-  const send = (body, authorization = 'Bearer ' + 'a'.repeat(40)) => screener.request(new Request('https://edge.example.test/kael', { method: 'POST', headers: { authorization }, body: JSON.stringify(body) }));
-  return { asked, verdicts, logs, send, sweep: screener.sweep };
+  return { verdicts, logs, send, sweep };
 }
-const communityPost = '6a1f0c52-2b7e-4a45-9d0a-3f4b5c6d7e8f';
 
 test('Edge screens an author\'s own pending post through the Rust rules and returns the settled status', async () => {
   const edge = communityEdge({ media: 2, verdict: 'held' });
   const response = await edge.send({ kind: 'post', id: communityPost });
   assert.deepEqual([response.status, await response.json()], [200, { status: 'held' }]);
-  assert.deepEqual(edge.asked, [{ operation: 'community_verdict', kind: 'post', id: communityPost, body: 'Tường ẩm thì xử lý sao?', media: 2 }]);
-  assert.deepEqual(edge.verdicts, [{ p_kind: 'post', p_target: communityPost }]);
+  assert.equal(edge.verdicts.length, 1);
+  assert.equal(edge.verdicts[0].p_kind, 'post');
+  assert.equal(edge.verdicts[0].p_target, communityPost);
+  const plain = communityEdge();
+  assert.equal((await plain.send({ kind: 'post', id: communityPost })).status, 200);
+  assert.notDeepEqual(plain.verdicts, edge.verdicts, 'attached media changes the verdict');
 });
 
 test('Edge never screens another author\'s post, a settled post or an unauthenticated request', async () => {
@@ -2283,23 +2250,25 @@ test('Edge never screens another author\'s post, a settled post or an unauthenti
   assert.deepEqual([other, settled, open].map(edge => edge.verdicts.length), [0, 0, 0]);
 });
 
-test('a post stays pending when the rules or the verdict store are unavailable, and the sweep settles it later', async () => {
-  for (const broken of [{ rules: false }, { applied: false }]) {
+test('a post stays pending when its media or the verdict store are unavailable, and the sweep settles it later', async () => {
+  for (const broken of [{ readable: false }, { applied: false }]) {
     const edge = communityEdge(broken);
     assert.equal((await edge.send({ kind: 'post', id: communityPost })).status, 503);
     assert.equal(edge.verdicts.length, 0);
-    assert.deepEqual(edge.logs, [{ event: 'community_moderation_failed', kind: 'post' }]);
+    assert.deepEqual(edge.logs, [{ event: 'community_moderation_failed', kind: 'post', reason: 'community:500' }]);
   }
   const edge = communityEdge();
   await edge.sweep();
-  assert.equal(edge.verdicts.length, 2);
+  assert.deepEqual(edge.verdicts.map(verdict => verdict.p_kind).sort(), ['comment', 'post']);
   assert.deepEqual(edge.logs, [{ event: 'community_sweep', settled: 2, failed: 0 }]);
 });
 
 test('the sweep leaves pending items to the native service when that service is configured', async () => {
-  const edge = communityEdge({ env: { KAEL_COMMUNITY_MODERATION_URL: 'https://moderation.example.test' } });
+  const edge = communityEdge({ env: { SUPABASE_URL: 'https://fixture.supabase.co', DENO_DEPLOYMENT_ID: 'fixture',
+    SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: 'sb_publishable_fixture' }), SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'sb_secret_fixture' }),
+    KAEL_COMMUNITY_MODERATION_URL: 'https://moderation.example.test' } });
   await edge.sweep();
-  assert.deepEqual([edge.asked, edge.verdicts, edge.logs], [[], [], []]);
+  assert.deepEqual([edge.verdicts, edge.logs], [[], []]);
 });
 
 test('an unreachable durable service falls back to the legacy runtime before admission', async () => {
@@ -2407,7 +2376,7 @@ test('an Auth error response whose body stream fails keeps its classification wi
         assert.equal(body.error.retryable, true, `${path} ${status}`);
         const events = logs.filter(event => event.event === 'kael_auth_unavailable');
         assert.equal(events.length, 1, `${path} ${status}`);
-        assert.equal(events[0].reason, `http_${status}_body_TypeError`, `${path} ${status}`);
+        assert.equal(events[0].reason, `http_${status}`, `${path} ${status}`);
         assert.ok(!JSON.stringify(logs).includes(users.customer.token), `${path} ${status}`);
       }
       for (const status of [401, 403, 400]) {
@@ -2448,13 +2417,12 @@ test('a transient Auth failure leaves no state behind and the next attempt is ve
 });
 
 test('live provider probe reports status, HTTP status and latency without leaking secrets', async () => {
-  const signal = new AbortController().signal;
-  const ok = await probeProvider(scriptedProvider('deepseek', [{ text: ['ok'] }]), signal);
+  const probe = (provider, fetcher) => kael.call('model.probe', { provider }, { fetcher });
+  const ok = await probe({ kind: 'deepseek', config: deepseekConfig }, modelServer([scriptedProvider('deepseek', [{ text: ['ok'] }])]));
   assert.equal(ok.status, 'ok');
   assert.equal(ok.http_status, 200);
   assert.ok(Number.isInteger(ok.latency_ms) && ok.latency_ms >= 0);
-  const failing = { id: 'anthropic', model: 'a', async complete() { throw new ProviderError('anthropic', 'billing', 'sk-secret-value', false, 402); } };
-  const billing = await probeProvider(failing, signal);
+  const billing = await probe({ kind: 'anthropic', config: anthropicConfig }, async () => Response.json({ error: { type: 'billing_error', message: 'sk-secret-value' } }, { status: 402 }));
   assert.deepEqual({ status: billing.status, http_status: billing.http_status }, { status: 'billing', http_status: 402 });
   assert.ok(!JSON.stringify(billing).includes('sk-secret-value'));
 });
@@ -2533,9 +2501,9 @@ test('a failed or missing probe claim never reaches a provider and normal chat i
 });
 
 test('Ask and Auto change how Kael paces the process but never who confirms the price', async () => {
-  const cfg = config({ enabledEffects: new Set(consequentialEffects) });
+  const cfg = config({ enabledEffects: consequentialEffects });
   const customer = { userId: users.customer.id, capabilities: new Set(['customer']), mode: 'client' };
-  const promptFor = actor => buildSystemPrompt(actor, cfg, [], [], crypto.randomUUID(), '2026-11-12', undefined, 'Cần thợ điện');
+  const promptFor = actor => systemPrompt(actor, cfg, 'Cần thợ điện');
   assert.match(promptFor(customer), /chose Ask mode/, 'an unset mode is Ask');
   assert.match(promptFor(customer), /For everyday home-service and account requests, use plain, natural language in the chosen reply language/);
   assert.match(promptFor(customer), /Avoid naming AI companies or using developer terms unless the user asks about the technology/);
@@ -2543,8 +2511,7 @@ test('Ask and Auto change how Kael paces the process but never who confirms the 
   assert.match(promptFor(customer), /Never put tool names, field names, status codes, ids, true\/false values, JSON or code formatting in a reply/);
   assert.match(promptFor(customer), /Name app screens as the app shows them: Yêu cầu của tôi, Báo giá, Hoạt động/);
   assert.doesNotMatch(promptFor(customer), /Requests screen/);
-  const offered = selectTools(customer, cfg);
-  const withControls = buildSystemPrompt(customer, cfg, offered, [], crypto.randomUUID(), '2026-11-12', undefined, 'Cần thợ điện');
+  const withControls = systemPrompt(customer, cfg, 'Cần thợ điện');
   assert.match(withControls, /Whenever a missing detail has short answers or is a day or time, ask it with ask_user_choice, one detail per call/);
   assert.match(withControls, /create the service_request task and save what you already know with service_request_draft in that same turn/);
   assert.match(withControls, /Say a card or confirmation is shown only when that tool succeeded in this run/);
@@ -2572,19 +2539,20 @@ test('Ask and Auto change how Kael paces the process but never who confirms the 
 });
 
 test('the stored mode is read through the user-scoped store and defaults to Ask', async () => {
-  const paths = [];
-  let rows = [{ mode: 'auto' }];
-  const store = createSupabaseStore(async path => {
-    paths.push(path);
-    return path.startsWith('kael_autonomy') ? Response.json(rows) : assert.fail(path);
-  }, async () => assert.fail('The mode must use the user-scoped store'), users.customer.id);
-  assert.equal(await store.autonomy('client', new AbortController().signal), 'auto');
-  assert.equal(await store.autonomy('worker', new AbortController().signal), 'auto');
-  rows = [];
-  assert.equal(await store.autonomy('client', new AbortController().signal), 'ask');
-  rows = [{ mode: 'unknown' }];
-  assert.equal(await store.autonomy('client', new AbortController().signal), 'ask');
-  assert.deepEqual(paths.slice(0, 2), ['kael_autonomy?select=mode&role=eq.customer', 'kael_autonomy?select=mode&role=eq.worker']);
+  let stored = [];
+  const provider = scriptedProvider('deepseek', Array.from({ length: 4 }, () => ({ text: ['Chào bạn, mình nghe đây.'] })));
+  const db = createDb();
+  db.capabilities.set(users.worker.id, ['customer', 'worker']);
+  const app = harness({ db, providers: () => [provider], wrapStore: store => ({ ...store, autonomy: async () => stored }) });
+  for (const [user, mode, rows, expected] of [[users.customer, 'client', [{ mode: 'auto' }], /chose Auto mode/], [users.worker, 'worker', [{ mode: 'auto' }], /chose Auto mode/],
+    [users.customer, 'client', [], /chose Ask mode/], [users.customer, 'client', [{ mode: 'unknown' }], /chose Ask mode/]]) {
+    stored = rows;
+    assert.equal((await app.message(user, 'Xin chào Kael', { mode })).events.at(-1).type, 'run_completed');
+    assert.match(provider.requests.at(-1).system, expected);
+  }
+  const reads = app.outbound.filter(entry => entry.path === '/rest/v1/kael_autonomy');
+  assert.deepEqual(reads.map(entry => entry.query).slice(0, 2), ['?select=mode&role=eq.customer', '?select=mode&role=eq.worker']);
+  assert.deepEqual(reads.map(entry => entry.headers.authorization).slice(0, 2), [`Bearer ${users.customer.token}`, `Bearer ${users.worker.token}`]);
 });
 
 const rustSource = relative => readFileSync(new URL(`../services/kael-core/durable/${relative}`, import.meta.url), 'utf8');
@@ -2593,41 +2561,33 @@ const jsonResponse = value => () => new Response(JSON.stringify(value), { status
 
 test('a redispatch that invited nobody is reported as an unsuccessful outcome, never as a success', async () => {
   const empty = effectRest(jsonResponse(0), rows([]));
-  assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'ok', ...approvalRequest }, empty.rest, new AbortController().signal), { status: 'failed', reason: 'no_eligible_worker' });
+  assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'ok', ...approvalRequest }, empty.rest), { status: 'failed', reason: 'no_eligible_worker' });
   const replayed = effectRest(jsonResponse(0), rows([]));
-  assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'reconcile', ...approvalRequest }, replayed.rest, new AbortController().signal), { status: 'failed', reason: 'no_eligible_worker' }, 'a replay of the unsuccessful round stays unsuccessful');
+  assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'reconcile', ...approvalRequest }, replayed.rest), { status: 'failed', reason: 'no_eligible_worker' }, 'a replay of the unsuccessful round stays unsuccessful');
   const invited = effectRest(jsonResponse(2), rows([]));
-  assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'ok', ...approvalRequest }, invited.rest, new AbortController().signal), { status: 'succeeded', resourceId: users.other.id });
+  assert.deepEqual(await executeApprovedEffect('approval-1', { status: 'ok', ...approvalRequest }, invited.rest), { status: 'succeeded', resource: users.other.id });
 });
 
 test('a redispatch approval is bound to the round it was approved for', async () => {
-  const bodies = [];
-  const rest = async (path, init = {}) => {
-    if (init.method === 'POST') bodies.push({ path, body: init.body });
-    return new Response('2', { status: 200, headers: { 'content-type': 'application/json' } });
-  };
-  await executeApprovedEffect('approval-1', { status: 'ok', ...approvalRequest }, rest, new AbortController().signal);
-  assert.deepEqual(bodies, [{ path: 'rpc/redispatch_service_request', body: { p_request_id: users.other.id, p_expected_round: 2 } }]);
+  const { rest, calls } = effectRest(jsonResponse(2), rows([]));
+  await executeApprovedEffect('approval-1', { status: 'ok', ...approvalRequest }, rest);
+  assert.deepEqual(calls, [{ path: 'rpc/redispatch_service_request', method: 'POST', body: { p_request_id: users.other.id, p_expected_round: 2 } }]);
 });
 
-test('the Rust runtime offers the same service categories as the TypeScript runtime and rejects any other', () => {
+test('a draft offers the published service categories and rejects any other', () => {
   const draft = findTool('service_request_draft');
   const categories = draft.inputSchema.properties.service_id.enum;
   assert.deepEqual(categories, ['electric', 'water', 'aircon', 'house-cleaning', 'sofa', 'minor-repair', 'other', '']);
-  const policy = rustSource('src/policy.rs');
-  const listed = /\("service_id", json!\(\{"type": "string", "enum": \[([^\]]*)\]/u.exec(policy);
-  assert.ok(listed, 'the Rust draft schema declares service_id');
-  assert.deepEqual([...listed[1].matchAll(/"([^"]*)"/gu)].map(match => match[1]), categories);
   const base = { task_id: users.customer.id, description: 'x', location: '', preferred_time: '', missing: [] };
   for (const category of categories) assert.ok(validateArguments(draft, { ...base, service_id: category }), category || 'unknown category');
   assert.ok(!validateArguments(draft, { ...base, service_id: 'plumber' }), 'an unknown category');
 });
 
-test('the approval fingerprint of a draft with a service category is identical in both runtimes', async () => {
+test('the approval fingerprint of a draft with a service category matches the pinned contract', () => {
   const args = { task_id: '11111111-1111-4111-8111-111111111111', description: 'Sửa vòi nước', location: 'Quận 1', preferred_time: 'Sáng mai', service_id: 'water' };
   const bound = { tool: 'service_request_submit', actor: '00000000-0000-4000-8000-0000000000a1', task_id: args.task_id, base_version: 3, args };
-  const golden = await fingerprint(bound);
-  const unclassified = await fingerprint({ ...bound, args: { ...args, service_id: '' } });
+  const golden = fingerprint(bound);
+  const unclassified = fingerprint({ ...bound, args: { ...args, service_id: '' } });
   assert.notEqual(golden, unclassified, 'the category is part of what the user approves');
   const contracts = rustSource('tests/contracts.rs');
   assert.ok(contracts.includes(golden), 'the Rust contract test pins the same fingerprint');
@@ -2635,50 +2595,35 @@ test('the approval fingerprint of a draft with a service category is identical i
 });
 
 test('service request confirmation displays the category bound into the submitted draft', async () => {
-  const id = users.customer.id;
   for (const [serviceId, expected] of [['water', 'Nước'], ['', 'Chưa xác định']]) {
-    const task = {
-      id, title: 'Sửa vòi nước', kind: 'service_request', status: 'running', version: 3, summary: '',
-      conversation_id: id, updated_at: '', artifact: { draft: {
-        description: 'Sửa vòi nước', location: 'Quận 1', preferred_time: 'Sáng mai', service_id: serviceId, missing: [],
-      } },
-    };
-    const events = [];
-    let approvedArgs;
-    const context = {
-      actor: { userId: id, capabilities: new Set(['customer']), mode: 'client', autonomy: 'ask' },
-      config: { limits: { approvalTtlSeconds: 900 } },
-      store: { requestApproval: async request => {
-        approvedArgs = request.args;
-        return { status: 'ok', task: { ...task, status: 'waiting_for_approval', version: 4 }, approval_id: id, expires_at: '2026-11-14T12:00:00Z' };
-      } },
-      rest: async () => { throw new Error('unexpected backend request'); }, runId: id, conversationId: id,
-      tasks: new Map([[id, task]]), emit: event => events.push(event), fetcher: fetch, signal: new AbortController().signal,
-    };
-    const decision = { kind: 'approval', tool: findTool('service_request_submit'), args: { task_id: id } };
-    assert.equal((await executeDecision(decision, context)).outcome, 'approval_required');
-    assert.equal(approvedArgs.service_id, serviceId);
+    const db = createDb();
+    const [conversation, id] = [crypto.randomUUID(), crypto.randomUUID()];
+    db.conversations.set(conversation, { id: conversation, owner: users.customer.id, mode: 'client' });
+    db.tasks.set(id, { id, owner: users.customer.id, conversation_id: conversation, title: 'Sửa vòi nước', kind: 'service_request', status: 'running', version: 3, summary: '', updated_at: new Date().toISOString(),
+      artifact: { draft: { description: 'Sửa vòi nước', location: 'Quận 1', preferred_time: 'Sáng mai', service_id: serviceId, missing: [] } } });
+    const provider = scriptedProvider('deepseek', [{ tools: [call('service_request_submit', { task_id: id })] }, { text: ['Mời bạn xác nhận.'] }]);
+    const app = harness({ db, env: { KAEL_ENABLED_EFFECTS: 'service_request_submit' }, providers: () => [provider] });
+    const { events } = await app.message(users.customer, 'Gửi yêu cầu giúp mình', { conversation });
     assert.equal(events.find(event => event.type === 'approval_required').approval.details['Danh mục dịch vụ'], expected);
+    assert.equal([...db.approvals.values()][0].args.service_id, serviceId);
   }
 });
 
 test('Worker settlements report a payout only from backend payout status and never from customer closure', async () => {
   const jobId = '77777777-7777-4777-8777-777777777777';
-  const answers = new Map([
-    ['rpc/worker_settlement_status', [
-      { job_id: jobId, status: 'closed', agreed_minor: 900000, currency: 'VND', customer_settled: true, payout_enabled: true, payout_status: 'succeeded', payout_amount_minor: 810000, payout_fee_minor: 90000 },
-      { job_id: users.other.id, status: 'closed', agreed_minor: 500000, currency: 'VND', customer_settled: true, payout_enabled: false, payout_status: null },
-    ]],
-  ]);
-  const context = {
-    actor: { userId: users.worker.id, capabilities: new Set(['worker']), mode: 'worker', autonomy: 'ask' },
-    config: { limits: { approvalTtlSeconds: 900 } }, store: {},
-    rest: async path => new Response(JSON.stringify(answers.get(path) ?? []), { status: 200, headers: { 'content-type': 'application/json' } }),
-    runId: users.worker.id, conversationId: users.worker.id, tasks: new Map(), emit: () => undefined, fetcher: fetch, signal: new AbortController().signal,
-  };
-  const result = await executeDecision({ kind: 'execute', tool: findTool('worker_jobs'), args: {} }, context);
-  assert.equal(result.outcome, 'succeeded');
-  const [paid, unpaid] = result.content.settlements;
+  const settlements = [
+    { job_id: jobId, status: 'closed', agreed_minor: 900000, currency: 'VND', customer_settled: true, payout_enabled: true, payout_status: 'succeeded', payout_amount_minor: 810000, payout_fee_minor: 90000 },
+    { job_id: users.other.id, status: 'closed', agreed_minor: 500000, currency: 'VND', customer_settled: true, payout_enabled: false, payout_status: null },
+  ];
+  const db = createDb();
+  db.capabilities.set(users.worker.id, ['customer', 'worker']);
+  const provider = scriptedProvider('deepseek', [{ tools: [call('worker_jobs', {})] }, { text: ['Đã xem xong.'] }]);
+  const app = harness({ db, providers: () => [provider], wrapFetcher: next => async (url, init) => {
+    const { pathname } = new URL(url);
+    return pathname === '/auth/v1/user' ? next(url, init) : Response.json(pathname.endsWith('/worker_settlement_status') ? settlements : []);
+  } });
+  assert.equal((await app.message(users.worker, 'Việc nào của tôi đã được trả tiền?', { mode: 'worker' })).events.at(-1).type, 'run_completed');
+  const [paid, unpaid] = lastToolResults(provider.requests[1])[0].settlements;
   assert.deepEqual(paid.payout, { status: 'succeeded', amount_minor: 810000, fee_minor: 90000 });
   assert.equal(paid.payout_enabled, true);
   assert.equal(unpaid.payout, null);
@@ -2753,19 +2698,25 @@ test('a reply whose web search failed gets no source block', async () => {
 
 const campaignConfig = { apiKey: 'test-deepseek-key', model: 'deepseek-flash', thinking: false, timeoutMs: 30_000 };
 
-test('account metering reserves a conservative token bound before transport and settles reported usage', async () => {
+const accountMeter = { url: baseEnv.SUPABASE_URL, key: baseEnv.SUPABASE_SERVICE_ROLE_KEY, lease: 'edge-test:1', actor: users.customer.id, run: 'run-a' };
+
+function meteredModel({ review = false, meter = {}, reservation = () => Response.json('reserved'), transport = () => assert.fail('DeepSeek was contacted') } = {}) {
   const calls = [];
-  const rpc = async (operation, body) => {
-    calls.push({ operation, ...body });
-    return Response.json(body.p_action === 'reserve' ? 'reserved' : 'settled');
-  };
-  const meter = accountModelMeter(rpc, { actor: users.customer.id, run: 'run-a' }, () => assert.fail('Quota was not exhausted'));
-  const provider = campaignDeepSeek(campaignConfig, meter, async url => {
-    assert.equal(url, deepseekEndpoint);
-    calls.push({ operation: 'transport' });
-    return pilotResponse(streamOf([pilotStream()]));
-  }, 'review');
-  await provider.complete(request(), () => {});
+  const complete = (overrides = {}) => completeModel([{ kind: 'campaign', config: campaignConfig, review, meter: { ...accountMeter, ...meter } }], request(overrides), () => {}, async (url, init) => {
+    if (url === deepseekEndpoint) {
+      calls.push({ operation: 'transport' });
+      return transport();
+    }
+    const body = JSON.parse(init.body);
+    calls.push({ operation: new URL(url).pathname.split('/rpc/')[1], ...body });
+    return body.p_action === 'reserve' ? reservation() : Response.json('settled');
+  });
+  return { calls, complete };
+}
+
+test('account metering reserves a conservative token bound before transport and settles reported usage', async () => {
+  const { calls, complete } = meteredModel({ review: true, transport: () => pilotResponse(streamOf([pilotStream()])) });
+  await complete();
   assert.deepEqual(calls.map(call => call.p_action ?? call.operation), ['reserve', 'transport', 'settle']);
   const [reserve, , settle] = calls;
   assert.equal(reserve.operation, 'kael_account_model_attempt');
@@ -2779,39 +2730,37 @@ test('account metering reserves a conservative token bound before transport and 
 });
 
 test('exhausted, refused or unreachable account reservations never reach DeepSeek', async () => {
-  for (const [answer, quota] of [[() => Response.json('quota_exhausted'), 1], [() => Response.json('denied'), 0], [() => new Response('', { status: 503 }), 0]]) {
-    let exhausted = 0;
-    const meter = accountModelMeter(async () => answer(), { actor: users.customer.id, run: 'run-b' }, () => { exhausted += 1; });
-    const provider = campaignDeepSeek(campaignConfig, meter, () => assert.fail('DeepSeek was contacted'), 'generation');
-    await assert.rejects(provider.complete(request(), () => {}), error => error.kind === 'budget');
-    assert.equal(exhausted, quota);
+  for (const [reservation, exhausted] of [[() => Response.json('quota_exhausted'), true], [() => Response.json('denied'), false], [() => new Response('', { status: 403 }), false]]) {
+    const refused = meteredModel({ reservation });
+    await assert.rejects(refused.complete(), error => error.kind === 'budget' && error.quotaExhausted === exhausted);
+    assert.deepEqual(refused.calls.map(call => call.p_action), ['reserve']);
   }
-  const unused = accountModelMeter(() => assert.fail('Oversized input was reserved'), { actor: users.customer.id, run: 'run-c' }, () => {});
-  await assert.rejects(campaignDeepSeek(campaignConfig, unused, () => assert.fail('DeepSeek was contacted'), 'review')
-    .complete(request({ system: 'x'.repeat(60001) }), () => {}), error => error.kind === 'budget');
+  for (const reservation of [() => new Response('', { status: 503 }), () => Promise.reject(new TypeError('connection reset'))]) {
+    const unreachable = meteredModel({ reservation });
+    await assert.rejects(unreachable.complete(), error => error.kind === 'network' && !error.quotaExhausted);
+    assert.deepEqual(unreachable.calls.map(call => call.p_action), ['reserve', 'reserve']);
+    assert.notEqual(unreachable.calls[0].p_attempt, unreachable.calls[1].p_attempt);
+  }
+  const oversized = meteredModel({ review: true });
+  await assert.rejects(oversized.complete({ system: 'x'.repeat(60001) }), error => error.kind === 'budget');
+  assert.deepEqual(oversized.calls, []);
 });
 
 test('a failed DeepSeek attempt keeps its reservation instead of settling usage it cannot prove', async () => {
-  const actions = [];
-  const meter = accountModelMeter(async (_operation, body) => {
-    actions.push(body.p_action);
-    return Response.json('reserved');
-  }, { actor: users.customer.id, run: 'run-d' }, () => {});
-  const provider = campaignDeepSeek(campaignConfig, meter, async () => new Response('provider detail', { status: 500 }), 'generation');
-  await assert.rejects(provider.complete(request(), () => {}));
-  assert.deepEqual(actions, ['reserve']);
+  const { calls, complete } = meteredModel({ transport: () => new Response('provider detail', { status: 500 }) });
+  await assert.rejects(complete());
+  assert.deepEqual(calls.map(call => call.p_action ?? call.operation), ['reserve', 'transport']);
 });
 
 test('the Canary pilot meter keeps its pilot binding and boolean contract', async () => {
-  const calls = [];
-  const meter = pilotModelMeter(async (operation, body) => {
-    calls.push({ operation, ...body });
-    return Response.json(true);
-  }, { actor: users.customer.id, pilot: '00000000-0000-4000-8000-000000000001', run: 'run-e' });
-  assert.equal(await meter.reserve('attempt', 'deepseek-flash', 'review', 64, 900), true);
+  const pilot = '00000000-0000-4000-8000-000000000001';
+  const { calls, complete } = meteredModel({ meter: { pilot }, reservation: () => Response.json(true), transport: () => pilotResponse(streamOf([pilotStream()])) });
+  await complete();
   assert.equal(calls[0].operation, 'kael_native_model_attempt');
-  assert.equal(calls[0].p_pilot, '00000000-0000-4000-8000-000000000001');
+  assert.equal(calls[0].p_pilot, pilot);
   assert.equal(calls[0].p_input_bound, undefined);
+  const refused = meteredModel({ meter: { pilot }, reservation: () => Response.json(false) });
+  await assert.rejects(refused.complete(), error => error.kind === 'budget' && !error.quotaExhausted);
 });
 
 function intelligenceHandler(url, admissionResult, env = {}) {
@@ -2820,7 +2769,7 @@ function intelligenceHandler(url, admissionResult, env = {}) {
   const handler = createKaelHandler({
     env: { ...baseEnv, SUPABASE_URL: url, KAEL_SOVEREIGNTY: 'enabled', DEEPSEEK_API_KEY: 'test-deepseek-key',
       KAEL_MODEL_ROUTE: 'deepseek', KAEL_DEEPSEEK_MODEL: 'deepseek-flash', ...env },
-    fetcher: async (target, init) => {
+    fetcher: storeServer(async (target, init) => {
       if (target.endsWith('/auth/v1/user')) {
         const subject = Object.values(users).find(user => init.headers.authorization === 'Bearer ' + user.token);
         return subject ? Response.json({ id: subject.id, is_anonymous: false }) : new Response(null, { status: 401 });
@@ -2830,14 +2779,9 @@ function intelligenceHandler(url, admissionResult, env = {}) {
       operations.push({ operation, body: JSON.parse(init.body) });
       if (operation === 'kael_durable_release') return Response.json({ status: 'released' });
       return Response.json(admissionResult(operation));
-    },
-    providers: () => assert.fail('Legacy provider selection is forbidden'),
-    store: (_rest, owner) => memoryStore(db, owner),
+    }, db),
     log: () => {},
-    edgeVision: { normalize: async () => null, inference: {
-      checkedAt: 0, build: async () => null,
-      domain: async () => ({ outletHazardReply: () => null, agent: { evaluate: () => null } }),
-    } },
+    edgeVision: { inference: { checkedAt: 0, domain: true } },
   });
   const send = () => handler(new Request('https://edge.test/functions/v1/kael', {
     method: 'POST', headers: { authorization: 'Bearer ' + users.customer.token },

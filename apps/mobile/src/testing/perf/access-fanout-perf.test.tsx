@@ -10,7 +10,7 @@ import { loadKaelConversation, streamKaelTurn } from '@/features/shared';
 import { writePerfResult } from './perf-report';
 
 jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: {} }) }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: jest.requireActual<typeof import('react')>('react').useEffect }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
 jest.mock('@/features/horizon/use-ai-consent', () => ({ useAiConsent: () => ({ status: 'ready', granted: true, set: jest.fn(), markRequired: jest.fn() }) }));
 jest.mock('@/features/horizon/use-customer-data', () => ({
   useCustomerData: () => ({

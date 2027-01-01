@@ -1,3 +1,6 @@
+import { requestServiceCategory } from './request-views';
+import { deviceStorage } from '@/lib/device-storage';
+import { readPreview, shareRequestPreview, subscribeRequestPreview } from './request-preview';
 import { Linking } from 'react-native';
 import { renderHook, act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
@@ -5,6 +8,7 @@ import { WorkflowError, recordConsent, setPreferredVisit, submitSupportRequest, 
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 
 import type { CustomerData, CustomerDataController } from './use-customer-data';
+import { forgetCustomerData, rememberCustomerData } from './customer-cache';
 import { CustomerSection } from './customer-sections';
 import { useCustomerData } from './use-customer-data';
 import { setDevicePush, useDevicePush } from './device-push';
@@ -120,15 +124,26 @@ beforeEach(() => {
   mockSetAiConsent.mockResolvedValue(undefined);
 });
 
-test('a signed-in user whose identity is still being checked sees loading, then a true guest sees sign-in required', async () => {
+test('a signed-in user whose identity is still being checked sees tabs, then a true guest sees sign-in required', async () => {
   jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
   mockAccess = { identity: 'unverified', identityPending: true, userId: 'user-1', phase: 'resolving' };
   const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Đang tải')).toBeTruthy();
+  expect(screen.getAllByRole('tab')).toHaveLength(3);
+  expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.queryByText('Cần đăng nhập')).toBeNull();
   mockAccess = { identity: 'unverified', identityPending: false, userId: null, phase: 'guest' };
   await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
   expect(screen.getByText('Cần đăng nhập')).toBeTruthy();
+});
+
+test('My requests keeps back navigation without the list refresh action', async () => {
+  const onBack = jest.fn();
+  jest.mocked(useCustomerData).mockReturnValue(controller({}));
+  await render(<CustomerSection id="requests" onBack={onBack} onNavigate={() => undefined} />);
+  expect(screen.getByText('Yêu cầu của tôi')).toBeTruthy();
+  expect(screen.queryByLabelText('Tải lại danh sách')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Quay về'));
+  expect(onBack).toHaveBeenCalledTimes(1);
 });
 
 test('a failed first load offers a reload', async () => {
@@ -159,12 +174,124 @@ test('a verified Production Customer retains request activity without finance ca
   }
 });
 
-test('a verified request stays visible while its details load and after they fail, with retry and no invented status', async () => {
+test('returning to requests shows the last verified tabs and cards before enabling actions', async () => {
+  const data = { ...empty, requests: [request] };
+  rememberCustomerData('user-1', 'requests', data, null);
+  try {
+    jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...data, requestDetailsPending: true } }));
+    const props = { id: 'requests' as const, onBack: jest.fn(), onNavigate: jest.fn(), onAskKael: jest.fn() };
+    const view = await render(<CustomerSection {...props} />);
+    expect(screen.getByLabelText('Đang chờ, 1')).toBeTruthy();
+    expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Sửa vòi nước/ })).toBeDisabled();
+    expect(screen.getByLabelText('Hỏi Kael về Sửa vòi nước')).toBeDisabled();
+    await fireEvent.press(screen.getByLabelText('Đang làm, 0'));
+    expect(screen.getByText('Chưa có việc đang làm')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Đang chờ, 1'));
+    expect(screen.getByLabelText('Bước 1/6 · Đã gửi')).toBeDisabled();
+    expect(screen.queryByText('Hủy yêu cầu')).toBeNull();
+    jest.mocked(useCustomerData).mockReturnValue(controller({ data }));
+    await view.rerender(<CustomerSection {...props} />);
+    expect(screen.getByRole('button', { name: /^Sửa vòi nước/ })).toBeEnabled();
+  } finally {
+    forgetCustomerData();
+  }
+});
+
+test('a new web tab accepts only recent previews from its owner and ignores late older responses', () => {
+  const channels: { name: string; onmessage?: (event: { data: string }) => void; postMessage: jest.Mock; close: jest.Mock }[] = [];
+  const storage = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+  const broadcast = Object.getOwnPropertyDescriptor(globalThis, 'BroadcastChannel');
+  const getItem = jest.fn();
+  Object.defineProperty(window, 'sessionStorage', { configurable: true, value: { getItem } });
+  Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: class {
+    postMessage = jest.fn();
+    close = jest.fn();
+    readonly name: string;
+    constructor(name: string) { this.name = name; channels.push(this); }
+  } });
+  try {
+    const show = jest.fn();
+    const stop = shareRequestPreview('owner');
+    const close = subscribeRequestPreview('owner', 'vi', show);
+    const [source, receiver] = channels;
+    expect(receiver!.name).toBe(source!.name);
+    expect(receiver!.postMessage).toHaveBeenCalledWith('read');
+    const value = (owner: string, age: number) => JSON.stringify({
+      owner, saved: Date.now() - age, target: process.env.EXPO_PUBLIC_NESTSCOUT_TARGET ?? 'local',
+      rows: [{ id: request.id, title: request.description, created: request.created_at, service: requestServiceCategory(request.description),
+        stage: 'waiting', step: 1, status: 'Đã gửi', nextAction: '', dispatch: { canCancel: true } }],
+    });
+    for (const invalid of ['{', value('other', 1000), value('owner', 16 * 60_000)]) {
+      getItem.mockReturnValue(invalid);
+      source!.onmessage!({ data: 'read' });
+      receiver!.onmessage!({ data: invalid });
+    }
+    expect(source!.postMessage).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    const recent = value('owner', 1000);
+    getItem.mockReturnValue(recent);
+    source!.onmessage!({ data: 'read' });
+    expect(source!.postMessage).toHaveBeenCalledWith(recent);
+    receiver!.onmessage!({ data: recent });
+    receiver!.onmessage!({ data: value('owner', 60_000) });
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.calls[0][0][0]).toMatchObject({ title: request.description });
+    expect(show.mock.calls[0][0][0]).not.toHaveProperty('dispatch');
+    stop?.();
+    close?.();
+    expect(channels.every(channel => channel.close.mock.calls.length === 1)).toBe(true);
+  } finally {
+    if (storage) Object.defineProperty(window, 'sessionStorage', storage);
+    else Reflect.deleteProperty(window, 'sessionStorage');
+    if (broadcast) Object.defineProperty(globalThis, 'BroadcastChannel', broadcast);
+    else Reflect.deleteProperty(globalThis, 'BroadcastChannel');
+  }
+});
+
+test('a cold launch restores only recent cards of the verified owner and keeps actions locked', async () => {
+  let stored: string | null = null;
+  const save = jest.spyOn(deviceStorage, 'setItem').mockImplementation(async (_, value) => { stored = value; });
+  const read = jest.spyOn(deviceStorage, 'getItem').mockImplementation(async () => stored);
+  const remove = jest.spyOn(deviceStorage, 'removeItem').mockImplementation(async () => { stored = null; });
+  try {
+    rememberCustomerData('user-1', 'requests', { ...empty, requests: [{ ...request, location: 'private address' }] }, null);
+    expect(stored).not.toContain('private address');
+    expect(await readPreview('other', 'vi')).toEqual([]);
+    jest.mocked(useCustomerData).mockReturnValue(controller({ loaded: false, status: 'loading' }));
+    const props = { id: 'requests' as const, onBack: jest.fn(), onNavigate: jest.fn() };
+    mockAccess = { identity: 'unverified', userId: null, phase: 'bootstrapping' };
+    const view = await render(<CustomerSection {...props} />);
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.queryByText('Sửa vòi nước')).toBeNull();
+    mockAccess = { identity: 'verified', userId: 'user-1', phase: 'client' };
+    await view.rerender(<CustomerSection {...props} />);
+    expect(await screen.findByRole('button', { name: /^Sửa vòi nước/ })).toBeDisabled();
+    expect(screen.getByLabelText('Đang chờ, 1')).toBeTruthy();
+    stored = JSON.stringify({ ...JSON.parse(stored ?? '{}'), saved: Date.now() - 16 * 60_000 });
+    expect(await readPreview('user-1', 'vi')).toEqual([]);
+    stored = '{';
+    expect(await readPreview('user-1', 'vi')).toEqual([]);
+    forgetCustomerData();
+    expect(stored).toBeNull();
+  } finally {
+    save.mockRestore();
+    read.mockRestore();
+    remove.mockRestore();
+  }
+});
+
+test('a direct launch waits for real counts without rendering placeholder cards and keeps retry on failure', async () => {
   const refresh = jest.fn();
   jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], requestDetailsPending: true } }));
   const view = await render(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
-  expect(screen.getByText('Sửa vòi nước')).toBeTruthy();
-  expect(screen.getByText('Đang tải trạng thái yêu cầu')).toBeTruthy();
+  expect(screen.getByLabelText('Đang chờ')).toBeTruthy();
+  expect(screen.queryByText('Chưa có yêu cầu đang chờ')).toBeNull();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.queryByLabelText('Đang tải yêu cầu')).toBeNull();
+  expect(screen.queryByText('Đang tải trạng thái yêu cầu')).toBeNull();
+  expect(screen.queryByText('Chưa xác minh được trạng thái')).toBeNull();
+  expect(screen.queryByText('Đang chờ báo giá')).toBeNull();
   expect(screen.queryByText('Không có yêu cầu nào')).toBeNull();
   jest.mocked(useCustomerData).mockReturnValue(controller({ status: 'error', refresh, data: { ...empty, requests: [request], requestDetailsUnavailable: true } }));
   await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} />);
@@ -379,7 +506,7 @@ test('Hỏi Kael is offered only with a Kael connection and hands the request co
   expect(screen.queryByLabelText('Hỏi Kael về Sửa vòi nước')).toBeNull();
   await view.rerender(<CustomerSection id="requests" onBack={() => undefined} onNavigate={() => undefined} onAskKael={onAskKael} />);
   await fireEvent.press(screen.getByLabelText('Hỏi Kael về Sửa vòi nước'));
-  expect(onAskKael).toHaveBeenCalledWith(expect.stringContaining('"Sửa vòi nước"'));
+  expect(onAskKael).toHaveBeenCalledWith(expect.stringContaining('"Sửa vòi nước"'), { fresh: true });
 });
 
 test('a waiting request saves the preferred visit time through the owner command and reloads', async () => {
@@ -487,8 +614,17 @@ test('an expired quote keeps its classified message at the quote screen', async 
   await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} />);
   await fireEvent.press(screen.getByLabelText('Từ chối báo giá phiên bản 1'));
   await fireEvent.press(screen.getByLabelText('Xác nhận từ chối báo giá phiên bản 1'));
-  expect(await screen.findByText('Báo giá đã hết hạn. Chờ báo giá mới.')).toBeTruthy();
+  expect(await screen.findByText('Báo giá đã hết hạn. Nhờ Kael báo giá lại nhé.')).toBeTruthy();
   expect(decideQuote).toHaveBeenCalledWith({ id: 'q1', version: 1 }, 'rejected');
+});
+
+test('a declined Kael price leads back to Kael for another one', async () => {
+  const onAskKael = jest.fn();
+  const declined = { ...acceptedQuote, basis: 'kael_evidence', accepted_at: null, rejected_at: '2026-08-20T09:00:00Z' };
+  jest.mocked(useCustomerData).mockReturnValue(controller({ data: { ...empty, requests: [request], quotes: [declined] } }));
+  await render(<CustomerSection id="quotes" onBack={() => undefined} onNavigate={() => undefined} onAskKael={onAskKael} />);
+  await fireEvent.press(screen.getByLabelText('Hỏi Kael về giá khác cho báo giá đã từ chối'));
+  expect(onAskKael).toHaveBeenCalledWith('Mình đã từ chối báo giá phiên bản 1 cho "Sửa vòi nước". Kael báo giá lại giúp mình nhé.', { fresh: true });
 });
 
 test('a fixture quote remains reviewable but cannot call the acceptance RPC', async () => {
@@ -525,6 +661,33 @@ test('a definitive rejection leaves a verified-price quote reviewable and preser
   expect(screen.queryByText('Đã chấp nhận')).toBeNull();
   expect(decideQuote).toHaveBeenCalledTimes(1);
   expect(decideQuote).toHaveBeenCalledWith('q-prod', 'accepted');
+});
+
+test('a Kael price is accepted before the search for a Worker, and withdrawn consent says how to unlock it', async () => {
+  const onDecide = jest.fn().mockResolvedValue(undefined);
+  const quote = { ...sampleQuotes[1]!, id: 'q-kael', requestId: 'r-kael', version: 1, status: 'pending' as const, basis: 'kael_evidence', productionPriceVerified: true };
+  const view = await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} />);
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
+  expect(screen.getByText(/Bạn chốt giá rồi hệ thống mới tìm thợ/)).toBeTruthy();
+  await view.rerender(<QuotesScreen items={[{ ...quote, productionPriceVerified: false }]} onBack={jest.fn()} onDecide={onDecide} />);
+  expect(screen.getByText(/Bật “Chia sẻ dữ liệu với Kael”/)).toBeTruthy();
+  expect(screen.queryByLabelText(/Xác nhận chấp nhận báo giá/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} />);
+  await fireEvent(screen.getByLabelText(/Xác nhận chấp nhận báo giá/), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  await waitFor(() => expect(onDecide).toHaveBeenCalledWith(quote, 'accepted'));
+});
+
+test('a staff price names its source, is accepted by the Customer and never sends a refused one to Kael', async () => {
+  const onDecide = jest.fn().mockResolvedValue(undefined);
+  const quote = { ...sampleQuotes[1]!, id: 'q-staff', requestId: 'r-staff', version: 1, status: 'pending' as const, basis: 'staff_quote', productionPriceVerified: true };
+  const view = await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={onDecide} onAskKael={jest.fn()} />);
+  expect(screen.getByText(/NestScout báo giá/)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Xem chi tiết báo giá phiên bản 1'));
+  await fireEvent(screen.getByLabelText(/Xác nhận chấp nhận báo giá/), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  await waitFor(() => expect(onDecide).toHaveBeenCalledWith(quote, 'accepted'));
+  await view.rerender(<QuotesScreen items={[{ ...quote, status: 'rejected' }]} onBack={jest.fn()} onDecide={onDecide} onAskKael={jest.fn()} />);
+  expect(screen.getByText(/Nhân viên NestScout sẽ xem lại yêu cầu này/)).toBeTruthy();
+  expect(screen.queryByText('Hỏi Kael về báo giá mới')).toBeNull();
 });
 
 test('cancelling needs a deliberate slide and then goes through the owner command', async () => {
@@ -634,6 +797,21 @@ test('a quote without a verified price says so instead of silently leaving the p
   await view.rerender(<QuotesScreen items={[{ ...quote, productionPriceVerified: true }]} onBack={jest.fn()} onDecide={jest.fn()} />);
   expect(screen.getByText(/450[.]000/)).toBeTruthy();
   expect(screen.queryByText('Chưa có giá chính thức')).toBeNull();
+});
+
+test('a Kael quote that is already settled keeps its price or says it lapsed, and never asks for data sharing', async () => {
+  const quote = { ...sampleQuotes[1]!, status: 'accepted' as const, basis: 'kael_evidence', productionPriceVerified: false };
+  const view = await render(<QuotesScreen items={[quote]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText(/450[.]000/)).toBeTruthy();
+  expect(screen.queryByText(/Chia sẻ dữ liệu với Kael/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[{ ...quote, status: 'rejected' }]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText('Giá không còn hiệu lực')).toBeTruthy();
+  expect(screen.queryByText(/Chia sẻ dữ liệu với Kael|450[.]000/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[{ ...quote, status: 'pending', expired: true }]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText('Giá không còn hiệu lực')).toBeTruthy();
+  expect(screen.queryByText(/Chia sẻ dữ liệu với Kael|450[.]000/)).toBeNull();
+  await view.rerender(<QuotesScreen items={[{ ...quote, status: 'pending', expired: false }]} onBack={jest.fn()} onDecide={jest.fn()} />);
+  expect(screen.getByText(/Chia sẻ dữ liệu với Kael/)).toBeTruthy();
 });
 
 test('declining a quote asks first, can be backed out of, and is sent once', async () => {

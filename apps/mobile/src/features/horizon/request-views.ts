@@ -1,5 +1,5 @@
 import type { CustomerActivity, CustomerBookingHold, CustomerBookingStatus, CustomerSettlementStatus, CustomerJob, CustomerNotification, DispatchSummary, EscalationResolution, EscalationStatus, IconName, JobWorkerCard, NotificationKind, SavedWorkerRecord, ServiceQuote, ServiceRequest as RequestRecord } from '@/features/shared';
-import { canApproveScope } from '@/features/shared';
+import { canApproveScope, isStaffBasis, shortTitle } from '@/features/shared';
 import type { Language } from '@/lib/preferences';
 
 import { toBookingView, toSettlementView } from './booking-views';
@@ -13,6 +13,10 @@ const hourMs = 60 * minuteMs;
 const dayMs = 24 * hourMs;
 const maxTitleLength = 48;
 
+export function workStarted(stage: string): boolean {
+  return stage === 'working' || stage === 'submitted';
+}
+
 export type RequestProgress = {
   step: number;
   stage: RequestStage;
@@ -25,11 +29,11 @@ export type RequestProgress = {
 };
 
 const jobStatus: Record<string, { status: string; nextAction: string }> = {
-  assigned: { status: 'Đã có thợ nhận việc', nextAction: 'Thợ sẽ liên hệ và di chuyển tới chỗ bạn.' },
+  assigned: { status: 'Đã có thợ nhận việc', nextAction: 'Thợ sẽ di chuyển tới chỗ bạn theo giờ hẹn.' },
   en_route: { status: 'Thợ đang trên đường tới', nextAction: 'Chờ thợ đến nơi.' },
   arrived: { status: 'Thợ đã đến nơi', nextAction: 'Thợ sắp bắt đầu công việc.' },
   working: { status: 'Đang thực hiện', nextAction: 'Thợ đang làm việc.' },
-  paused: { status: 'Công việc đang tạm dừng', nextAction: 'Chờ thợ tiếp tục hoặc xác nhận với bạn.' },
+  paused: { status: 'Công việc đang tạm dừng', nextAction: 'Khi thợ xin làm tiếp, mở chi tiết rồi bấm Đồng ý làm tiếp.' },
   submitted: { status: 'Chờ bạn nghiệm thu', nextAction: 'Xem kết quả thợ gửi và quyết định nghiệm thu.' },
   completed: { status: 'Đã hoàn tất', nextAction: 'Công việc đã hoàn tất.' },
 };
@@ -66,7 +70,7 @@ export function relativeTimeLabel(iso: string, now: Date, language: Language = '
 
 export function requestTitle(description: string): string {
   const firstLine = description.split('\n').map(line => line.trim()).find(line => line.length > 0) ?? '';
-  return firstLine.length > maxTitleLength ? `${firstLine.slice(0, maxTitleLength - 1).trimEnd()}…` : firstLine;
+  return shortTitle(firstLine, maxTitleLength);
 }
 
 const serviceCategoryKeywords: readonly { pattern: RegExp; category: ServiceCategoryId }[] = [
@@ -121,7 +125,7 @@ function dispatchProgress(summary: DispatchSummary | undefined): Pick<RequestPro
   }
 }
 
-export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: CustomerJob | undefined, now: Date, summary?: DispatchSummary): RequestProgress {
+export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: CustomerJob | undefined, now: Date, summary?: DispatchSummary, serviceId?: string | null): RequestProgress {
   if (job) {
     const copy = jobStatus[job.stage] ?? { status: 'Đang xử lý', nextAction: 'Hệ thống đang cập nhật tiến trình.' };
     const step = job.stage === 'completed' ? workflowSteps.length : job.stage === 'submitted' ? 5 : 4;
@@ -142,14 +146,16 @@ export function deriveRequestProgress(quotes: readonly ServiceQuote[], job: Cust
     return { step: 3, stage: 'waiting', quoteCount: 0, dispatch, ...dispatchProgress(summary) };
   }
   const latest = latestQuote(quotes);
-  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Nếu chưa có thợ được mời, hãy nhờ Kael đề xuất giá để gửi yêu cầu cho thợ.' };
-  if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: 'Chờ báo giá mới.' };
-  if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: 'Chờ báo giá mới.' };
+  if (!latest && serviceId === 'other') return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Nhân viên NestScout sẽ báo giá trong mục Báo giá. Khi bạn đồng ý giá, hệ thống mới tìm thợ. Lịch còn cần thợ xác nhận.' };
+  if (!latest) return { step: 0, stage: 'waiting', quoteCount: 0, dispatch, status: 'Đang chờ báo giá', nextAction: 'Chưa có báo giá nào. Hãy nhờ Kael đề xuất giá; việc Kael chưa có giá thì nhân viên NestScout báo giá. Bạn chấp nhận giá rồi hệ thống mới tìm thợ.' };
+  const fromStaff = isStaffBasis(latest.basis);
+  if (latest.rejected_at !== null) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Bạn đã từ chối báo giá', nextAction: fromStaff ? 'Yêu cầu đã chuyển lại cho nhân viên NestScout xem lại giá. Không cần nữa thì hủy yêu cầu.' : 'Muốn có giá khác, hãy nhờ Kael báo giá lại. Không cần nữa thì hủy yêu cầu.' };
+  if (isExpired(latest, now)) return { step: 1, stage: 'waiting', quoteCount: 0, dispatch, status: 'Báo giá đã hết hạn', nextAction: fromStaff ? 'Yêu cầu đã chuyển lại cho nhân viên NestScout báo giá mới. Không cần nữa thì hủy yêu cầu.' : 'Hãy nhờ Kael báo giá lại rồi xem và quyết định.' };
   if (latest.basis === 'kael_evidence' && latest.productionPriceVerified !== true) {
     return { step: 0, stage: 'waiting', quoteCount: 1, dispatch, unverifiedProposal: true,
-      status: 'Chưa thể duyệt đề xuất giá', nextAction: 'Bạn có thể duyệt khi xác minh được thợ đã đồng ý phạm vi và giá.' };
+      status: 'Đề xuất giá đang tạm khoá', nextAction: 'Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư để chấp nhận giá này.' };
   }
-  return { step: 1, stage: 'waiting', quoteCount: 1, dispatch, status: 'Có báo giá mới', nextAction: 'Xem báo giá và quyết định.' };
+  return { step: 1, stage: 'waiting', quoteCount: 1, dispatch, status: 'Có báo giá mới', nextAction: 'Xem báo giá và quyết định. Bạn chấp nhận giá rồi hệ thống mới tìm thợ.' };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -174,7 +180,7 @@ type Records = {
   dispatch?: ReadonlyMap<string, DispatchSummary>;
 };
 
-function progressByRequest({ requests, quotes, activity, dispatch, holds }: Records, now: Date): Map<string, RequestProgress> {
+export function progressByRequest({ requests, quotes, activity, dispatch, holds }: Records, now: Date): Map<string, RequestProgress> {
   const quotesByRequest = groupBy(quotes, quote => quote.request_id);
   const jobByRequest = new Map(activity.jobs.map(job => [job.request_id, job]));
   const holdByRequest = new Map((holds ?? []).map(hold => [hold.request_id, hold]));
@@ -189,7 +195,7 @@ function progressByRequest({ requests, quotes, activity, dispatch, holds }: Reco
         dispatch: { canRetry: false, canCancel: true },
       } satisfies RequestProgress] as const;
     }
-    return [request.id, deriveRequestProgress(quotesByRequest.get(request.id) ?? [], job, now, dispatch?.get(request.id))] as const;
+    return [request.id, deriveRequestProgress(quotesByRequest.get(request.id) ?? [], job, now, dispatch?.get(request.id), request.service_id)] as const;
   }));
 }
 
@@ -198,6 +204,12 @@ const pendingScopeProgress = { status: 'Thợ gửi báo giá mới', nextAction
 function pendingScopeFor(activity: Records['activity'], requestId: string): typeof pendingScopeProgress | undefined {
   const job = activity.jobs.find(item => item.request_id === requestId && ['arrived', 'working', 'paused'].includes(item.stage));
   return job && activity.changes.some(change => change.job_id === job.id && change.decision === 'pending' && canApproveScope(change)) ? pendingScopeProgress : undefined;
+}
+
+const pendingResumeProgress = { status: 'Thợ xin làm tiếp', nextAction: 'Mở chi tiết rồi bấm Đồng ý làm tiếp để thợ tiếp tục.', awaitingResume: true };
+
+function pendingResumeFor(activity: Records['activity'], jobId: string | undefined): typeof pendingResumeProgress | undefined {
+  return activity.pauses.some(pause => pause.job_id === jobId && pause.resume_requested) ? pendingResumeProgress : undefined;
 }
 
 function pendingSubmissionFor(activity: Records['activity'], requestId: string): ServiceRequest['pendingSubmission'] {
@@ -240,8 +252,10 @@ export function toRequestViews(records: Records, now: Date, language: Language =
       photos: records.photos ? (records.photos.get(request.id) ?? []) : undefined,
       ...(request.photo_note ? { photoNote: request.photo_note } : {}),
       createdLabel: sent,
+      ...(request.order_reference ? { orderReference: request.order_reference } : {}),
       preferredVisitAt: request.preferred_visit_at ?? null,
-      worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed } : undefined,
+      worker: card ? { jobId: card.job_id, profileId: card.profile_id, name: card.display_name, saved: card.saved, rating: card.review_rating, listed: card.listed, ...(job && (workStarted(job.stage) || records.activity.pauses.some(pause => pause.job_id === job.id && pause.started)) ? { started: true } : {}) } : undefined,
+      ...pendingResumeFor(records.activity, job?.id),
       ...pendingScopeFor(records.activity, request.id),
       pendingSubmission: pendingSubmissionFor(records.activity, request.id),
       ...(booking ? { booking: toBookingView(booking, now) } : hold && !job
@@ -270,7 +284,8 @@ function expiryLabel(quote: ServiceQuote, status: QuoteStatus, superseded: Servi
 export function toQuoteItems(requests: readonly RequestRecord[], quotes: readonly ServiceQuote[], now: Date, language: Language = 'vi'): QuoteItem[] {
   const requestById = new Map(requests.map(request => [request.id, request]));
   const quotesByRequest = groupBy(quotes, quote => quote.request_id);
-  return quotes.flatMap(quote => {
+  const moment = (quote: ServiceQuote) => Date.parse(quote.accepted_at ?? quote.rejected_at ?? quote.expires_at);
+  return [...quotes].sort((first, second) => moment(second) - moment(first)).flatMap(quote => {
     const request = requestById.get(quote.request_id);
     if (!request) return [];
     const status: QuoteStatus = quote.accepted_at !== null ? 'accepted' : quote.rejected_at !== null ? 'rejected' : 'pending';

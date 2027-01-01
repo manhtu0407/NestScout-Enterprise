@@ -34,7 +34,7 @@ export function AvailabilitySwitch({ online, onToggle, hint, missingCount = 0 }:
     <View style={styles.copy}>
       <Text style={styles.title}>{localize("Nhận việc mới", "Take new jobs")}</Text>
       <Text numberOfLines={1} style={[styles.status, online && styles.statusOn, blocked && styles.statusNeeds]}>
-        {blocked ? localize(`Cần bổ sung ${missingCount} mục hồ sơ`, (missingCount) + " profile items still needed") : online ? localize('Đang bật · sẵn sàng nhận việc', "On · ready to take jobs") : localize('Đang tắt · tạm dừng nhận việc', "Off · not taking jobs")}
+        {hint ?? (blocked ? localize(`Cần bổ sung ${missingCount} mục hồ sơ`, (missingCount) + " profile items still needed") : online ? localize('Đang bật · sẵn sàng nhận việc', "On · ready to take jobs") : localize('Đang tắt · tạm dừng nhận việc', "Off · not taking jobs"))}
       </Text>
     </View>
     <LiquidSwitchTrack value={online} pressed={pressed}/>

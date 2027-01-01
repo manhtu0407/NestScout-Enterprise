@@ -8,10 +8,11 @@ import { PressScale, readPayoutQrSource } from '@/features/shared';
 import { NotificationsScreen } from './notifications-screen';
 import { SupportCard, SupportEmpty, SupportRow, SupportSection, SupportShell, supportStyles } from './support-shell';
 import { useFinanceCapability } from './use-finance-capability';
+import { useRevisit } from './use-revisit';
 import { useWorkerData } from './use-worker-data';
 import { toEarningsView } from './worker-earnings';
 import { WorkerEarningsScreen } from './worker-earnings-screen';
-import { workerJobStageForSidebarId } from './worker-jobs';
+import { workerJobStageForSidebarId, type WorkerJobStage } from './worker-jobs';
 import { WorkerJobsScreen } from './worker-jobs-screen';
 import { jobChangesApiFor } from './job-changes-api';
 import { toWorkerPayoutView } from './worker-payout';
@@ -39,10 +40,13 @@ export function WorkerSection({ id, focus, onBack, onNavigate, onAskKael }: Prop
   const access = useAccess();
   const userId = access.phase === 'worker' && access.identity === 'verified' ? access.userId : null;
   const worker = useWorkerData(userId);
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
+  const stage = workerJobStageForSidebarId(id);
+  useRevisit(() => { setNow(new Date()); worker.refresh(); }, stage !== null);
   const { data } = worker;
   const jobs = useMemo(() => toWorkerJobs(data.snapshot, data.cards, new Date()), [data.snapshot, data.cards]);
-  const stage = workerJobStageForSidebarId(id);
+  const [place, setPlace] = useState<{ owner: string | null; id: string; stage: WorkerJobStage; notice: string | null } | null>(null);
+  const kept = place?.owner === userId && place.id === id ? place : null;
   const profileTab = workerProfileTabForSidebarId(id);
   const profile = useMemo(() => toWorkerProfileView(data.profile, now), [data.profile, now]);
   const earningsMode = id === 'worker-earnings' ? 'overview' : id === 'worker-payout' ? 'payout' : null;
@@ -116,5 +120,5 @@ export function WorkerSection({ id, focus, onBack, onNavigate, onAskKael }: Prop
   if (stage === null) return null;
   const target = jobs.find(job => job.id === focus);
   const selected = target?.stage ?? stage;
-  return <WorkerJobsScreen key={`${userId}:${selected}`} initialStage={selected} jobs={target ? [target, ...jobs.filter(job => job !== target)] : jobs} perform={worker.perform} quoteReviewerId={userId} financeEnabled={finance === 'enabled'} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} />;
+  return <WorkerJobsScreen key={`${userId}:${selected}`} initialStage={target ? selected : kept?.stage ?? selected} initialNotice={kept?.notice} onPlace={(next, notice) => setPlace({ owner: userId, id, stage: next, notice })} jobs={target ? [target, ...jobs.filter(job => job !== target)] : jobs} perform={worker.perform} onRefresh={worker.refresh} financeEnabled={finance === 'enabled'} jobChanges={{ userId, api: jobChangesApiFor(userId) }} onBack={onBack} onAskKael={onAskKael ? job => onAskKael(workerJobPrompt(job)) : undefined} onOpenPayout={onNavigate ? () => onNavigate('worker-payout') : undefined} />;
 }

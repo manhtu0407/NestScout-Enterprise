@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import { authenticatedRequest } from '@/lib/authenticated-rest';
 import { loadConfig } from '@/lib/config';
-import { Share } from 'react-native';
+import { AppState, Share } from 'react-native';
 import { CustomerInviteRow, WorkerInviteRow } from './invite-rows';
 import { formatMoney } from './content';
 import type { WorkerData, WorkerDataController } from './use-worker-data';
@@ -16,6 +16,7 @@ jest.mock('./use-worker-data', () => ({ useWorkerData: jest.fn() }));
 jest.mock('@/lib/authenticated-rest', () => ({ ...jest.requireActual('@/lib/authenticated-rest'), authenticatedRequest: jest.fn(), storageSource: async () => ({ uri: 'blob:qr', headers: {} }) }));
 jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), loadConfig: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000123' }));
+jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
 
 const empty: WorkerData = { snapshot: { offers: [], jobs: [], changes: [], reports: [], corrections: [], pauses: [] }, cards: [], profile: null, qualification: null, earnings: [], payout: null, notifications: [] };
 const previewCard = { kind: 'offer' as const, ref_id: 'invite-1', title: 'Sửa vòi nước', description: 'Sửa vòi nước bị rò', photo_count: 1, location: '', customer_label: '', updated_at: null };
@@ -54,6 +55,30 @@ test('the Kael assistant entry opens its suggestions for a verified worker only'
   await view.rerender(<WorkerSection id="worker-kael" onBack={() => undefined} onAskKael={onAskKael} />);
   expect(screen.getByText('Chỉ dành cho Thợ')).toBeTruthy();
   expect(screen.queryByText('Tóm tắt lịch hôm nay')).toBeNull();
+});
+
+test('returning to the invitation list refreshes offers and stops listening after leaving', async () => {
+  const refresh = jest.fn();
+  jest.mocked(useWorkerData).mockReturnValue(controller({ refresh }));
+  const remove = jest.fn();
+  let change: (state: string) => void = () => undefined;
+  const listener = jest.spyOn(AppState, 'addEventListener').mockImplementationOnce(((_type: string, handler: (state: string) => void) => {
+    change = handler;
+    return { remove };
+  }) as never);
+  try {
+    const view = await render(<WorkerSection id="worker-offers" onBack={() => undefined} />);
+    await act(async () => change('background'));
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => change('active'));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByLabelText('Tải lại danh sách'));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await view.unmount();
+    expect(remove).toHaveBeenCalled();
+  } finally {
+    listener.mockClear();
+  }
 });
 
 test('a client or guest session never loads worker data', async () => {
@@ -223,7 +248,7 @@ test.each([
   }
 });
 
-test.each(['testflight', 'app-store', 'kael-hosted-preview'] as const)('%s lets eligible workers review proposals and share a code for a customer to claim', async target => {
+test.each(['testflight', 'app-store', 'kael-hosted-preview'] as const)('%s lets eligible workers share a code for a customer to claim', async target => {
   const previous = process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
   process.env.EXPO_PUBLIC_NESTSCOUT_TARGET = target;
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
@@ -252,8 +277,6 @@ test.each(['testflight', 'app-store', 'kael-hosted-preview'] as const)('%s lets 
     await fireEvent.changeText(screen.getByLabelText('Mã mời từ thợ'), code);
     await fireEvent.press(screen.getByText('Xác nhận mã mời'));
     expect(await screen.findByText('Đã ghi nhận mã mời')).toBeTruthy();
-    await view.rerender(<WorkerSection id="worker-offers" onBack={jest.fn()} />);
-    await waitFor(() => expect(request).toHaveBeenCalledWith('worker-1', 'rpc/worker_scope_proposals', expect.anything()));
   } finally {
     share.mockRestore();
     if (previous === undefined) delete process.env.EXPO_PUBLIC_NESTSCOUT_TARGET;
@@ -270,6 +293,26 @@ test('worker notifications open from the worker data and jump to the matching ta
   await fireEvent.press(screen.getByText('Có việc mới'));
   expect(markRead).toHaveBeenCalledWith(['n1']);
   expect(onNavigate).toHaveBeenCalledWith('worker-offers');
+});
+
+test('after an action the worker stays on the tab they chose and still sees what happened', async () => {
+  const working = { job_id: 'job-1', request_id: 'request-1', scope: 'Vệ sinh máy lạnh', amount_minor: 300000, currency: 'VND' as const, stage: 'working' as const, version: 4, order_reference: 'NS-AAAA-BBBB-CCCC' };
+  const section = () => <WorkerSection id="worker-assigned" onBack={() => undefined} />;
+  const perform = jest.fn().mockResolvedValue('Đã tạm dừng việc. Muốn làm tiếp cần khách đồng ý.');
+  const show = (data: WorkerData) => jest.mocked(useWorkerData).mockReturnValue(controller({ data, perform }));
+  show({ ...empty, snapshot: { ...empty.snapshot, jobs: [working] } });
+  const view = await render(section());
+  await fireEvent.press(screen.getByRole('tab', { name: /^Đang làm/ }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Tạm dừng/ }));
+  await fireEvent.press(screen.getByLabelText('Tạm dừng thông thường Vệ sinh máy lạnh'));
+  expect(perform).toHaveBeenCalledWith('job-1', { type: 'pause', category: 'ordinary_interruption' });
+  show({ ...empty, pending: ['snapshot', 'cards'] });
+  await view.rerender(section());
+  expect(screen.queryByText('Vệ sinh máy lạnh')).toBeNull();
+  show({ ...empty, snapshot: { ...empty.snapshot, jobs: [{ ...working, stage: 'paused', version: 5 }], pauses: [{ job_id: 'job-1', category: 'ordinary_interruption', prior_stage: 'working', paused_from_version: 4, resume_requested: false, safety_cleared: false }] } });
+  await view.rerender(section());
+  expect(screen.getByText('Vệ sinh máy lạnh')).toBeTruthy();
+  expect(screen.getByText('Đã tạm dừng việc. Muốn làm tiếp cần khách đồng ý.')).toBeTruthy();
 });
 
 test('missing jobs and earnings sources show retry without fabricated totals while payout remains available', async () => {

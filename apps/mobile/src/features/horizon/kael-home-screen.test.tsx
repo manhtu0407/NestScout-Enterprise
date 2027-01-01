@@ -34,11 +34,8 @@ test('options button opens the conversation menu', async () => {
   expect(screen.getByLabelText('Menu cuộc trò chuyện')).toBeTruthy();
   expect(screen.getByLabelText('Trò chuyện mới')).toBeTruthy();
   expect(screen.queryByLabelText('Xóa')).toBeNull();
-  const above = StyleSheet.flatten(screen.getByTestId('kael-home-layout').props.style).zIndex;
-  expect(above).toBe(horizonLayout.conversationMenu.layer);
-  expect(above).toBeGreaterThan(horizonLayout.kaelAttention.layer);
   await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
-  expect(StyleSheet.flatten(screen.getByTestId('kael-home-layout').props.style).zIndex ?? 0).toBeLessThan(horizonLayout.kaelAttention.layer);
+  expect(screen.queryByLabelText('Menu cuộc trò chuyện')).toBeNull();
 });
 
 test('the tab bar under the composer marks Chat as selected and routes Community and Me', async () => {
@@ -213,6 +210,24 @@ test('the progress item appears only once the screen is given a progress and ope
   await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
   await fireEvent.press(screen.getByLabelText('Tiến độ'));
   expect(await screen.findByText('Sửa vòi nước · Có báo giá mới')).toBeTruthy();
+});
+
+test('the options menu and the progress sheet dim the whole screen, the status bar included', async () => {
+  jest.useFakeTimers();
+  const statusBar = { ...initialMetrics, insets: { ...initialMetrics.insets, top: 59 } };
+  const progress = progressForRequest({ title: 'Sửa vòi nước', status: 'Có báo giá mới', step: 1 });
+  const onOptionsOpen = jest.fn();
+  await render(<SafeAreaProvider initialMetrics={statusBar}><KaelHomeScreen onOptionsOpen={onOptionsOpen} requestProgress={progress} input="" onInput={jest.fn()} onSubmit={jest.fn()} onMenu={jest.fn()} onNew={jest.fn()} messages={[]} composerError={null} onClearComposerError={jest.fn()} conversationKey={0}/></SafeAreaProvider>);
+  await enterAfterIntro();
+  jest.useRealTimers();
+  const clipped = within(layoutOf('kael-home-layout'));
+  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
+  expect(StyleSheet.flatten(layoutOf('conversation-menu-scrim').props.style)).toMatchObject({ top: -59, bottom: 0 });
+  expect(clipped.queryByTestId('conversation-menu-scrim')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Tiến độ'));
+  expect(StyleSheet.flatten((await screen.findByTestId('kael-progress-scrim', { includeHiddenElements: true })).props.style)).toMatchObject({ top: -59, bottom: 0 });
+  expect(clipped.queryByTestId('kael-progress-scrim', { includeHiddenElements: true })).toBeNull();
+  expect(onOptionsOpen).toHaveBeenLastCalledWith(true);
 });
 
 test('sharing an empty conversation says there is nothing to share', async () => {

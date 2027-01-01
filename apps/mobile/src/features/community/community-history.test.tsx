@@ -33,7 +33,7 @@ function post(overrides: Partial<CommunityPost>): CommunityPost {
 }
 
 async function renderHistory(onOpenPost = jest.fn()) {
-  await render(<MyPostHistory userId="user-1" postId="post-1" localize={localize} onBack={jest.fn()} onOpenPost={onOpenPost} />);
+  await render(<MyPostHistory userId="user-1" postId="post-1" localize={localize} onBack={jest.fn()} onOpenPost={onOpenPost} onDelete={jest.fn()} />);
   return { onOpenPost };
 }
 

@@ -41,7 +41,6 @@ export function WorkerReadinessCard({ missing, onStep }: Props) {
           <Icon name="check" size={metrics.stepIcon} color={colors.okText} strokeWidth={2.2} />
           <View style={styles.headCopy}>
             <Text style={[styles.title, styles.titleOk]}>Hồ sơ công khai đã hoàn thiện</Text>
-            <Text style={[styles.caption, styles.titleOk]}>Bạn có thể bật nhận việc ở menu bên trái.</Text>
           </View>
         </View>
       </View>

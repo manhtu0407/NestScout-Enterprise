@@ -9,6 +9,10 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
+pub fn open_price_basis(basis: &Value) -> bool {
+    matches!(basis.as_str(), Some("kael_evidence" | "staff_quote"))
+}
+
 pub fn valid_uuid(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 36

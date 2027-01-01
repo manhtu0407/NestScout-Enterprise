@@ -12,6 +12,14 @@ export function hasVerifiedProductionPricing(basis: unknown, verified: unknown):
   return basis === 'production_catalog' && verified === true;
 }
 
+export function isStaffBasis(basis: unknown): boolean {
+  return basis === 'staff_quote';
+}
+
+export function isOpenPriceBasis(basis: unknown): boolean {
+  return basis === 'kael_evidence' || isStaffBasis(basis);
+}
+
 export function hasCommercialQuoteTerms(basis: unknown, verified: unknown): boolean {
-  return verified === true && (basis === 'kael_evidence' || hasVerifiedProductionPricing(basis, verified));
+  return verified === true && (isOpenPriceBasis(basis) || hasVerifiedProductionPricing(basis, verified));
 }

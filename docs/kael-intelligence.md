@@ -175,7 +175,7 @@ runtime behaviour.
 
 ## Architecture and source responsibility
 
-There is one Kael Runtime, in `services/kael-core/src/runtime.ts`, and one existing
+There is one Kael Runtime, in `services/kael-core/edge_vision/src/serving/`, and one existing
 NestScout business authority, in the workflow tables and guarded RPCs described in
 [the workflow contract](service-workflow.md). Intelligence supplies explanatory
 data through two registered `authorized_read` tools. No new service, language,
@@ -183,15 +183,16 @@ business state machine, quote table, payment command or product role is introduc
 Neither tool can submit a request or create an approval. Existing submission
 confirmation, exact-payload fingerprinting, reconciliation and actor checks remain.
 
+Rust and TypeScript paths below are relative to `services/kael-core/`.
+
 | Source | Responsibility |
 | --- | --- |
-| `services/kael-core/src/knowledge-contract.ts` | Typed cases/sources, family distribution, normalization and deterministic invalid-data checks |
-| `services/kael-core/src/knowledge-cases.ts` | 184 curated problem rows, common family fields, 18 exemplar markers and 18 synthetic labor priors |
-| `services/kael-core/src/knowledge-sources.ts` | Repository facts, unpublished policy slots, source snapshot and registry hashes |
-| `services/kael-core/src/intelligence.ts` | Caller-JWT retrieval, citation validation, bounded model context, estimate calculation and inactive observation boundary |
-| `services/kael-core/src/tools.ts`, `policy.ts`, `executor.ts` | Central tool definitions, access/gate checks and the existing executor dispatch |
-| `services/kael-core/src/config.ts`, `context.ts` | Default-off numeric display and explicit source/pricing semantics in the existing prompt |
-| `services/kael-core/src/runtime.ts`, `gateway.ts` | Fresh permission checks on repeated knowledge reads and minimal source-reference/latency logs |
+| `edge_vision/src/serving/corpus.rs` | 184 curated problem rows, 18 exemplar markers and 18 synthetic labor priors, repository facts, unpublished policy slots, normalization, invalid-data checks, source snapshot and registry hashes |
+| `edge_vision/src/serving/lookup.rs` | Caller-JWT retrieval, citation validation, bounded model context, estimate calculation and inactive observation boundary |
+| `edge_vision/src/serving/tools.rs`, `executor.rs`, `workflow.rs` | Central tool definitions, access/gate checks and the existing executor dispatch |
+| `edge_vision/src/serving/config.rs`, `context.rs` | Default-off numeric display and explicit source/pricing semantics in the existing prompt |
+| `edge_vision/src/serving/runtime.rs`, `gateway.rs` | Fresh permission checks on repeated knowledge reads and minimal source-reference/latency logs |
+| `src/gateway.ts`, `src/local.ts` | Network, clock and stream transport for the WebAssembly module on Deno and in Node |
 | `scripts/kael-knowledge-registry.json` | Versioned manifest of every source revision, publication/provenance and content hash |
 | `scripts/kael-retrieval-probes.json` | 72 separately authored Vietnamese held-out queries and expected source labels |
 | `scripts/kael-knowledge.mjs` | Local-only corpus validation, trusted ingestion and actual SQL retrieval benchmark |
@@ -207,7 +208,7 @@ are unchanged; new tool activity travels through the existing tool event contrac
 
 ## Data and provenance
 
-Corpus version: `kael-vi-2026-12-24-v5`. There are **261 sources**: **184 synthetic
+Corpus version: `kael-vi-2026-12-29-v6`. There are **261 sources**: **184 synthetic
 cases**, **10 repository-derived product facts**, **58 owner-approved public pages**
 (8 government rules and 50 Vietnamese articles, each a short summary with its link,
 date and one-year expiry), and **9 unpublished policy
@@ -598,7 +599,7 @@ redacted DTO as the real RPC and still produce the original bounded preview.
 
 | Decision | Evidence or scoped assumption |
 | --- | --- |
-| One Runtime and guarded business effects | Current `runtime.ts`, `tools.ts`, `policy.ts`, `store.ts`; existing workflow contracts |
+| One Runtime and guarded business effects | Current `runtime.rs`, `tools.rs`, `store.rs` in `edge_vision/src/serving/` and `policy.rs` in `durable/src/`; existing workflow contracts |
 | Source filters before model context | Task R03/R09; [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security); actual RLS/REST tests |
 | Simple lexical baseline with source context | Task R01/R07 and no paid-call authorization; [PostgreSQL full-text in Supabase](https://supabase.com/docs/guides/database/full-text-search); actual SQL benchmark |
 | Versioned ingestion, withdrawal and new-revision rollback | Task R04/R11; transaction and concurrent replay tests |
@@ -636,7 +637,9 @@ alias. It incorrectly matched an unsupported fee-code query in the original
 benchmark. Revision 3 replaces that alias with the generated-source concept;
 no benchmark labels, expected orders or thresholds were altered. Revision 1 and
 the locally ingested revision 2 retain their original hashes and corpus tags;
-only revision 3 is current, under `kael-vi-2026-11-05-v3`. Other sources retain
+only revision 3 is current, under `kael-vi-2026-11-05-v3`. `product.transparency`
+is at revision 2 under `kael-vi-2026-12-29-v6`, because revision 1 denied the
+warranty that the Terms of Service state. Other sources retain
 revision 1 and their original corpus tag. Seeding validates each historical
 revision separately and bootstraps 1, 2, then 3, supporting both fresh stacks and
 idempotent upgrades without overwriting or resurrecting history.

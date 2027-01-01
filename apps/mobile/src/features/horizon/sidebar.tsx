@@ -238,7 +238,10 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
         <View style={styles.scrollFrame}>
         <GuidedScrollView testID="sidebar-scroll" style={styles.scroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" refreshControl={searchOpen ? undefined : <RefreshControl testID="sidebar-refresh" refreshing={refreshing} onRefresh={refresh} tintColor="transparent" colors={refreshTint} progressBackgroundColor="transparent"/>}>
           {searchOpen ? <>
-            <Group first title={localize("Cuộc trò chuyện", "Conversations")}>
+            {foundItems.length > 0 && <Group first title={localize("Trong menu", "In the menu")}>
+              {foundItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => openItem(item)}/>)}
+            </Group>}
+            <Group first={foundItems.length === 0} title={localize("Cuộc trò chuyện", "Conversations")}>
               <SkeletonReveal loading={sessionsStatus === 'loading' && recentSessions.length === 0} skeleton={<RecentSkeleton label={localize("Đang tìm cuộc trò chuyện", "Searching conversations")}/>}>
                 {sessionsStatus === 'error'
                   ? <SessionsError onRetry={onRetrySessions}/>
@@ -247,9 +250,6 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
                     : recentSessions.map(renderSession)}
               </SkeletonReveal>
             </Group>
-            {foundItems.length > 0 && <Group title="Trong menu">
-              {foundItems.map(item => <ItemRow key={item.id} item={item} badge={badges[item.id]} onPress={() => openItem(item)}/>)}
-            </Group>}
           </> : <>
           <CollapsibleGroup first title={localize(sidebarGroups[0]?.title ?? '', 'Activity')} expanded={activityOpen} onToggle={() => setActivityOpen(open => !open)} badge={(sidebarGroups[0]?.items ?? []).reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
             {activityItems.map(item => <React.Fragment key={item.id}>
@@ -257,10 +257,10 @@ export function Sidebar({ visible, drag: providedDrag, onClose, onNavigate, onSe
               {item.id === 'quotes' && mode === 'client' && inviteUserId ? <CustomerInviteRow userId={inviteUserId}/> : null}
             </React.Fragment>)}
           </CollapsibleGroup>
-          {recentSection}
           <GuideTarget id="nav-services"><CollapsibleGroup title={localize("Dịch vụ", "Services")} expanded={servicesOpen} onToggle={() => setServicesOpen(open => !open)}>
             {serviceItems.map(service => <ItemRow key={service.id} item={service} onPress={() => (onSelectService ?? onNavigate)(service.id)}/>)}
           </CollapsibleGroup></GuideTarget>
+          {recentSection}
           </>}
         </GuidedScrollView>
         </View>

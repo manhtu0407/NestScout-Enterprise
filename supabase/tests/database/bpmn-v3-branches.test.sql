@@ -143,7 +143,21 @@ select public.tst_step(current_setting('test.job4')::uuid, 'en_route');
 select public.tst_step(current_setting('test.job4')::uuid, 'arrived');
 select public.tst_step(current_setting('test.job4')::uuid, 'working');
 select public.tst_as('99000000-0000-4000-8000-000000000001');
-select set_config('test.change4', public.request_job_change(current_setting('test.job4')::uuid, 'cancel', null, 'Changed my mind')::text, true);
+select throws_ok(format('select public.request_job_change(%L, %L, null, %L)', current_setting('test.job4'), 'cancel', 'Changed my mind'),
+  '22023', 'cancellation not allowed at this stage', 'A cancellation nobody could agree to is not proposed once work started');
+select throws_ok(format('select public.request_job_change(%L, %L, now() + interval ''1 day'', %L)', current_setting('test.job4'), 'reschedule', 'Changed my mind'),
+  '22023', 'reschedule not allowed at this stage', 'A new time nobody could agree to is not proposed once work started');
+reset role;
+with left_open as (insert into public.job_change_requests (job_id, requested_by, kind, reason)
+  values (current_setting('test.job4')::uuid, '99000000-0000-4000-8000-000000000001', 'cancel', 'Sent before work started') returning id)
+select set_config('test.change4', id::text, true) from left_open;
+select ok(not nestscout_private.kael_effect_target_valid('99000000-0000-4000-8000-000000000001', 'job_change_request',
+  jsonb_build_object('job_id', current_setting('test.job4'), 'job_version', 4, 'kind', 'cancel', 'proposed_for', '', 'reason', '')), 'Kael cannot open a cancellation card once work started');
+select ok(not nestscout_private.kael_effect_target_valid('99000000-0000-4000-8000-000000000002', 'job_change_decision',
+  jsonb_build_object('change_id', current_setting('test.change4'), 'job_id', current_setting('test.job4'), 'job_version', 4, 'decision', 'agreed')), 'Kael cannot open an agreement the database would refuse');
+select ok(nestscout_private.kael_effect_target_valid('99000000-0000-4000-8000-000000000002', 'job_change_decision',
+  jsonb_build_object('change_id', current_setting('test.change4'), 'job_id', current_setting('test.job4'), 'job_version', 4, 'decision', 'declined')), 'Declining an outdated proposal stays possible');
+set local role authenticated;
 select public.tst_as('99000000-0000-4000-8000-000000000002');
 select throws_ok(format('select public.decide_job_change(%L, %L)', current_setting('test.change4'), 'agreed'),
   '22023', 'cancellation not allowed at this stage', 'Started work cannot be cancelled by a simple agreement');

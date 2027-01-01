@@ -65,9 +65,9 @@ select is((select count(*)::integer from unnest(array['p1', 'p2', 'p3', 'p4']) s
 select is(public.kael_media_uploaded('00000000-0000-4000-8000-0000000000b2', pg_temp.photo('foreign')), true, 'The other customer photo is uploaded');
 reset role;
 
-create function pg_temp.start_photos(p_owner text, p_ids uuid[], p_request text default '21000000-0000-4000-8000-000000000001') returns text language sql as $$
+create function pg_temp.start_photos(p_owner text, p_ids uuid[], p_request text default '21000000-0000-4000-8000-000000000001', p_attempt integer default 1) returns text language sql as $$
   select public.kael_edge_start_photos_run(('00000000-0000-4000-8000-0000000000' || p_owner)::uuid, null, p_request::uuid,
-    '10000000-0000-4000-8000-000000000001', 'Mình gửi ảnh hiện trường.', p_ids, 'edge-90000000-0000-4000-8000-000000000001') ->> 'status';
+    '10000000-0000-4000-8000-000000000001', 'Mình gửi ảnh hiện trường.', p_ids, 'edge-90000000-0000-4000-8000-00000000000' || p_attempt) ->> 'status';
 $$;
 set local role service_role;
 select is(pg_temp.start_photos('a1', '{}'), 'invalid', 'A photo turn needs a photo');
@@ -76,8 +76,9 @@ select is(pg_temp.start_photos('a1', array[pg_temp.photo('p1'), pg_temp.photo('p
 select is(pg_temp.start_photos('a1', array[pg_temp.photo('p1'), pg_temp.photo('foreign')]), 'invalid', 'A photo of another account is refused');
 select is(pg_temp.start_photos('b2', array[pg_temp.photo('foreign')]), 'invalid', 'Another account cannot post into this conversation');
 select is(pg_temp.start_photos('a1', array[pg_temp.photo('p2'), pg_temp.photo('p1')]), 'started', 'Two photos start one turn');
-select is(pg_temp.start_photos('a1', array[pg_temp.photo('p2'), pg_temp.photo('p1')]), 'replay', 'The same turn replays');
-select is(pg_temp.start_photos('a1', array[pg_temp.photo('p1'), pg_temp.photo('p2')]), 'invalid', 'A replay cannot reorder the photos');
+select is(pg_temp.start_photos('a1', array[pg_temp.photo('p2'), pg_temp.photo('p1')]), 'started', 'An attempt that missed its answer gets the same turn back');
+select is(pg_temp.start_photos('a1', array[pg_temp.photo('p2'), pg_temp.photo('p1')], p_attempt => 2), 'replay', 'The same turn replays');
+select is(pg_temp.start_photos('a1', array[pg_temp.photo('p1'), pg_temp.photo('p2')], p_attempt => 2), 'invalid', 'A replay cannot reorder the photos');
 select is(pg_temp.start_photos('a1', array[pg_temp.photo('p3')], '21000000-0000-4000-8000-000000000002'), 'busy', 'A second turn waits for the first');
 reset role;
 select set_config('test.run', (select id::text from public.kael_runs where request_id = '21000000-0000-4000-8000-000000000001'), true);

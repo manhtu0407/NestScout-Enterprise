@@ -3,10 +3,9 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { createKaelSequence, parseKaelConversationSnapshot, parseKaelEvent } from '../apps/mobile/src/features/shared/kael-events.ts';
-import { createKaelHandler as createUnboundedKaelHandler, createEdgeVisionNormalizer } from '../services/kael-core/src/gateway.ts';
-import { call, lastToolResults, scriptedProvider } from './kael-test-harness.mjs';
+import { call, createKaelHandler as createUnboundedKaelHandler, lastToolResults, modelEnv, modelServer, scriptedProvider } from './kael-test-harness.mjs';
 import { applyPilotApproval } from './kael-developer-pilot.mjs';
-import { knowledgeSeedSnapshot, knowledgeSources, knowledgeSnapshot } from '../services/kael-core/src/knowledge-sources.ts';
+import { kael, knowledgeSeedSnapshot, knowledgeSources, knowledgeSnapshot } from '../services/kael-core/src/local.ts';
 import { knowledgeSeedSql, localKnowledgeDatabase, sqlLiteral } from './kael-knowledge.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync as execFileSyncUnbounded, spawn, fork } from 'node:child_process';
@@ -50,8 +49,9 @@ function execFileSync(command, args, options = {}) {
   }
 }
 
-function createKaelHandler(options) {
-  const handle = createUnboundedKaelHandler(options);
+function createKaelHandler({ env, providers, fetcher = fetch, ...options }) {
+  const models = providers?.() ?? [];
+  const handle = createUnboundedKaelHandler({ ...options, env: { ...modelEnv(models), ...env }, fetcher: modelServer(models, fetcher) });
   return request => {
     const limit = AbortSignal.timeout(kaelTurnLimitMs);
     return handle(new Request(request, { signal: AbortSignal.any([request.signal, limit]) }));
@@ -136,6 +136,7 @@ test('Kael cleanup verifies real Storage deletion before completing account eras
     try {
       globalThis.Deno = {
         serve: handler => { handle = handler; },
+        readFile: async file => new Uint8Array(readFileSync(file)),
         env: { get: name => ({ SUPABASE_URL: origin, SUPABASE_ANON_KEY: publicKey,
           SUPABASE_SERVICE_ROLE_KEY: serviceKey, KAEL_MEDIA_CLEANUP_SIGNING_KEY: signingKey.toString('hex') })[name] },
       };
@@ -1600,17 +1601,20 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
           { model: 'deepseek-flash', choices: [{ delta: { content: reply }, finish_reason: null }] },
           { model: 'deepseek-flash', choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 7, completion_tokens: 6 } },
         ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n';
+        const wasm = readFileSync(path.join(root, 'supabase', 'functions', 'kael', 'edge_vision.wasm')).toString('base64');
         const fixture = [
-          "import { createKaelHandler } from '../../../services/kael-core/src/gateway.ts';",
+          "import { createKaelHost } from '../../../services/kael-core/src/gateway.ts';",
           "const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';",
           "const api = new URL(supabaseUrl);",
           "if (api.protocol !== 'http:' || !['127.0.0.1', 'localhost', 'host.supabase.internal', 'host.docker.internal'].includes(api.hostname)) throw new Error('Local fixture only');",
           "const env = { SUPABASE_URL: supabaseUrl, SUPABASE_ANON_KEY: Deno.env.get('SUPABASE_ANON_KEY'), SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), DEEPSEEK_API_KEY: 'fixture-no-provider-secret' };",
-          'Deno.serve(createKaelHandler({ env, fetcher: (url, init) => {',
+          `const load = async () => Uint8Array.from(atob('${wasm}'), value => value.charCodeAt(0));`,
+          'const kael = createKaelHost(load, { fetcher: (url, init) => {',
           "  if (new URL(url).origin === api.origin) return fetch(url, init);",
           "  if (url !== 'https://api.deepseek.com/chat/completions' || new Headers(init.headers).get('authorization') !== 'Bearer fixture-no-provider-secret') throw new Error('Fixture denied outbound request');",
           `  return Promise.resolve(new Response(${JSON.stringify(providerFrames)}, { headers: { 'content-type': 'text/event-stream' } }));`,
-          '} }));',
+          '} });',
+          "Deno.serve(request => kael.serve('gateway', request, env));",
           '',
         ].join('\n');
         mkdirSync(directory);
@@ -1649,12 +1653,12 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
           { type: 'message_stop' },
         ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('');
         const fixture = [
-          "import { createEdgeVisionNormalizer, createEdgeVisionRequestBuilder, createKaelHandler } from '../../../services/kael-core/src/gateway.ts';",
+          "import { createKaelHost } from '../../../services/kael-core/src/gateway.ts';",
           "const url = Deno.env.get('SUPABASE_URL') ?? '';",
           "if (new URL(url).protocol !== 'http:' || !['127.0.0.1', 'localhost', 'host.supabase.internal', 'host.docker.internal'].includes(new URL(url).hostname)) throw new Error('Local fixture only');",
           "const env = { SUPABASE_URL: url, SUPABASE_ANON_KEY: Deno.env.get('SUPABASE_ANON_KEY'), SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), ANTHROPIC_API_KEY: 'fixture-no-provider-secret', KAEL_ANTHROPIC_MODEL: 'claude-haiku-5-5' };",
           `const load = async () => Uint8Array.from(atob('${wasm}'), value => value.charCodeAt(0));`,
-          `const edgeVision = { userId: '${owner.id}', normalize: createEdgeVisionNormalizer(load), inference: { sessionId: '${canarySession}', signingKey: new Uint8Array(32).fill(7), checkedAt: ${checkedAt}, build: createEdgeVisionRequestBuilder(load) } };`,
+          `const vision = { user: '${owner.id}', inference: { session: '${canarySession}', signingKey: '07'.repeat(32), checkedAt: ${checkedAt} } };`,
           'const fetcher = (target, init) => {',
           "  if (new URL(target).origin === new URL(url).origin) return fetch(target, init);",
           "  const count = target === 'https://api.anthropic.com/v1/messages/count_tokens';",
@@ -1664,8 +1668,8 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
           "  if (body.max_tokens !== 2048 || body.output_config?.effort !== 'low' || body.thinking?.type !== 'disabled') throw new Error('Unbounded Vision request');",
           `  return Promise.resolve(new Response(${JSON.stringify(frames)}, { headers: { 'content-type': 'text/event-stream' } }));`,
           '};',
-          'const handler = createKaelHandler({ env, edgeVision, fetcher });',
-          "Deno.serve(req => req.headers.get('x-fixture-path') === '1' ? Response.json({ path: new URL(req.url).pathname }) : handler(req));",
+          'const kael = createKaelHost(load, { fetcher });',
+          "Deno.serve(req => req.headers.get('x-fixture-path') === '1' ? Response.json({ path: new URL(req.url).pathname }) : kael.serve('gateway', req, env, { vision }));",
           '',
         ].join('\n');
         const crc = data => { let value = 0xffffffff; for (const byte of data) { value ^= byte; for (let i = 0; i < 8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0); } return (value ^ 0xffffffff) >>> 0; };
@@ -2213,6 +2217,8 @@ test('owned local Kael gateway uses authentic Auth sessions and real PostgreSQL;
         const response = await handle(new Request(`${origin}/functions/v1/kael`, { method: 'POST', headers: { authorization: `Bearer ${user.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ request_id: randomUUID(), conversation_id: null, mode: 'client', action: { type: 'message', text: 'Interrupt' } }) }));
         const reader = response.body.getReader();
         await entered;
+        let seen = '';
+        while (!seen.includes('Partial local reply')) seen += new TextDecoder().decode((await reader.read()).value);
         await reader.cancel();
         const deadline = Date.now() + 5000;
         let run;
@@ -2431,7 +2437,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       const offerTurn = await say(workerA, 'worker', [
         { tools: [call('worker_jobs', {})] },
         request => { offer = lastToolResults(request)[0].offers.find(row => row.invitation_id === invitationA); return { tools: [call('task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' })] }; },
-        request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version, decision: 'accept' })] }),
+        request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offer.invitation_id, quote_id: offer.quote_id, quote_version: offer.quote_version, decision: 'accept', other_time: '' })] }),
         request => { offerPlan = lastToolResults(request)[0]; return { text: ['Bạn xác nhận nhận việc nhé.'] }; },
       ]);
       assert.ok(offer.preferred_visit_at === null, 'no preferred visit time was recorded for this request');
@@ -2443,7 +2449,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       const raceTurn = await say(workerB, 'worker', [
         { tools: [call('worker_jobs', {})] },
         request => { offerB = lastToolResults(request)[0].offers.find(row => row.invitation_id === invitationB); return { tools: [call('task_create', { title: 'Nhận việc', kind: 'workflow_action', status: 'running', note: '' })] }; },
-        request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offerB.invitation_id, quote_id: offerB.quote_id, quote_version: offerB.quote_version, decision: 'accept' })] }),
+        request => ({ tools: [call('worker_offer_decision', { task_id: lastToolResults(request)[0].task.id, invitation_id: offerB.invitation_id, quote_id: offerB.quote_id, quote_version: offerB.quote_version, decision: 'accept', other_time: '' })] }),
         request => { offerBPlan = lastToolResults(request)[0]; return { text: ['Bạn xác nhận nhận việc nhé.'] }; },
       ]);
       const raceApproval = approvalOf(raceTurn);
@@ -2474,11 +2480,13 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       assert.deepEqual([bJobs.offers, bJobs.jobs], [[], []], 'Worker B sees neither the offer nor Worker A job');
       assert.notEqual((await rpc(workerB, 'advance_service_job', { p_job_id: jobId, p_version: 1, p_next: 'en_route' })).status, 200, 'Worker B cannot touch Worker A job');
 
-      const travelTurn = await say(workerA, 'worker', workflowTask('Báo đang đi', task => call('worker_job_advance', { task_id: task, job_id: jobId, version: 1, next: 'en_route' })));
+      const travelTurn = await say(workerA, 'worker', workflowTask('Báo đang đi', task => call('worker_job_advance', { task_id: task, job_id: jobId, version: 1, next: 'en_route', reached: 'arrived' })));
       const travel = await approve(workerA, 'worker', approvalOf(travelTurn), travelTurn.conversation);
       assert.match(text(travel), /đang trên đường tới/);
+      assert.equal(approvalOf(travel).summary, 'Báo đã đến nơi', 'the next stage the Worker already reached opens by itself');
       assert.equal(one(`select stage || ':' || version from public.service_jobs where id='${jobId}';`), 'en_route:2');
-      assert.equal((await rpc(workerA, 'advance_service_job', { p_job_id: jobId, p_version: 2, p_next: 'arrived' })).status, 200);
+      await approve(workerA, 'worker', approvalOf(travel), travelTurn.conversation);
+      assert.equal(one(`select stage || ':' || version from public.service_jobs where id='${jobId}';`), 'arrived:3');
       assert.equal((await rpc(workerA, 'advance_service_job', { p_job_id: jobId, p_version: 3, p_next: 'working' })).status, 200);
       assert.equal((await rpc(workerA, 'submit_service_work', { p_job_id: jobId, p_version: 4, p_key: randomUUID(), p_evidence: 'Đã vệ sinh dàn lạnh và kiểm tra gas' })).status, 200);
       assert.equal(one(`select stage from public.service_jobs where id='${jobId}';`), 'submitted');
@@ -2509,7 +2517,7 @@ test('Kael coordinates the authorized Customer–Worker lifecycle through confir
       assert.equal(earnings.length, 1, 'the accepted job is recorded as earned work');
       assert.equal(one(`select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','nestscout_private') and c.relname ~* '(ledger|payout_request)';`), '0', 'no ledger or payout request exists');
       assert.equal(one(`select count(*) from nestscout_private.job_settlements where job_id='${jobId}';`), '0', 'acceptance without a confirmed deposit opens no settlement');
-      assert.equal(one(`select count(*) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${workerA.id}') and a.status='consumed' and a.outcome='succeeded';`), '4', 'four non-commercial confirmed effects were verified after pricing gates refused local acceptance');
+      assert.equal(one(`select string_agg(a.tool, ',' order by a.decided_at) from nestscout_private.kael_approvals a where a.owner_id in ('${customer.id}','${workerA.id}') and a.status='consumed' and a.outcome='succeeded';`), 'service_request_submit,worker_job_advance,worker_job_advance,work_submission_decision,work_submission_decision', 'only these non-commercial confirmed effects were verified after pricing gates refused local acceptance');
     } finally {
       assert.equal(runtime.verify().id, stack.id);
       const ids = accounts.map(user => `'${user.id}'`).join(',') || 'null';
@@ -2652,8 +2660,7 @@ test('Kael retries and cancels an unmatched dispatch only through confirmed effe
       assert.equal(one(`select count(*) from public.service_invitations where request_id='${first}';`), '0', 'a proposed retry invites nobody');
       assert.equal(one(`select count(*) from public.service_dispatch_rounds where request_id='${first}';`), '1', 'a proposed retry records no round');
       const noWorker = await approve(customer, retryApproval, proposed.conversation);
-      assert.equal(noWorker.end.type, 'run_failed', 'a retry with nobody eligible is a definitive refusal, not a success');
-      assert.match(text(noWorker), /chưa mời thêm thợ/);
+      assert.deepEqual([noWorker.end.type, /^Hiện chưa có thợ phù hợp nào[^]*chưa mời thêm được ai/.test(text(noWorker)), /Đã mời/.test(text(noWorker))], ['run_completed', true, false], 'a retry with nobody eligible says so plainly and claims no invitation');
       assert.equal(one(`select outcome from nestscout_private.kael_approvals where id='${retryApproval.id}';`), 'failed');
       assert.equal(one(`select count(*) from public.service_invitations where request_id='${first}';`), '0');
       assert.equal(one(`select count(*) from public.service_dispatch_rounds where request_id='${first}';`), '2', 'the empty search stays on record');
@@ -2927,8 +2934,8 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
         return call('job_change_request', { task_id: task, job_id: job.job_id, job_version: job.version, kind: 'reschedule', proposed_for: future, reason: 'Kẹt xe' });
       });
       assert.equal(workerAsk.approval.tool, 'job_change_request');
-      assert.equal(workerAsk.approval.details['Công việc'], 'Không xác định', 'a Worker card never shows an empty job as if it were known');
-      assert.equal(workerAsk.approval.details['Lịch hiện tại'], 'Không xác định', 'a Worker card never claims there is no current schedule when it cannot read it');
+      assert.equal(workerAsk.approval.details['Công việc'], 'Việc thử nghiệm đổi thỏa thuận', 'a Worker card names the job it changes');
+      assert.equal(workerAsk.approval.details['Lịch hiện tại'], 'Chưa chốt giờ cụ thể', 'a Worker card reads the current schedule of the job it changes');
 
       const racing = fixtureJob(customer, worker, 'assigned');
       const cancelAsk = await propose(customer, 'client', null, 'Đề nghị hủy', task => call('job_change_request', { task_id: task, job_id: racing.job, job_version: 1, kind: 'cancel', proposed_for: '', reason: 'Không cần nữa' }));
@@ -2948,6 +2955,8 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal(one(`select outcome='succeeded' from nestscout_private.kael_approvals where id='${agreedWon ? agree.approval.id : withdraw.approval.id}';`), 't', 'the successful approval is the one that matches the stored outcome');
 
       const scope = fixtureJob(customer, worker, 'working');
+      const lateCancel = await propose(customer, 'client', null, 'Hủy khi thợ đang làm', task => call('job_change_request', { task_id: task, job_id: scope.job, job_version: Number(one(`select version from public.service_jobs where id='${scope.job}';`)), kind: 'cancel', proposed_for: '', reason: 'Đổi ý' }));
+      assert.deepEqual([lateCancel.planned.error, lateCancel.approval], ['work_already_started', undefined], 'a proposal nobody could agree to is never offered');
       const seedPriorScope = (label, amount, detail = '') => {
         const version = Number(one(`select version from public.service_jobs where id='${scope.job}';`));
         query(`begin;
@@ -3026,7 +3035,7 @@ test('Kael agrees schedule changes, decides scope, opens disputes and aftercare 
       assert.equal(careAsk.approval.tool, 'service_aftercare_open');
       const care = await approve(customer, 'client', careAsk.approval, careAsk.conversation);
       assert.equal(care.end.type, 'run_completed');
-      assert.match(text(care), /Đây chưa phải cam kết bảo hành/);
+      assert.match(text(care), /Đây chưa phải cam kết hoàn tiền/);
       assert.equal(one(`select count(*) from public.service_cases where job_id='${closed.job}' and kind='aftercare' and operation_key='${careAsk.approval.id}';`), '1', 'the case is keyed by the approval');
       assert.equal((await approve(customer, 'client', careAsk.approval, careAsk.conversation, 'reconcile')).end.type, 'run_completed');
       assert.equal(one(`select count(*) from public.service_cases where job_id='${closed.job}' and kind='aftercare';`), '1', 'reconciling never opens a second case');
@@ -4803,36 +4812,26 @@ grant execute on function public.${marker}(uuid) to service_role;`);
       }].map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('');
       const wasm = readFileSync(path.join(root, 'supabase/functions/kael/edge_vision.wasm')).toString('base64');
       writeFileSync(path.join(directory, 'index.ts'), `
-import {createKaelHandler,createEdgeVisionNormalizer,createEdgeVisionRequestBuilder} from '../../../services/kael-core/src/gateway.ts';
-import {readKaelConfig} from '../../../services/kael-core/src/config.ts';
-import {createRest,createServerRpc,createSupabaseStore} from '../../../services/kael-core/src/store.ts';
+import {createKaelHost} from '../../../services/kael-core/src/gateway.ts';
 const url=Deno.env.get('SUPABASE_URL')??'';
 if(new URL(url).protocol!=='http:'||!['localhost','127.0.0.1','host.docker.internal','host.supabase.internal'].includes(new URL(url).hostname))throw Error('Local crash fixture only');
 const env={SUPABASE_URL:url,SUPABASE_ANON_KEY:Deno.env.get('SUPABASE_ANON_KEY'),SUPABASE_SERVICE_ROLE_KEY:Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),DEEPSEEK_API_KEY:'fixture-no-provider-secret',KAEL_MODEL_ROUTE:'deepseek',ANTHROPIC_API_KEY:'fixture-no-provider-secret',KAEL_ANTHROPIC_MODEL:'claude-haiku-5-5'};
-const config=readKaelConfig(env);
 const load=async()=>Uint8Array.from(atob('${wasm}'),character=>character.charCodeAt(0));
+const finish=async value=>{
+if(value.p_status!=='completed'||!value.p_complete)throw Error('Provider did not complete');
+const marked=await fetch(url+'/rest/v1/rpc/${marker}',{method:'POST',headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'content-type':'application/json'},body:JSON.stringify({p_run:value.p_run_id})});
+if(!marked.ok||await marked.json()!==true)throw Error('Fault marker unavailable');
+while(true){crypto.getRandomValues(new Uint8Array(1024));}
+};
 const fetcher=async(target,init)=>{
+if(new URL(target).pathname.endsWith('/rpc/kael_finish_run'))return finish(JSON.parse(init.body));
 if(new URL(target).origin===new URL(url).origin)return fetch(target,init);
 if(target==='https://api.anthropic.com/v1/messages/count_tokens')return Response.json({input_tokens:10});
 if(target!=='https://api.anthropic.com/v1/messages'||JSON.parse(init.body).model!=='claude-haiku-5-5')throw Error('Unexpected provider');
 return new Response(${JSON.stringify(frames)});
 };
-const server=createServerRpc(config,fetcher);
-Deno.serve(request=>{
-const token=(request.headers.get('authorization')??'').replace(/^Bearer /,'');
-return createKaelHandler({env,fetcher,log:()=>{},store:(_rest,actor)=>{
-const store=createSupabaseStore(createRest(config,token,fetcher),server,actor);
-return {...store,finishRun:async value=>{
-if(value.status!=='completed'||!value.complete)throw Error('Provider did not complete');
-const marked=await fetch(url+'/rest/v1/rpc/${marker}',{method:'POST',headers:{apikey:config.supabaseServiceKey,authorization:'Bearer '+config.supabaseServiceKey,'content-type':'application/json'},body:JSON.stringify({p_run:value.runId})});
-if(!marked.ok||await marked.json()!==true)throw Error('Fault marker unavailable');
-while(true){crypto.getRandomValues(new Uint8Array(1024));}
-}};
-},edgeVision:{normalize:createEdgeVisionNormalizer(load),inference:{checkedAt:0,build:createEdgeVisionRequestBuilder(load),authorize:async(actor,run,media,hash)=>{
-const result=await server('kael_vision_authorize',{p_actor:actor,p_run_id:run,p_media_id:media,p_payload_hash:hash??null});
-const body=await result.json();return body?.price_checked_at??null;
-}}}})(request);
-});
+const kael=createKaelHost(load,{fetcher,log:()=>{}});
+Deno.serve(request=>kael.serve('gateway',request,env,{vision:{inference:{checkedAt:0,authorized:true}}}));
 `);
       const login = await fetch(origin + '/auth/v1/token?grant_type=password', {
         method: 'POST',
@@ -4987,19 +4986,28 @@ test('abrupt Edge worker termination retains reservations and safely interrupts 
     const directory = mkdtempSync(path.join(tmpdir(), 'nestscout-edge-crash-'));
     const workerFile = path.join(directory, 'worker.mjs');
     const gateway = pathToFileURL(path.join(root, 'services/kael-core/src/gateway.ts')).href;
-    const storeModule = pathToFileURL(path.join(root, 'services/kael-core/src/store.ts')).href;
-    const configModule = pathToFileURL(path.join(root, 'services/kael-core/src/config.ts')).href;
     writeFileSync(workerFile, `
 import {readFile} from 'node:fs/promises';
-import {createKaelHandler,createEdgeVisionRequestBuilder} from ${JSON.stringify(gateway)};
-import {createRest,createServerRpc,createSupabaseStore} from ${JSON.stringify(storeModule)};
-import {readKaelConfig} from ${JSON.stringify(configModule)};
+import {createKaelHost} from ${JSON.stringify(gateway)};
 const hold=async phase=>{process.send({phase});await new Promise(()=>{});};
 process.once('message',async data=>{
 const {env,token,turn,phase,wasm}=data;
-const cfg=readKaelConfig(env);
+const local=async(url,init)=>{
+const name=new URL(url).pathname.split('/').at(-1);
+const sent=name.startsWith('kael_')&&typeof init.body==='string'?JSON.parse(init.body):{};
+if(name==='kael_finish_run'&&phase==='before_finish'){if(sent.p_status!=='completed'||!sent.p_complete)throw Error('Provider did not complete');await hold(phase);}
+const response=await fetch(url,init);
+if(name==='kael_edge_start_media_run'&&phase==='accepted')await hold(phase);
+if(name==='kael_finish_run'&&phase==='saved_before_terminal')await hold(phase);
+if(name==='kael_vision_authorize'){
+const result=await response.clone().json();
+process.send({diagnostic:{authorization_status:response.status,price:result?.price_checked_at??null}});
+if(sent.p_payload_hash&&result&&phase==='reserved')await hold(phase);
+}
+return response;
+};
 const fetcher=async(url,init)=>{
-if(new URL(url).origin===env.SUPABASE_URL)return fetch(url,init);
+if(new URL(url).origin===env.SUPABASE_URL)return local(url,init);
 if(url==='https://api.anthropic.com/v1/messages/count_tokens')return Response.json({input_tokens:10});
 if(url!=='https://api.anthropic.com/v1/messages')throw Error('Unexpected provider');
 const body=JSON.parse(init.body);
@@ -5019,15 +5027,8 @@ const response=new Response(new ReadableStream({start(controller){controller.enq
 if(phase==='completed')await hold(phase);
 return response;
 };
-const server=createServerRpc(cfg,fetcher);
-const handler=createKaelHandler({env,fetcher,log:event=>process.send({diagnostic:event}),store:(_rest,actor)=>{
-const store=createSupabaseStore(createRest(cfg,token,fetcher),server,actor);
-return {...store,startMediaRun:async(...args)=>{const result=await store.startMediaRun(...args);if(phase==='accepted')await hold(phase);return result;},
-finishRun:async value=>{if(phase==='before_finish'){if(value.status!=='completed'||!value.complete)throw Error('Provider did not complete');await hold(phase);}await store.finishRun(value);if(phase==='saved_before_terminal')await hold(phase);}};
-},edgeVision:{normalize:async()=>null,inference:{checkedAt:0,build:createEdgeVisionRequestBuilder(async()=>new Uint8Array(await readFile(wasm))),
-authorize:async(actor,run,media,hash)=>{const response=await server('kael_vision_authorize',{p_actor:actor,p_run_id:run,p_media_id:media,p_payload_hash:hash??null});
-const result=await response.json();process.send({diagnostic:{authorization_status:response.status,price:result?.price_checked_at??null}});if(hash&&result&&phase==='reserved')await hold(phase);return result?.price_checked_at??null;}}}});
-const response=await handler(new Request('http://edge.test/functions/v1/kael',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify(turn)}));
+const kael=createKaelHost(async()=>new Uint8Array(await readFile(wasm)),{fetcher,log:event=>process.send({diagnostic:event})});
+const response=await kael.serve('gateway',new Request('http://edge.test/functions/v1/kael',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify(turn)}),env,{vision:{inference:{checkedAt:0,authorized:true}}});
 const reader=response.body.getReader();let text='';while(true){const item=await reader.read();if(item.done)break;text+=new TextDecoder().decode(item.value);if(phase==='partial'&&text.includes('message_delta'))await hold(phase);}
 process.send({unexpectedCompletion:true});
 });
@@ -5067,10 +5068,9 @@ process.send({unexpectedCompletion:true});
             query(`insert into public.consent_events(user_id,purpose,granted,policy_version) values('${owner}','ai_sharing',true,'2026-11-09');
 insert into nestscout_private.kael_vision_allowances(owner_id,valid_until,max_attempts,max_micro_usd,price_checked_at,reference) values('${owner}',clock_timestamp()+interval '1 hour',3,1000000,clock_timestamp(),'local-crash-fixture');`);
             const requestId = randomUUID();
-            const normalize = createEdgeVisionNormalizer(async () => new Uint8Array(readFileSync(path.join(root, 'supabase/functions/kael/edge_vision.wasm'))));
-            const normalized = await normalize(diagnosticImage(), 'image/png');
+            const normalized = kael.evaluate('image.normalize', { image: diagnosticImage().toString('base64'), mime: 'image/png' });
             assert.ok(normalized);
-            const image = normalized.bytes;
+            const image = Buffer.from(normalized.image, 'base64');
             const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex');
             media = await rpc('kael_media_reserve', {
               p_actor: owner,

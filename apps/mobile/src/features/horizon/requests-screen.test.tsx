@@ -9,13 +9,21 @@ const awaiting: ServiceRequest = {
   description: 'Bình nóng lạnh rò điện', createdLabel: '7 phút trước', pendingSubmission: { id: 'submission-1', evidence: 'Đã thay gioăng và dây tiếp địa', jobVersion: 3 },
 };
 
-test('a pricing proposal waiting on the Worker is visible without asking the Customer to decide', async () => {
-  const pending: ServiceRequest = { ...awaiting, step: 0, status: 'Chưa thể duyệt đề xuất giá', nextAction: 'Cần xác minh thợ đã đồng ý.',
+test('the initial description remains distinct from the selected visit', async () => {
+  const request = { ...awaiting, description: 'Hẹn tối ngày 30/12', preferredVisitAt: '2027-01-02T11:00:00Z' };
+  await render(<RequestsScreen requests={[request]} focusId={request.id} onBack={jest.fn()} />);
+  expect(screen.getByText('Mô tả ban đầu')).toBeTruthy();
+  expect(screen.getByText(request.description)).toBeTruthy();
+  expect(screen.getByText(/02\/01/)).toBeTruthy();
+});
+
+test('a locked pricing proposal is visible with its unlock step and does not ask the Customer to decide', async () => {
+  const pending: ServiceRequest = { ...awaiting, step: 0, status: 'Đề xuất giá đang tạm khoá', nextAction: 'Bật chia sẻ dữ liệu với Kael.',
     quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined };
   await render(<RequestsScreen onBack={jest.fn()} requests={[pending]} onViewQuotes={jest.fn()} />);
   expect(screen.getByLabelText('Bước 1/6 · Đã gửi')).toBeTruthy();
   expect(screen.getByText('Đề xuất giá')).toBeTruthy();
-  expect(screen.getByText('Cần xác minh thợ đã đồng ý.')).toBeTruthy();
+  expect(screen.getByText('Bật chia sẻ dữ liệu với Kael.')).toBeTruthy();
   expect(screen.queryByText('Việc của bạn')).toBeNull();
 });
 
@@ -41,6 +49,15 @@ test('a new price from the worker offers a direct way to read and decide it', as
   expect(screen.queryByLabelText('Xem báo giá mới của Kiểm tra bình nóng lạnh')).toBeNull();
 });
 
+test('a worker waiting to go on shows as the next step and opens the order from the card', async () => {
+  const paused: ServiceRequest = { ...awaiting, stage: 'active', step: 4, status: 'Thợ xin làm tiếp', awaitingResume: true, pendingSubmission: undefined };
+  await render(<RequestsScreen onBack={jest.fn()} requests={[paused]} />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Đang làm, 1' }));
+  expect(screen.getByText('Việc của bạn')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Xem và đồng ý làm tiếp Kiểm tra bình nóng lạnh'));
+  expect(screen.getByText('Thông tin yêu cầu')).toBeTruthy();
+});
+
 test('the progress bar names the current step and opens the full step list on its own', async () => {
   await render(<RequestsScreen onBack={jest.fn()} requests={[awaiting]} />);
   expect(screen.queryByText('Ghép thợ')).toBeNull();
@@ -52,17 +69,36 @@ test('the progress bar names the current step and opens the full step list on it
   expect(screen.queryByText('Ghép thợ')).toBeNull();
 });
 
+test('an order without a worker already shows its one order code, once', async () => {
+  await render(<RequestsScreen onBack={jest.fn()} requests={[{ ...stuck, orderReference: 'NS-7K4M-9Q2D-3C5F' }]} />);
+  expect(screen.queryByText('NS-7K4M-9Q2D-3C5F')).toBeNull();
+  await fireEvent.press(screen.getByLabelText(`${stuck.title}, ${stuck.meta}, ${stuck.status}`));
+  expect(screen.getAllByText('NS-7K4M-9Q2D-3C5F')).toHaveLength(1);
+  expect(screen.getByText('Mã đơn')).toBeTruthy();
+});
+
 test('the current-status row of a request with no quotes yet shows the progress clock art', async () => {
   await render(<RequestsScreen onBack={jest.fn()} requests={[stuck]} />);
   await fireEvent.press(screen.getByLabelText(`${stuck.title}, ${stuck.meta}, ${stuck.status}`));
   expect(screen.getByTestId('request-state-waiting').props.source).toBe(requestStateImages.waiting);
 });
 
+test('a finished order that is folded points to its payment and warranty', async () => {
+  const done: ServiceRequest = { ...awaiting, stage: 'done', step: 6, status: 'Đã hoàn tất', pendingSubmission: undefined };
+  const activity = { userId: 'user-1', financeEnabled: true, data: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] }, onRefresh: jest.fn() };
+  await render(<RequestsScreen onBack={jest.fn()} requests={[done]} activity={activity} />);
+  await fireEvent.press(screen.getByLabelText('Đã xong, 1'));
+  expect(screen.getByText('Mở đơn để xem thanh toán và bảo hành.')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText(`${done.title}, ${done.meta}, ${done.status}`));
+  expect(screen.queryByText('Mở đơn để xem thanh toán và bảo hành.')).toBeNull();
+});
+
 test.each<[keyof typeof requestStateImages, Partial<ServiceRequest>]>([
   ['inspect', {}],
   ['quote', { step: 1, status: 'Có báo giá mới', quoteCount: 1, pendingSubmission: undefined }],
   ['quote', { step: 4, stage: 'active', status: 'Thợ gửi báo giá mới', awaitingScope: true, pendingSubmission: undefined }],
-  ['waiting', { step: 0, status: 'Chưa thể duyệt đề xuất giá', quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined }],
+  ['inspect', { step: 4, stage: 'active', status: 'Thợ xin làm tiếp', awaitingResume: true, pendingSubmission: undefined }],
+  ['waiting', { step: 0, status: 'Đề xuất giá đang tạm khoá', quoteCount: 1, unverifiedProposal: true, pendingSubmission: undefined }],
   ['done', { stage: 'done', step: 6, status: 'Đã hoàn tất', pendingSubmission: undefined }],
   ['cancelled', { stage: 'done', step: 0, status: 'Đã hủy yêu cầu', closed: 'cancelled', pendingSubmission: undefined }],
 ])('a request in the %s state shows only its own state art', async (state, patch) => {

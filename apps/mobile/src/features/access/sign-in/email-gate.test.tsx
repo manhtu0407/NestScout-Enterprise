@@ -1,5 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { defaultPreferences } from '@/lib/preferences';
+import { PreferencesProvider } from '@/lib/preferences-provider';
+
 import { EmailGate, type EmailGateProps } from './email-gate';
 
 jest.mock('react-native-safe-area-context', () => {
@@ -29,6 +32,19 @@ test('sign up asks for the password twice and shows no inbox notice', async () =
   await render(<EmailGate {...base} onModeChange={jest.fn()} />);
   expect(screen.getByLabelText('Nhập lại mật khẩu')).toBeTruthy();
   expect(screen.queryByText(/xác nhận/i)).toBeNull();
+});
+
+test('the password guide speaks the chosen language', async () => {
+  const view = await render(<EmailGate {...base} password="abc" />);
+  expect(screen.getByText('Quá ngắn')).toBeTruthy();
+  expect(screen.getByLabelText('Có ít nhất một chữ số, chưa đạt')).toBeTruthy();
+  await view.unmount();
+  await render(<PreferencesProvider store={{ load: async () => ({ ...defaultPreferences, language: 'en' }), save: async () => undefined }}>
+    <EmailGate {...base} password="abc" />
+  </PreferencesProvider>);
+  expect(await screen.findByText('Too short')).toBeTruthy();
+  expect(screen.getByLabelText('At least one number, not met')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Suggest a strong password' })).toBeTruthy();
 });
 
 test('the footer switches between signing in and creating an account', async () => {

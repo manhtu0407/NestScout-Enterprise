@@ -37,7 +37,7 @@ use crate::runctx::{Execution, RunContext, lock};
 use crate::store::{Outcome, Store, UserSession};
 use crate::suggestion::split_suggestion;
 use crate::tools::execute_tool;
-use crate::util::{fingerprint, now_ms, valid_uuid, vietnam_date};
+use crate::util::{fingerprint, now_ms, valid_uuid};
 use crate::web_sources::web_source_block;
 
 const DENIED_NOTICE: &str = "Only this operation was refused. Keep helping with everything else the user asked, without this data or action.";
@@ -638,7 +638,7 @@ impl Runtime {
             ctx.adopt_tasks(&tasks);
             let saved_language = personal["preferences"].as_array().and_then(|rows| rows.iter().find(|row| row["preference"] == "language")).and_then(|row| row["value"].as_str());
             lock(&ctx.web_sources).english = reply_language(&latest, saved_language).0 == Some("en");
-            let mut system = build_system_prompt(&ctx.actor, &admitted_tools(ctx), &tasks, &ctx.conversation_id, &vietnam_date(now_ms()), &personal, &latest, !lock(&ctx.context_media).is_empty(), !self.config.sovereignty_enabled);
+            let mut system = build_system_prompt(&ctx.actor, &admitted_tools(ctx), &tasks, &ctx.conversation_id, &crate::calendar::today(now_ms() as i64), &personal, &latest, !lock(&ctx.context_media).is_empty(), !self.config.sovereignty_enabled);
             if self.config.sovereignty_enabled {
                 system.push_str(crate::domain::SERVING_POLICY);
             }
@@ -879,7 +879,7 @@ impl Runtime {
             } else if ctx.actor.mode == "worker" {
                 ctx.post("rpc/worker_jobs_with_references", &json!({})).ok().unwrap_or(Value::Null)
             } else {
-                ctx.get(&format!("service_jobs?select=order_reference&order_reference=in.({})", observed.join(",")))
+                ctx.get(&format!("service_requests?select=order_reference&order_reference=in.({})", observed.join(",")))
                     .ok().unwrap_or(Value::Null)
             };
             let verified = order_reference::current(observed, &current);
@@ -1000,7 +1000,7 @@ mod tests {
                     }
                     let mut body = vec![0; length];
                     reader.read_exact(&mut body).expect("body");
-                    let (code, reply) = if first.contains("/rest/v1/service_jobs") {
+                    let (code, reply) = if first.contains("/rest/v1/service_requests") {
                         (recheck_status, json!([{"order_reference": real}]))
                     } else {
                         if first.contains("/rpc/kael_finish_run") {
@@ -1031,7 +1031,7 @@ mod tests {
             overflow: AtomicBool::new(false), budget_hit: AtomicBool::new(false), lease_lost: AtomicBool::new(false), input_tokens: AtomicUsize::new(0),
             output_tokens: AtomicUsize::new(0), served: Mutex::new(None), web_sources: Mutex::default(),
         });
-        lock(&ctx.executed).insert("read".into(), succeeded(json!({"requests": [{"job": {"job_id": "job-1", "order_reference": real}}]}), None));
+        lock(&ctx.executed).insert("read".into(), succeeded(json!({"requests": [{"request_id": "request-1", "order_reference": real}]}), None));
         let runtime = Runtime::new(config, Arc::new(NoModels));
         let live = Arc::new(LiveRun { ctx, cancel: CancelToken::new(), stop: AtomicBool::new(false), lease: Lease { holder: "holder".into(), epoch: 1 } });
         let outcome = Outcome {

@@ -16,8 +16,19 @@ const pause = (jobId: string, category: Pause['category'], resume = false): Paus
 test('an offer shows its terms and the time left without the address or the customer name, and its scope without a card', () => {
   const [view] = toWorkerJobs({ ...empty, offers: [offer] }, [card('offer', 'invite-1', { location: '', customer_label: '' })], now);
   expect(view).toMatchObject({ id: 'invite-1', stage: 'offer', title: 'Tiêu đề invite-1', amountMinor: 450000, photoCount: 2, address: '', clientName: '', expiresLabel: 'Hết hạn sau 25 phút' });
+  const [priced] = toWorkerJobs({ ...empty, offers: [{ ...offer, basis: 'staff_quote', scope: 'Chỉ kiểm tra' }] }, [card('offer', 'invite-1', { description: 'Sửa tủ lạnh' })], now);
+  expect(priced).toMatchObject({ description: 'Sửa tủ lạnh', acceptedScope: 'Chỉ kiểm tra' });
   const [bare] = toWorkerJobs({ ...empty, offers: [offer] }, [], now);
   expect(bare).toMatchObject({ title: 'Sửa vòi', photoCount: 0, description: 'Sửa vòi' });
+});
+
+test.each([
+  ['kael_evidence', true],
+  ['staff_quote', true],
+  ['local_fixture', false],
+] as const)('an offer priced by %s reaches the worker with a verified price: %s', (basis, verified) => {
+  const [view] = toWorkerJobs({ ...empty, offers: [{ ...offer, basis }] }, [], now);
+  expect(view).toMatchObject({ priceBasis: basis, productionPriceVerified: verified });
 });
 
 test('scene photos and the stored category follow the card in both an offer and an assigned job, and stay out without them', () => {
@@ -72,6 +83,7 @@ test('a worker paused before arriving can step back, but not after arriving or o
   const pauses = [before('a', 'ordinary_interruption', 'assigned'), before('b', 'ordinary_interruption', 'en_route'), before('c', 'ordinary_interruption', 'arrived'), before('d', 'ordinary_interruption', 'working'), before('e', 'safety_concern', 'assigned')];
   const views = toWorkerJobs({ ...empty, jobs: ['a', 'b', 'c', 'd', 'e'].map(id => job(id, 'paused')), pauses }, [], now);
   expect(views.map(view => view.canRelease)).toEqual([true, true, false, false, false]);
+  expect(views.map(view => view.started)).toEqual([undefined, undefined, undefined, true, undefined]);
 });
 
 test('paused jobs report whether the worker can ask to resume, is waiting or is blocked for safety', () => {

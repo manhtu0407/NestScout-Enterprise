@@ -1,8 +1,9 @@
 import { formatVisit } from './preferred-visit-picker';
 import type { CustomerNotification, Correction, Job, JobReport, NotificationKind, Offer, Pause, ScopeChange, WorkerJobCard, WorkerProfileRecord } from '@/features/shared';
+import { isOpenPriceBasis } from '@/features/shared';
 import type { NotificationItem } from './content';
 
-import { relativeTimeLabel, requestServiceCategory, toNotificationItems } from './request-views';
+import { relativeTimeLabel, requestServiceCategory, toNotificationItems, workStarted } from './request-views';
 import type { WorkerJob, WorkerJobStage } from './worker-jobs';
 import { categoryOfService } from './service-catalog';
 import { certificateStatusLabels, type WorkerProfileView } from './worker-profile';
@@ -46,7 +47,8 @@ function offerView(offer: Offer, card: WorkerJobCard | undefined, now: Date): Wo
     address: '',
     amountMinor: offer.amount_minor,
     priceBasis: offer.basis,
-    productionPriceVerified: offer.basis === 'kael_evidence',
+    ...(isOpenPriceBasis(offer.basis) ? { acceptedScope: offer.scope } : {}),
+    productionPriceVerified: isOpenPriceBasis(offer.basis),
     expiresLabel: expiryLabel(offer.expires_at, now),
     ...(offer.basis === 'booking_hold' ? { stageLabel: 'Đang giữ chỗ, chờ khách xác nhận cọc' } : {}),
     ...visitLabel(card),
@@ -82,6 +84,8 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
     photoCount: card?.photo_count ?? 0,
     address: card?.location ?? '',
     amountMinor: job.amount_minor,
+    acceptedScope: job.scope,
+    ...(workStarted(job.stage) || (job.stage === 'paused' && pause?.prior_stage === 'working') ? { started: true } : {}),
     ...visitLabel(card),
     ...sceneOf(card),
     ...(approved?.materials?.length ? { materials: { changeId: approved.id, lines: approved.materials } } : {}),
@@ -112,7 +116,7 @@ function jobView(job: Job, card: WorkerJobCard | undefined, snapshot: WorkerSnap
       return {
         ...base,
         stage,
-        stageLabel: correction ? 'Khách yêu cầu chỉnh sửa' : stamped ? `Bắt đầu ${stamped.toLocaleLowerCase('vi')}` : undefined,
+        stageLabel: correction ? 'Khách yêu cầu chỉnh sửa' : stamped ? `Cập nhật ${stamped.toLocaleLowerCase('vi')}` : undefined,
         correctionNote: correction?.note,
         canPropose: !pendingChange,
       };

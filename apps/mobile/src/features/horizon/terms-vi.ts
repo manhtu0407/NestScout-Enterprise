@@ -2,8 +2,8 @@ import type { LegalDocument } from './legal-content';
 
 export const termsVi: LegalDocument = {
   title: "Điều khoản dịch vụ",
-  versionId: '2026-12-24-v1.3',
-  version: "Phiên bản dự thảo 2026-12-24 (v1.3) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
+  versionId: '2027-01-01-v1.5',
+  version: "Phiên bản dự thảo 2027-01-01 (v1.5) · Ngày có hiệu lực: [Chờ cung cấp: chưa xác định]",
   notice: "Bản dự thảo, chưa phải điều khoản phát hành chính thức. Đang chờ rà soát pháp lý và bổ sung thông tin đơn vị vận hành.",
   summary: [
     "NestScout kết nối Khách hàng với Thợ sửa chữa và chăm sóc nhà ở. Thợ là bên trực tiếp làm việc và chịu trách nhiệm về tay nghề. NestScout dành cho người từ đủ 18 tuổi.",
@@ -60,7 +60,7 @@ export const termsVi: LegalDocument = {
       paragraphs: [
         "5.1. Thợ có trách nhiệm cung cấp thông tin nhận diện, phạm vi dịch vụ, năng lực chuyên môn và giấy tờ hợp pháp cần thiết theo yêu cầu của pháp luật và chính sách được công bố của NestScout; thông báo ngay nếu thông tin thay đổi hoặc mất điều kiện hành nghề.",
         "5.2. Thợ chỉ nhận những công việc có đủ năng lực, điều kiện, công cụ và khả năng thực hiện an toàn; tuân thủ quy chuẩn kỹ thuật, quy định an toàn, bảo vệ tài sản và quyền riêng tư của Khách hàng.",
-        "5.3. Trước khi Khách hàng xác nhận, Thợ phải nói rõ phạm vi công việc, tiền công, vật tư, thời gian dự kiến và khoản phí đi lại hoặc kiểm tra nếu có. Thợ không được tự thêm chi phí khi Khách hàng chưa đồng ý.",
+        "5.3. Công việc được giao theo báo giá do NestScout phát hành và Khách hàng đã chấp nhận (Mục 6.4). Trước khi xác nhận nhận việc, Thợ phải xem phạm vi công việc, giá và thời gian hẹn, và chỉ nhận khi làm được theo đúng nội dung đó. Nếu cần thay đổi, kể cả thêm vật tư, phí đi lại hoặc phí kiểm tra, Thợ gửi đề xuất theo Mục 7. Thợ không được tự thêm chi phí khi Khách hàng chưa đồng ý.",
         "5.4. Thợ phải xuất trình thông tin, chứng từ hoặc hóa đơn theo nghĩa vụ pháp luật áp dụng; hợp tác giải quyết phản ánh, tranh chấp và yêu cầu hợp pháp của cơ quan có thẩm quyền.",
         "5.5. Hoa hồng: NestScout thu 15% trên tiền công của mỗi đơn đã thanh toán. Hoa hồng không tính trên vật tư. Nếu tổng vật tư của đơn từ 200.000đ, phần vật tư không có ảnh hóa đơn được tính như tiền công. Ảnh hóa đơn cần được thêm trước khi Khách hàng mở bước thanh toán.",
         "5.6. Nợ hoa hồng: khi Khách hàng trả tiền trực tiếp cho Thợ, phần hoa hồng được ghi thành khoản Thợ nợ NestScout và có hạn trả 30 ngày. Ứng dụng cảnh báo khi nợ từ 400.000đ và khi vượt mức 500.000đ. Hiện nợ vượt mức chỉ bị cảnh báo, không làm Thợ mất quyền nhận việc hoặc nhận tiền trực tiếp.",
@@ -76,7 +76,7 @@ export const termsVi: LegalDocument = {
         "6.1. Khách hàng cần mô tả yêu cầu trung thực, cung cấp thông tin cần thiết để Thợ đánh giá và thông báo các điều kiện tiếp cận địa điểm có thể ảnh hưởng đến an toàn hoặc chi phí. Người dùng không nên gửi dữ liệu riêng tư không cần thiết.",
         "6.2. Việc tạo bản nháp, trò chuyện với Kael hoặc gửi yêu cầu tìm Thợ không tự động có nghĩa Khách hàng đã chấp thuận một báo giá, khoản thanh toán hoặc nội dung công việc chưa được hiển thị và xác nhận.",
         "6.3. Trước khi Khách hàng chấp thuận một đề xuất có tính ràng buộc, giao diện cần thể hiện rõ bên cung cấp dịch vụ, phạm vi công việc, giá hoặc phương pháp xác định giá, các khoản phí dự kiến, điều kiện thay đổi giá, thời gian và địa điểm dự kiến, chính sách hủy và các điều kiện thiết yếu khác nếu áp dụng.",
-        "6.4. Giá do Kael hoặc hệ thống tự động đưa ra dưới dạng tham khảo/ước tính không phải báo giá cuối cùng của Thợ, trừ khi giao diện xác định rõ bên phát hành và trạng thái hiệu lực của báo giá. Báo giá có thời hạn hoặc điều kiện ràng buộc riêng phải được thể hiện trước khi xác nhận.",
+        "6.4. Giá tham khảo hoặc ước tính do Kael hay hệ thống nêu ra chưa phải là báo giá. Báo giá do NestScout phát hành, qua Kael hoặc nhân viên, được hiển thị trong mục Báo giá kèm phạm vi công việc, số tiền, thời hạn hiệu lực và điều kiện riêng nếu có. Khách hàng xem và chấp nhận báo giá trước; sau đó NestScout mới tìm Thợ. Công việc chỉ được giao khi Thợ xác nhận nhận việc theo đúng phạm vi và giá đó. Chấp nhận báo giá chưa phải là thanh toán. Mọi thay đổi về phạm vi hoặc giá sau đó thực hiện theo Mục 7.",
         "6.5. Giao dịch hoặc thỏa thuận dịch vụ chỉ được coi là xác lập theo cơ chế xác nhận và các điều kiện pháp lý áp dụng cho giao dịch cụ thể. NestScout cần cho phép Khách hàng rà soát, sửa thông tin và lưu hoặc truy cập chứng từ/xác nhận phù hợp với luật.",
         "6.6. Mỗi Khách hàng có tối đa 5 yêu cầu chưa hoàn tất cùng lúc và gửi tối đa 10 yêu cầu mỗi ngày.",
         "6.7. Nếu trạng thái gửi yêu cầu hoặc xác nhận không rõ ràng vì lỗi kết nối, Người dùng nên kiểm tra lịch sử hoặc liên hệ hỗ trợ trước khi thao tác lặp lại. NestScout không coi thao tác chưa xác minh là chấp thuận hợp lệ."

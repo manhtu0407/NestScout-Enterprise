@@ -6,9 +6,10 @@ import { kaelTabBarHostPadding, SwipeView, type SwipeHandlers } from '@/features
 import type { AppMode } from '@/features/access';
 import { useAccountIdentity } from '@/features/horizon';
 import { useLocalizedCopy } from '@/lib/preferences-provider';
+import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { reportItem, readAccess, setBlock } from './community-api';
+import { deleteMyPost, reportItem, readAccess, setBlock } from './community-api';
 import { AuthorProfile } from './community-author';
 import { ComposeSheet, type PublishedAs } from './community-compose';
 import { CommunityFeed } from './community-feed';
@@ -57,6 +58,7 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
   const [menuPost, setMenuPost] = useState<CommunityPost | null>(null);
   const [report, setReport] = useState<Target | null>(null);
   const [blockTarget, setBlockTarget] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [banner, setBanner] = useState<Banner | null>(null);
 
   useEffect(() => {
@@ -71,6 +73,12 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
       });
     return () => controller.abort();
   }, [userId]);
+
+  useEffect(() => {
+    if (banner === null || banner.tone === 'danger') return;
+    const timer = setTimeout(() => setBanner(null), horizonLayout.notificationBanner.autoDismiss);
+    return () => clearTimeout(timer);
+  }, [banner]);
 
   const state = userId === null ? 'guest' : access?.userId === userId ? access.state : null;
   const gate: WriteGate = writeGate(state);
@@ -158,6 +166,7 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
         localize={localize}
         onBack={() => setScreen({ kind: 'mine' })}
         onOpenPost={id => setScreen({ kind: 'thread', id, from: 'history' })}
+        onDelete={id => setDeleteTarget(id)}
       />
     );
   } else {
@@ -182,12 +191,12 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
     );
   }
 
-  const menuOptions: ChoiceOption[] = menuPost && menuPost.author.id !== userId
-    ? [
+  const menuOptions: ChoiceOption[] = menuPost === null ? [] : menuPost.author.id === userId
+    ? [{ label: localize('Xoá bài', 'Delete post'), danger: true, onPress: () => setDeleteTarget(menuPost.id) }]
+    : [
       { label: localize('Báo cáo bài viết', 'Report post'), onPress: () => (canWrite ? setReport({ kind: 'post', id: menuPost.id }) : onWriteBlocked()) },
       { label: localize('Chặn tác giả', 'Block author'), danger: true, onPress: () => (userId === null ? onWriteBlocked() : setBlockTarget(menuPost.author.id)) },
-    ]
-    : [];
+    ];
 
   const showFeed = screen.kind === 'feed';
   const back = screen.kind === 'thread'
@@ -247,6 +256,27 @@ export function CommunityView({ userId, tabBar, onSignIn, onCompleteProfile, onA
           },
         }]}
         onClose={() => setBlockTarget(null)}
+        closeLabel={localize('Hủy', 'Cancel')}
+      />
+      <ChoiceSheet
+        visible={deleteTarget !== null}
+        title={localize('Xoá bài này? Bài và bình luận sẽ không hiện lại nữa.', 'Delete this post? The post and its comments will not come back.')}
+        options={[{
+          label: localize('Xoá bài', 'Delete post'),
+          danger: true,
+          onPress: () => {
+            if (userId === null || deleteTarget === null) return;
+            const fromMine = screen.kind === 'history' || (screen.kind === 'thread' && screen.from === 'history');
+            deleteMyPost(userId, deleteTarget, new AbortController().signal)
+              .then(() => {
+                setBanner({ text: localize('Đã xoá bài.', 'Post deleted.'), tone: 'info' });
+                setRevision(current => current + 1);
+                setScreen({ kind: fromMine ? 'mine' : 'feed' });
+              })
+              .catch(() => setBanner({ text: localize('Không xoá được bài. Thử lại.', 'Could not delete the post. Try again.'), tone: 'danger' }));
+          },
+        }]}
+        onClose={() => setDeleteTarget(null)}
         closeLabel={localize('Hủy', 'Cancel')}
       />
     </SafeAreaView>

@@ -22,9 +22,9 @@ export function isReceipt(value: unknown): value is Receipt {
     });
 }
 
-type Props = { receipt?: Receipt; settled: boolean; gross: string; saving: { label: string; amount: string } | null; earnings: string | null; reference: string };
+type Props = { receipt?: Receipt; settled: boolean; gross: string; saving: { label: string; amount: string } | null; earnings: string | null; orderReference?: string };
 
-export function PaymentReceipt({ receipt, settled, gross, saving, earnings, reference }: Props) {
+export function PaymentReceipt({ receipt, settled, gross, saving, earnings, orderReference }: Props) {
   const reduced = receipt?.reduction != null && receipt.reduction !== '0';
   return <RulePanel>
     {receipt ? <>
@@ -41,7 +41,7 @@ export function PaymentReceipt({ receipt, settled, gross, saving, earnings, refe
     {earnings !== null ? <MoneyRow tone="good" label="Thu nhập theo đơn" value={vnd(Number(earnings))} /> : null}
     {settled ? <>
       <PanelRule />
-      <Text selectable style={styles.note}>{`Mã thanh toán ${reference}`}</Text>
+      {orderReference ? <Text selectable style={styles.note}>{`Mã đơn ${orderReference}`}</Text> : null}
       {receipt ? <Text style={styles.note}>Đây là biên nhận của NestScout, không phải hóa đơn thuế.</Text> : null}
     </> : null}
   </RulePanel>;

@@ -30,6 +30,14 @@ test('shows conversation previews as plain text without Markdown markers', async
   expect(session?.preview).toBe('Ước tính tiền công: 100.000–250.000 VND, xem báo giá và ghi chú');
 });
 
+test.each([
+  ['Có rồi — khách đã gửi: **"Thợ vệ sinh xong nhưng', 'Có rồi — khách đã gửi: "Thợ vệ sinh xong nhưng'],
+  ['Xem [bảng giá](https://x.vn/ban', 'Xem bảng giá'],
+])('a preview cut in the middle of a marker shows no leftover marker', async (preview, plain) => {
+  const [session] = await listKaelSessions('user-a', 'client', {}, signal, reply([row(first, { preview })]));
+  expect(session?.preview).toBe(plain);
+});
+
 test('keeps previews that only look like Markdown intact', async () => {
   const request = reply([row(first, { preview: 'giá > 100k, snake_case, 2*3, __init__' })]);
   const [session] = await listKaelSessions('user-a', 'client', {}, signal, request);

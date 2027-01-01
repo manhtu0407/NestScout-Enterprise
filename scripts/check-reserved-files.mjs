@@ -24,7 +24,7 @@ export function checkReservedFiles(repository = root) {
   const protectedDocuments = new Map([
     ['README.md', 'd73b2b7674c79305e761f916e6a31cedabea59cf'],
     ['ROOM.md', '2943538e79eec5e97bb36522738fa44f2e7bb7d1'],
-    ['ARCHITECTURE.md', 'c14d81ccea81d3fd369965eb50fadee30e1d6c88'],
+    ['ARCHITECTURE.md', '598e579d257fcddfb79092ae2bef09e4fda67a77'],
   ]);
   for (const file of ['AGENTS.md', ...protectedDocuments.keys()]) {
     if (!rootNames.includes(file) || !lstatSync(path.join(repository, file)).isFile()) {

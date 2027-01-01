@@ -138,6 +138,14 @@ test('Kael listens for as long as the microphone is recording', async () => {
   expect(stage.mock.lastCall![0].state).toBe('asking');
 });
 
+test('a question offers one way to write your own answer even when Kael lists one too', async () => {
+  await render(screenFor(conversation('o'), handlers(), { question: { id: 'q', prompt: 'Máy bị gì?', options: ['Rung lắc mạnh', 'Khác, mình sẽ mô tả thêm', 'Khách sạn'], date: false } }));
+  expect(screen.getAllByRole('radio')).toHaveLength(3);
+  expect(screen.queryByText('Khác, mình sẽ mô tả thêm')).toBeNull();
+  expect(screen.getByText('Khách sạn')).toBeTruthy();
+  expect(screen.getByText('Khác…')).toBeTruthy();
+});
+
 const now = 1_800_000_000_000;
 const actionLabels = ['Sao chép', 'Tạo lại câu trả lời', 'Câu trả lời tốt', 'Câu trả lời chưa tốt', 'Đọc to', 'Chọn đoạn để hỏi tiếp'];
 const longReply = 'Bạn khóa van nước **dưới bồn** trước nhé. Sau đó lau khô chỗ rỉ rồi chụp ảnh gửi mình.';

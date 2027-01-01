@@ -58,6 +58,7 @@ test('search opens a field with cancel, lists conversations from the server answ
   expect(screen.getByText('Trong menu')).toBeTruthy();
   expect(screen.getByLabelText('Vệ sinh nhà')).toBeTruthy();
   expect(screen.getByLabelText('Vệ sinh sofa')).toBeTruthy();
+  expect(screen.getAllByText(/^(Trong menu|Cuộc trò chuyện)$/).map(item => item.props.children)).toEqual(['Trong menu', 'Cuộc trò chuyện']);
   expect(screen.queryByLabelText('Sửa điện')).toBeNull();
   await act(async () => { fireEvent.press(screen.getByLabelText('Vệ sinh sofa')); });
   expect(onSelectService).toHaveBeenCalledWith('sofa-cleaning');
@@ -101,6 +102,17 @@ test('pulling the menu down reloads conversations and settles again after the wo
 
 const row = (id: string, title: string, pinned: boolean): RecentSession => ({ id, title, preview: 'Đã ghi nhận', timeLabel: 'Hôm nay', phase: null, pinned });
 const mixed = [row('p1', 'Sửa vòi nước', true), row('p2', 'Vệ sinh sofa', true), row('r1', 'Lắp quạt trần', false)];
+
+test('loading pinned and recent rows cannot move the last service shortcut below a conversation', async () => {
+  const onSelectService = jest.fn();
+  const view = await renderSidebar({ onSelectService });
+  const rows = () => screen.getAllByText(/^(Dịch vụ khác|Đã ghim|Gần đây)$/).map(item => item.props.children);
+  expect(rows()).toEqual(['Dịch vụ khác', 'Gần đây']);
+  await view.rerender(<SafeAreaProvider initialMetrics={initialMetrics}><SearchableSidebar onSelectService={onSelectService} sessions={mixed}/></SafeAreaProvider>);
+  expect(rows()).toEqual(['Dịch vụ khác', 'Đã ghim', 'Gần đây']);
+  await fireEvent.press(screen.getByLabelText('Dịch vụ khác'));
+  expect(onSelectService).toHaveBeenCalledWith('other');
+});
 
 test('every pinned conversation is visible above the recent list', async () => {
   await renderSidebar({ sessions: mixed });

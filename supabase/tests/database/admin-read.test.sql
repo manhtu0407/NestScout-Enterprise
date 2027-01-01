@@ -83,6 +83,7 @@ insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker
   ('b0300000-0000-4000-8000-000000000355', 'b0300000-0000-4000-8000-000000000351',
     'b0300000-0000-4000-8000-000000000353', 'b0300000-0000-4000-8000-000000000354', 'b0300000-0000-4000-8000-000000000003');
 select set_config('test.admin_reference', (select order_reference from public.service_jobs where id = 'b0300000-0000-4000-8000-000000000355'), true);
+select set_config('test.waiting_reference', (select order_reference from public.service_requests where id = 'b0300000-0000-4000-8000-000000000301'), true);
 
 select set_config('test.admin_worker_total', (select count(*)::text from public.worker_access_grants where status = 'active' and revoked_at is null), true);
 select set_config('test.admin_support_total', (
@@ -155,7 +156,7 @@ select ok(exists (
 ), 'Support includes authoritative subject and keeps status, link and private body out');
 select is(public.admin_journeys('all', 0, 'b0300000-0000-4000-8000-000000000301') -> 0 ->> 'status', 'requested', 'Incomplete request remains visible');
 select is(public.admin_journeys_with_references('all', 0, 'b0300000-0000-4000-8000-000000000301') -> 0 ->> 'order_reference',
-  null::text, 'Admin details show no order reference for an incomplete request');
+  current_setting('test.waiting_reference'), 'Admin details show the order reference of a request that has no Worker yet');
 select is(public.admin_journeys_with_references('all', 0, p_reference => 'NS-2345'), '[]'::jsonb,
   'An authorized Admin cannot search for a partial reference');
 select is(public.admin_journeys_with_references('all', 0, p_reference => lower(replace(current_setting('test.admin_reference'), '-', ' '))) -> 0 ->> 'id',

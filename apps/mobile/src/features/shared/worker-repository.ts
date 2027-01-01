@@ -3,6 +3,7 @@ import { authenticatedRequest, authenticatedStorageRequest, storageSource, type 
 import type { MediaFile } from './customer-media-repository';
 import { readJobReports, type JobReport } from './job-reports';
 import { readScopeChanges, type ScopeChange } from './scope-changes';
+import { wholeTitle } from './whole-title';
 import { WorkflowError, workflowErrorFrom } from './workflow-error';
 
 export type Offer = {
@@ -14,18 +15,6 @@ export type Offer = {
   currency: 'VND';
   expires_at: string;
   basis: string;
-};
-
-export type QuoteScopeProposal = {
-  basis?: string;
-  quote_id: string;
-  version: number;
-  scope: string;
-  amount_minor: number;
-  currency: 'VND';
-  expires_at: string;
-  units: number;
-  exclusions: string;
 };
 
 export type Job = {
@@ -93,35 +82,6 @@ function terms(value: Record<string, unknown>): boolean {
   return typeof value.scope === 'string' && Number.isSafeInteger(value.amount_minor) && value.currency === 'VND';
 }
 
-export async function readQuoteScopeProposals(userId: string, signal: AbortSignal): Promise<QuoteScopeProposal[]> {
-  const result = await rpc(userId, 'worker_scope_proposals', {}, signal);
-  if (!Array.isArray(result) || !result.every((value: unknown) => {
-    if (typeof value !== 'object' || value === null) return false;
-    const row = value as Record<string, unknown>;
-    return typeof row.quote_id === 'string' && Number.isSafeInteger(row.version)
-      && Number.isSafeInteger(row.units) && typeof row.exclusions === 'string'
-      && typeof row.expires_at === 'string' && terms(row);
-  })) throw new Error('Invalid quote scope proposals');
-  return complete(result as QuoteScopeProposal[]);
-}
-
-export async function decideQuoteScope(userId: string, proposal: QuoteScopeProposal, agreed: boolean, signal: AbortSignal): Promise<void> {
-  const result = await rpc(userId, 'worker_decide_quote_scope', {
-    p_quote_id: proposal.quote_id, p_version: proposal.version, p_agreed: agreed,
-  }, signal);
-  const status = (result as { status?: unknown } | null)?.status;
-  if (status === (agreed ? 'agreed' : 'declined')) return;
-  throw new WorkflowError(status === 'stale' || status === 'unavailable' ? status : 'unknown');
-}
-
-export async function counterQuoteScope(userId: string, proposal: QuoteScopeProposal, amount: number, reason: string, signal: AbortSignal): Promise<void> {
-  const result = await rpc(userId, 'worker_counter_quote_scope', {
-    p_quote_id: proposal.quote_id, p_version: proposal.version, p_amount_minor: amount, p_reason: reason,
-  }, signal);
-  const status = (result as { status?: unknown } | null)?.status;
-  if (status !== 'countered') throw new WorkflowError(status === 'stale' || status === 'unavailable' ? status : 'unknown');
-}
-
 export async function readOffers(userId: string, signal: AbortSignal): Promise<Offer[]> {
   const result = await rpc(userId, 'worker_offers', {}, signal);
   if (!Array.isArray(result) || !result.every((value: unknown) => {
@@ -145,7 +105,7 @@ export async function readWorkerJobCards(userId: string, signal: AbortSignal): P
       && (row.photos === undefined || (Array.isArray(row.photos) && row.photos.length <= 3 && row.photos.every(path => typeof path === 'string' && scenePhotoPath.test(path))));
   })) throw new Error('Invalid job cards');
   return Promise.all(complete(result as (Omit<WorkerJobCard, 'photos'> & { photos?: readonly string[] })[]).map(async ({ photos = [], ...card }) => ({
-    ...card, photos: await Promise.all(photos.map(path => storageSource(userId, 'kael-media', path, path, signal))),
+    ...card, title: wholeTitle(card.title), photos: await Promise.all(photos.map(path => storageSource(userId, 'kael-media', path, path, signal))),
   })));
 }
 

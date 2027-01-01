@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Animated, Image, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { Check, CircleAlert, Clock, Search, type LucideIcon } from 'lucide-react-native';
 
@@ -21,7 +22,7 @@ const metrics = horizonLayout.kaelRuntime;
 const motion = horizonLayout.kaelMotion;
 const colors = horizonColors.kaelRuntime;
 
-export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
+const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
   pending: 'Chờ bắt đầu',
   running: 'Đang thực hiện',
   waiting_for_input: 'Cần thêm thông tin',
@@ -32,7 +33,24 @@ export const kaelTaskStatusLabels: Readonly<Record<KaelTaskStatus, string>> = {
   cancelled: 'Đã hủy',
 };
 
+type TaskResult = Pick<KaelTask, 'kind' | 'status' | 'summary'>;
+
+function stoppedByUser({ kind, status, summary }: TaskResult): boolean {
+  return kind !== 'service_request' && status === 'waiting_for_input' && summary.startsWith('Bạn đã dừng');
+}
+
+export function kaelTaskOutcome(task: TaskResult): string {
+  const { kind, status, summary } = task;
+  if (stoppedByUser(task)) return 'Đã dừng theo ý bạn';
+  if (status === 'waiting_for_input' && summary.startsWith('Hệ thống chưa thực hiện')) return 'Chưa thực hiện được';
+  if (status !== 'completed') return kaelTaskStatusLabels[status];
+  const done = summary.split(/[;.,]/u)[0]?.trim() ?? '';
+  if (kind === 'service_request') return done === 'Đã có đề xuất giá' ? done : 'Yêu cầu đã gửi';
+  return done.startsWith('Đã ') && done.length <= metrics.taskOutcomeMax ? done : kaelTaskStatusLabels.completed;
+}
+
 const stalledStatuses: readonly KaelTaskStatus[] = ['running'];
+const settledStatuses: readonly KaelTaskStatus[] = ['completed', 'cancelled'];
 
 type TaskLook = Readonly<{ art: keyof typeof kaelTaskImages; color: ColorValue }>;
 
@@ -68,7 +86,7 @@ function finishedLabel(label: string): string {
 export function finishedSteps(steps: readonly KaelRunStep[]): readonly SearchStep[] {
   const latest = new Map(steps.map(step => [step.tool, step]));
   return [...latest.values()].flatMap(step => step.outcome === null ? [] : [{
-    id: step.id, label: finishedLabel(step.label), meta: stepNotes[step.outcome], icon: step.tool === 'web_search' && step.outcome === 'succeeded' ? Search : stepIcons[step.outcome],
+    id: step.id, label: finishedLabel(step.label), meta: step.reason === 'quantity_already_given' ? 'Đã có số lượng' : step.reason === 'invalid_arguments' ? 'Thông tin chưa hợp lệ' : stepNotes[step.outcome], icon: step.tool === 'web_search' && step.outcome === 'succeeded' ? Search : stepIcons[step.outcome],
   }]);
 }
 
@@ -94,26 +112,44 @@ function TaskRow({ look, title, status, divided }: { look: TaskLook; title: stri
 type TaskListProps = { tasks: readonly KaelTask[]; processingTaskId?: string | null; processingLabel?: string | null; idle?: boolean; approvals?: readonly KaelApproval[] };
 
 export function KaelTaskList({ tasks, processingTaskId = null, processingLabel = null, idle = false, approvals }: TaskListProps) {
+  const [open, setOpen] = useState(false);
   if (tasks.length === 0) return null;
+  const earlier = tasks.filter(task => settledStatuses.includes(task.status) && task.id !== processingTaskId).slice(0, -1);
+  const folds = earlier.length >= metrics.taskFoldFrom;
+  const shown = folds && !open ? tasks.filter(task => !earlier.includes(task)) : tasks;
+  const foldLabel = open ? 'Thu gọn việc đã kết thúc' : `Xem ${earlier.length} việc đã kết thúc`;
   return <FadeIn><View accessibilityLabel="Việc Kael đang theo dõi" style={styles.tasks}>
-    {tasks.map((task, index) => {
+    {folds && <PressScale accessibilityRole="button" accessibilityLabel={foldLabel} accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)} style={styles.taskFold}>
+      <Text style={styles.taskFoldText}>{foldLabel}</Text>
+    </PressScale>}
+    {shown.map((task, index) => {
       const transient = task.id === processingTaskId && processingLabel !== null;
       const stalled = idle && !transient && stalledStatuses.includes(task.status);
       const lapsed = idle && !transient && approvals !== undefined && task.status === 'waiting_for_approval' && !approvals.some(approval => approval.task_id === task.id);
       const uncertain = idle && !transient && approvals?.some(approval => approval.task_id === task.id && approval.kind === 'reconcile') === true;
-      const look = transient ? activeLook : uncertain ? unclearLook : stalled ? stalledLook : lapsed ? lapsedLook : taskLooks[task.status];
-      const label = transient ? processingLabel : uncertain ? 'Chưa rõ kết quả' : stalled ? 'Đang chờ bạn nhắn tiếp' : lapsed ? 'Cần chuẩn bị lại' : kaelTaskStatusLabels[task.status];
-      return <TaskRow key={task.id} look={look} title={task.title} status={label} divided={index > 0}/>;
+      const look = transient ? activeLook : uncertain ? unclearLook : stalled ? stalledLook : lapsed ? lapsedLook : taskLooks[stoppedByUser(task) ? 'cancelled' : task.status];
+      const label = transient ? processingLabel : uncertain ? 'Chưa rõ kết quả' : stalled ? 'Đang chờ bạn nhắn tiếp' : lapsed ? 'Cần chuẩn bị lại' : kaelTaskOutcome(task);
+      return <TaskRow key={task.id} look={look} title={task.title} status={label} divided={folds || index > 0}/>;
     })}
   </View></FadeIn>;
 }
 
 type ApprovalProps = { approval: KaelApproval; userId?: string | null; disabled: boolean; onDecide: (approval: KaelApproval, approve: boolean) => void };
 
+const detailOrder = ['Mã đơn', 'Công việc', 'Yêu cầu', 'Mô tả', 'Danh mục dịch vụ', 'Phạm vi', 'Phạm vi hiện tại', 'Phạm vi thợ đề nghị', 'Kết quả thợ gửi', 'Địa điểm', 'Thời gian mong muốn',
+  'Giờ hẹn', 'Trạng thái hiện tại', 'Bước tiếp theo', 'Đề nghị', 'Nội dung yêu cầu', 'Lý do', 'Lý do khiếu nại', 'Quyết định của bạn', 'Ai cần đồng ý', 'Lịch hiện tại', 'Lịch đề nghị', 'Báo giá', 'Giá',
+  'Giá đã thỏa thuận', 'Giá hiện tại', 'Giá đề nghị', 'Chênh lệch', 'Lý do của thợ', 'Khách muốn làm', 'Bạn xin đến lúc', 'Trùng lịch', 'Phiên bản', 'Hết hạn', 'Lời mời hết hạn', 'Lượt mời còn lại',
+  'Cơ sở báo giá', 'Bảo hành', 'Điểm vi phạm', 'Sau khi xác nhận'];
+
+function orderedDetails(details: KaelApproval['details']) {
+  const rank = (label: string) => { const place = detailOrder.indexOf(label); return place < 0 ? detailOrder.length : place; };
+  return Object.entries(details).sort(([first], [second]) => rank(first) - rank(second));
+}
+
 function ApprovalDetails({ approval }: { approval: KaelApproval }) {
   return <>
     <Text style={styles.cardTitle}>{approval.summary}</Text>
-    <View>{Object.entries(approval.details).map(([label, value]) => <LedgerRow key={label} label={label} value={value}/>)}</View>
+    <View>{orderedDetails(approval.details).map(([label, value]) => <LedgerRow key={label} label={label} value={value}/>)}</View>
   </>;
 }
 
@@ -149,6 +185,8 @@ export function KaelIncompleteNote() {
 const styles = StyleSheet.create({
   activity: { gap: metrics.cardGap, paddingVertical: motion.thinkingPaddingVertical },
   tasks: { paddingHorizontal: metrics.taskInset, borderRadius: metrics.taskRadius, borderCurve: 'continuous', backgroundColor: colors.cardSurface },
+  taskFold: { minHeight: metrics.declineHeight, justifyContent: 'center' },
+  taskFoldText: { color: colors.decline, fontSize: metrics.declineSize, fontWeight: metrics.declineWeight },
   taskRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.taskRowGap },
   taskArt: { width: metrics.taskArt, height: metrics.taskArt },
   taskCopy: { flex: 1, minWidth: 0, paddingVertical: metrics.taskPaddingVertical },

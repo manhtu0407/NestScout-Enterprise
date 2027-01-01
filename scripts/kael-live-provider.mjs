@@ -1,7 +1,4 @@
-import { createAnthropicProvider } from '../services/kael-core/src/anthropic.ts';
-import { createDeepSeekProvider } from '../services/kael-core/src/deepseek.ts';
-import { readSse } from '../services/kael-core/src/sse.ts';
-import { fingerprint } from '../services/kael-core/src/policy.ts';
+import { createAnthropicProvider, createDeepSeekProvider, fingerprint, readEvents } from '../services/kael-core/src/local.ts';
 import { pilotEndpoints, requirePilot } from './kael-live-policy.mjs';
 
 export const mockModels = Object.freeze([
@@ -140,8 +137,7 @@ export async function inspectStream(response, model, signal) {
   }
   requirePilot(!signal.aborted, 'PROVIDER_STREAM_ABORTED');
   const wire = Buffer.concat(parts);
-  const chunks = [];
-  for await (const chunk of readSse(new Response(wire).body, signal)) chunks.push(chunk.data === '[DONE]' ? '[DONE]' : JSON.parse(chunk.data));
+  const chunks = (await readEvents(new Response(wire).body)).map(data => data === '[DONE]' ? data : JSON.parse(data));
   let usage;
   let rawStopReason;
   if (model.provider === 'anthropic') {

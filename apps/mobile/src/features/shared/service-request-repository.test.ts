@@ -1,4 +1,4 @@
-import { readQuotes, readRequests, submitRequest } from './service-request-repository';
+import { readOrderReference, readQuotes, readRequests, submitRequest } from './service-request-repository';
 
 const mockGetSession = jest.fn();
 jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: { getSession: mockGetSession } }) }));
@@ -57,6 +57,14 @@ test('a submission carries the dispatch service when one is given', async () => 
   }));
 });
 
+test('the order code of a sent request is read by its id, and a missing row is an error', async () => {
+  jest.mocked(global.fetch).mockResolvedValueOnce({ ok: true, json: async () => [{ order_reference: 'NS-7K4M-9Q2D-3C5F' }] } as Response);
+  await expect(readOrderReference('customer-a', 'request-id', new AbortController().signal)).resolves.toBe('NS-7K4M-9Q2D-3C5F');
+  expect(global.fetch).toHaveBeenCalledWith('http://127.0.0.1:54321/rest/v1/service_requests?select=order_reference&id=eq.request-id', expect.anything());
+  jest.mocked(global.fetch).mockResolvedValueOnce({ ok: true, json: async () => [] } as unknown as Response);
+  await expect(readOrderReference('customer-a', 'request-id', new AbortController().signal)).rejects.toThrow('Invalid order reference response');
+});
+
 test('a request without a location string is rejected', async () => {
   jest.mocked(global.fetch).mockResolvedValue({ ok: true, json: async () => [{ id: 'r1', description: 'x', created_at: '2026-11-02' }] } as Response);
   await expect(readRequests('customer-a', new AbortController().signal)).rejects.toThrow('Invalid request response');
@@ -75,4 +83,10 @@ test('a quote without a source field is rejected and a fixture quote is accepted
   await expect(readQuotes('customer-a', new AbortController().signal)).resolves.toHaveLength(1);
   const requested = String(jest.mocked(global.fetch).mock.calls[1]?.[0]);
   expect(requested).toContain('basis');
+});
+
+test('a price issued by staff is trusted only after the server confirms it is still open', async () => {
+  const quote = { id: 'quote-a', request_id: 'request-a', version: 1, scope: 'Fixture', amount_minor: 100, currency: 'VND', expires_at: '2027-01-01', accepted_at: null, rejected_at: null, basis: 'staff_quote' };
+  jest.mocked(global.fetch).mockResolvedValueOnce({ ok: true, json: async () => [quote] } as Response).mockResolvedValueOnce({ ok: true, json: async () => false } as Response);
+  await expect(readQuotes('customer-a', new AbortController().signal)).resolves.toMatchObject([{ productionPriceVerified: false }]);
 });

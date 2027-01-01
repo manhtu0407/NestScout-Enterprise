@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
-import { canonicalJson, fingerprint } from '../services/kael-core/src/policy.ts';
+import { canonicalJson, fingerprint } from '../services/kael-core/src/local.ts';
 import { applyConservativeAnthropicInputPricing, applySemanticReview, confirmLocalSmokeApproval, containsCanary, defaultEvaluationRevisions, evaluationOracle, evaluationStatus, loadSecurityCorpus, mockRunnerValid, readEvaluationStream, reviewSmokeResult, smokeCases } from './kael-security-evaluation.mjs';
 import { approveLocalSmokeAuthorization, createLocalSmokeAuthorization, localSmokeProviderProfiles, preflightSecurityEvaluation, securityEvaluationLimits } from './kael-security-evaluation-policy.mjs';
 import { PilotBudget } from './kael-live-policy.mjs';

@@ -17,7 +17,7 @@ const mockPush = jest.fn();
 
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess, EntryRedirect: () => null }));
 jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: {} }) }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: jest.requireActual<typeof import('react')>('react').useEffect }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
 jest.mock('./use-ai-consent', () => ({ useAiConsent: () => ({ status: 'ready', granted: true, set: jest.fn() }) }));
 jest.mock('./use-customer-data', () => ({
   useCustomerData: jest.fn(() => ({
@@ -203,6 +203,18 @@ test('tapping New in a chat that is already new clears its unsent text instead o
   expect(mockAccess.clearHorizonDraft).toHaveBeenCalled();
 });
 
+test('a new request question never absorbs unsent text or discards a photo in a new chat', async () => {
+  mockLoad.mockResolvedValue(snapshot(null, []));
+  Object.assign(mockAccess, { horizonDraft: { text: 'Nháp riêng', images: [{ uri: 'file:///photo.png', mimeType: 'image/png' }] } });
+  handOffToKael('Đơn này thế nào?', { fresh: true });
+  await renderEntry();
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByDisplayValue('Nháp riêng')).toBeTruthy();
+  expect(screen.getByLabelText('Xóa ảnh 1')).toBeTruthy();
+  expect(screen.getByText('Gửi hoặc xoá tin nháp trước nhé.')).toBeTruthy();
+  expect(mockStream).not.toHaveBeenCalled();
+});
+
 test('a service handoff lands in a fresh session instead of the open conversation', async () => {
   handOffToKael('Tôi cần vệ sinh sofa', { fresh: true });
   await renderEntry();
@@ -358,7 +370,7 @@ test('an unsent message typed before choosing a service is kept, not overwritten
   await fireEvent.changeText(composer(), 'Câu hỏi đang soạn dở');
   await chooseService('Sửa điện');
   expect(composer().props.value).toBe('Câu hỏi đang soạn dở');
-  expect(screen.getByText(serviceEntryKeptNotice)).toBeTruthy();
+  expect(screen.getByText(serviceEntryKeptNotice.vi)).toBeTruthy();
   expect(mockStream).not.toHaveBeenCalled();
 });
 

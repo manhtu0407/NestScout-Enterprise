@@ -133,6 +133,10 @@ export async function readMyPostHistory(userId: string, postId: string, signal: 
   return history;
 }
 
+export async function deleteMyPost(userId: string, postId: string, signal: AbortSignal): Promise<void> {
+  await call(userId, 'community_delete_post', { p_post_id: postId }, signal);
+}
+
 async function uploadImage(userId: string, postId: string, index: number, image: PickedImage, signal: AbortSignal): Promise<string> {
   const mimeType = image.mimeType ?? 'image/jpeg';
   const extension = imageTypes.get(mimeType);

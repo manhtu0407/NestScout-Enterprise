@@ -3,12 +3,18 @@
 Status: **Agentic Foundation implemented and locally tested; not deployed.** Live
 provider calls, hosted secrets and production behaviour are NOT VERIFIED.
 
-Kael Core is the single TypeScript runtime behind every Kael conversation, for
-Customers and Workers alike. It runs inside the `kael` Supabase Edge Function
-(`supabase/functions/kael/index.ts`), which only wires `Deno.serve` to the gateway.
-The sources use web-standard APIs and erasable TypeScript, so the same files run on
-Deno and in the Node test suite. This folder is not an npm workspace and adds no
-dependency.
+Kael Core is the single Rust runtime behind every Kael conversation, for Customers
+and Workers alike. `edge_vision/src/serving/` compiles to one WebAssembly module that
+runs inside the `kael` Supabase Edge Function and shares its business rules with the
+durable crate in `durable/src/`. Three TypeScript files only carry bytes to it:
+`supabase/functions/kael/index.ts` wires `Deno.serve`, environment values and the
+read-only reservation lookup, `src/gateway.ts` performs the network, clock and stream
+commands the module asks for, and `src/local.ts` loads the same module for the Node
+test suite and scripts. This folder is not an npm workspace and adds no dependency.
+
+Run `npm run build:kael-edge-vision` before the Kael tests; they load
+`supabase/functions/kael/edge_vision.wasm`, or the module named by
+`KAEL_EDGE_VISION_MODULE`.
 
 ## Reply memory and rendering
 
@@ -66,21 +72,26 @@ enables Live Evaluation or bypasses its approvals or budget.
 
 | File | Responsibility |
 | --- | --- |
-| `src/gateway.ts` | HTTP boundary: JWT verification, request validation, run start/replay, NDJSON streaming, disconnect handling |
-| `src/runtime.ts` | Bounded plan–act–observe loop and the approval resolution path |
-| `src/context.ts` | System prompt, capability notes, known tasks and the history window |
-| `src/model.ts` | Provider-neutral transcript, error classification and fallback rules |
-| `src/anthropic.ts`, `src/deepseek.ts` | Provider adapters (streaming, tools, stop reasons, usage) |
-| `src/perplexity.ts` | Perplexity Search API adapter used by the `web_search` tool |
-| `src/tools.ts` | Trusted capability registry and strict argument validation |
-| `src/policy.ts` | Independent tool authorization and approval fingerprints |
-| `src/executor.ts` | Executes authorized tools through Supabase with the caller's JWT |
-| `src/tasks.ts` | Task state machine shared with the SQL transition table |
-| `src/store.ts` | Persistence port: user-scoped reads, and the eight named server RPCs for Kael-internal writes |
-| `src/events.ts` | Runtime event contract |
-| `src/config.ts`, `src/sse.ts` | Environment configuration and SSE parsing |
-| `src/knowledge-contract.ts`, `src/knowledge-cases.ts`, `src/knowledge-sources.ts` | Validated, versioned Vietnamese source corpus and provenance registry |
-| `src/intelligence.ts` | Caller-scoped retrieval, provisional estimate preview and inactive learning boundary |
+| `src/gateway.ts`, `src/local.ts` | Host adapter for the Rust module, and the loader the Node tests and scripts use |
+
+The Rust files below are in `edge_vision/src/serving/` unless the path says otherwise.
+
+| File | Responsibility |
+| --- | --- |
+| `gateway.rs`, `entry.rs` | HTTP boundary: JWT verification, request validation, run start/replay, NDJSON streaming, disconnect handling |
+| `host.rs`, `call.rs` | Commands sent to the host adapter and the calls the scripts and tests make |
+| `runtime.rs`, `approval.rs` | Bounded plan–act–observe loop and the approval resolution path |
+| `context.rs` | System prompt, capability notes, known tasks and the history window |
+| `model.rs`, `provider.rs` | Provider-neutral transcript, error classification and fallback rules |
+| `anthropic.rs`, `deepseek.rs`, `sse.rs` | Provider adapters (streaming, tools, stop reasons, usage) and SSE parsing |
+| `search.rs`, `market.rs` | Perplexity search used by the `web_search` tool and by price research |
+| `tools.rs`, `durable/src/policy.rs` | Trusted capability registry, strict argument validation and tool authorization |
+| `executor.rs`, `workflow.rs` | Execute authorized tools and approved effects through Supabase with the caller's JWT |
+| `durable/src/tasks.rs` | Task state machine shared with the SQL transition table |
+| `store.rs` | Persistence port: user-scoped reads and the named server RPCs for Kael-internal writes |
+| `config.rs` | Environment configuration |
+| `corpus.rs`, `lookup.rs`, `durable/src/knowledge.rs` | Validated, versioned Vietnamese source corpus, provenance registry and caller-scoped retrieval |
+| `durable/src/market_evidence.rs` | Price rules, evidence checks and the wording of price results |
 
 Persistence lives in `supabase/migrations/20261103130000_create_kael_runtime.sql`.
 Conversations, messages, runs, tasks and task events are owner-readable through RLS;
@@ -204,7 +215,7 @@ state, not open connections.
 | `KAEL_MODEL_ROUTE` | Provider order; defaults to DeepSeek followed by Anthropic when configured. Unknown or duplicate entries fail closed |
 | `PERPLEXITY_API_KEY` + `KAEL_WEB_SEARCH=enabled` | Enables the `web_search` tool |
 | `KAEL_ANTHROPIC_SERVER_FALLBACK` | Enables Anthropic's provider-side fallback for supported configured models |
-| `KAEL_ENABLED_EFFECTS` | Owner opt-in for explicit-confirmation actions: `service_request_submit`, `service_quote_decision`, `service_request_redispatch`, `service_request_cancel`, `work_submission_decision`, `worker_offer_decision`, `worker_job_advance`, `job_change_request`, `job_change_decision`, `scope_change_decision`, `service_dispute_open` and `service_aftercare_open`; omitted actions stay unavailable |
+| `KAEL_ENABLED_EFFECTS` | Owner opt-in for explicit-confirmation actions: `service_request_submit`, `service_quote_decision`, `service_request_redispatch`, `service_request_cancel`, `work_submission_decision`, `worker_offer_decision`, `worker_job_advance`, `worker_job_release`, `job_change_request`, `job_change_decision`, `scope_change_decision`, `service_dispute_open` and `service_aftercare_open`; omitted actions stay unavailable |
 | `KAEL_KNOWLEDGE=disabled` | Removes both Intelligence tools; general conversation stays available |
 | `KAEL_ESTIMATE_PREVIEW=local_only` | Enables numeric synthetic preview only when the configured Supabase target is loopback; default disabled |
 

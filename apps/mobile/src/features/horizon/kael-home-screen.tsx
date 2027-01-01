@@ -73,6 +73,7 @@ type Props = {
   kaelPhaseIssue?: KaelPhaseIssue | null;
   requestProgress?: KaelProgress | null;
   onMenu: () => void;
+  onOptionsOpen?: (open: boolean) => void;
   onMemory?: () => void;
   onNew: () => void;
   messages: KaelChatMessage[];
@@ -122,7 +123,7 @@ function chatDays(messages: readonly KaelChatMessage[]): ReadonlyMap<string, Cha
   return days;
 }
 
-export function KaelHomeScreen({ settling = false, covered = false, input, onInput, onSubmit, onMenu, onMemory, onNew, messages, question = null, photoBox = null, onAnswer, onRate, onRegenerate, composerError, failure = null, onRecover, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, steps = noSteps, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, receipt = null, opening = false, onCommunity, onMe, navTab = 'chat' }: Props) {
+export function KaelHomeScreen({ settling = false, covered = false, input, onInput, onSubmit, onMenu, onOptionsOpen, onMemory, onNew, messages, question = null, photoBox = null, onAnswer, onRate, onRegenerate, composerError, failure = null, onRecover, onClearComposerError, conversationKey, kaelPhase = null, kaelPhaseIssue = null, requestProgress, draftImages, onDraftImagesChange, mediaOwnerId, autonomy, composerOpen = false, resolveCitations, draftLocked, activity = null, steps = noSteps, tasks = noTasks, approvals = noApprovals, busy = false, onDecide, topInset = 0, processingTaskId = null, sessionTitle = null, suggestion = null, receipt = null, opening = false, onCommunity, onMe, navTab = 'chat' }: Props) {
   const localize = useLocalizedCopy();
   const speech = useKaelSpeech();
   const pendingConfirmation = approvals.some(approval => approval.kind === 'confirm');
@@ -195,6 +196,8 @@ export function KaelHomeScreen({ settling = false, covered = false, input, onInp
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const [timelineOpen, setTimelineOpen] = useState(false);
+  const optionsOpen = menuOpen || timelineOpen;
+  useEffect(() => { onOptionsOpen?.(optionsOpen); }, [optionsOpen, onOptionsOpen]);
   const [rootHeight, setRootHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
   const rootRef = useRef<ComponentRef<typeof View>>(null);
@@ -342,7 +345,7 @@ export function KaelHomeScreen({ settling = false, covered = false, input, onInp
   const chatOpacity = progress.interpolate({ inputRange: [0, metrics.chatFadeStart, 1], outputRange: [0, 0, 1] });
   const chatShift = progress.interpolate({ inputRange: [0, 1], outputRange: [reduceMotion ? 0 : metrics.chatEnterOffset, 0] });
 
-  return <View ref={rootRef} testID="kael-home-layout" style={[styles.root, menuOpen && styles.rootAboveBanner]} onLayout={event => setRootHeight(event.nativeEvent.layout.height)}>
+  return <><View ref={rootRef} testID="kael-home-layout" style={styles.root} onLayout={event => setRootHeight(event.nativeEvent.layout.height)}>
     <Animated.View testID="kael-conversation-layer" pointerEvents={chatActive ? 'box-none' : 'none'} style={[styles.layer, { opacity: chatOpacity, transform: [{ translateY: chatShift }] }]}>
       <Animated.View testID="kael-conversation-viewport" style={styles.viewport}>
       <Animated.ScrollView testID="kael-conversation" ref={conversationRef} onContentSizeChange={followContent} onLayout={followViewport} onScroll={trackScroll} onScrollBeginDrag={() => { cancelPendingScroll(); cancelHold(); anchor.current = dragBegan(anchor.current); }} scrollEventThrottle={metrics.scrollThrottle} style={styles.conversation} contentContainerStyle={[styles.conversationContent, { paddingBottom: bubbles.chatContentPaddingBottom + conversationBottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -394,14 +397,14 @@ export function KaelHomeScreen({ settling = false, covered = false, input, onInp
       {!keyboardShown && onCommunity && onMe && <KaelTabBar active={navTab} onCommunity={onCommunity} onMe={onMe}/>}
     </View>
     {chatActive && <SteadyNav title={title} onMenu={onMenu} onOptions={toggleMenu}/>}
-    <KaelProgressSheet open={timelineOpen} progress={requestProgress ?? null} bottomOffset={footerHeight + metrics.progressBottomInset} onClose={() => setTimelineOpen(false)}/>
-    {menuOpen && <ConversationMenu title={title} items={menuItems} onClose={() => setMenuOpen(false)}/>}
-  </View>;
+  </View>
+  <KaelProgressSheet open={timelineOpen} progress={requestProgress ?? null} bottomOffset={footerHeight + metrics.progressBottomInset} statusBarHeight={safeArea.top} onClose={() => setTimelineOpen(false)}/>
+  {menuOpen && <ConversationMenu title={title} items={menuItems} statusBarHeight={safeArea.top} onClose={() => setMenuOpen(false)}/>}
+  </>;
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, justifyContent: 'flex-end', overflow: 'hidden' },
-  rootAboveBanner: { zIndex: horizonLayout.conversationMenu.layer },
   layer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   viewport: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   conversation: { position: 'absolute', top: 0, left: metrics.conversationSideInset, right: metrics.conversationSideInset, bottom: 0 },

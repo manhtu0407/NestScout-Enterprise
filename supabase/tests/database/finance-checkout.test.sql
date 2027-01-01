@@ -104,6 +104,9 @@ reset role;
 set local role authenticated;
 select public.finance_test_actor(1);
 select is(public.finance_checkout_read('99500000-0000-4000-8000-000000000001')->>'payable', '380000', 'promotion is reserved before accepting payment');
+select is(public.finance_checkout_read('99500000-0000-4000-8000-000000000001')->>'order_reference',
+  (select r.order_reference from public.service_requests r join public.service_jobs j on j.request_id = r.id where j.id = '99500000-0000-4000-8000-000000000001'),
+  'the checkout names the order by the reference its request was sent with');
 select is(public.finance_confirm_direct('99500000-0000-4000-8000-000000000001',
   current_setting('test.finance_reference')::uuid, 380000)->>'state', 'awaiting_payment', 'one confirmation does not mark paid');
 select public.finance_test_actor(4);

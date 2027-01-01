@@ -420,7 +420,7 @@ export const horizonLayout = {
       cardRadius: 28, cardPadding: 20, cardGap: 18, deltaHeight: 26, deltaRadius: 13, deltaPaddingHorizontal: 10, deltaSize: 12,
       segmentHeight: 38, segmentPadding: 4, segmentRadius: 19, segmentSize: 13, plotHeight: 156, axisWidth: 40, axisSize: 11, plotGap: 10, columnGap: 6, columnRadius: 10,
       growDuration: 320, growStagger: 28, fadeDuration: 220, fadeOffset: 8, pressScale: 0.9,
-      statGap: 10, statPadding: 12, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 22, stateWidth: 92, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
+      statGap: 10, statPadding: 12, statPaddingHorizontal: 6, statRadius: 16, statLabelSize: 11, statValueSize: 15, sectionGap: 28, payoutAmountSize: 22, stateWidth: 92, stateHeight: 24, stateRadius: 12, statePaddingHorizontal: 10, stateSize: 12,
     },
     supportScreens: {
       paddingHorizontal: 22, edgeFadeLength: 20, backMarginTop: 14, backMarginLeft: -3, titleSize: 24, titleLineHeight: 30, headerGap: 12, subtitleInset: 53, titleWeight: '600', titleMarginBottom: 4,
@@ -531,7 +531,7 @@ export const horizonLayout = {
       detailLabelSize: 12, detailLabelLineHeight: 17,
       taskRowGap: 10, taskInset: 12, taskRadius: 16, taskArt: 28, taskTitleSize: 14, taskTitleLineHeight: 18, taskTitleWeight: '600', taskStatusSize: 12, taskStatusLineHeight: 16,
       declineHeight: 44, declineSize: 14, declineWeight: '500', incompleteSize: 12, incompleteLineHeight: 16,
-      taskPaddingVertical: 7, taskMotion: { swapSpring: { stiffness: 420, damping: 36, mass: 0.8 }, swapShift: 3, swapScale: 0.94 },
+      taskPaddingVertical: 7, taskFoldFrom: 2, taskOutcomeMax: 48, taskMotion: { swapSpring: { stiffness: 420, damping: 36, mass: 0.8 }, swapShift: 3, swapScale: 0.94 },
     },
     kaelFailure: { gap: 10, rowGap: 8, icon: 16, iconStroke: 2.2, size: 14, line: 20, actionHeight: 36, actionRadius: 18, actionPadding: 16, actionSlop: 6, actionSize: 14, actionWeight: '600' },
     jobChange: { gap: 12, copyGap: 2, buttonGap: 8, leafSize: 52, leafRadius: 14, leafMonthSize: 12, leafMonthLine: 15, leafDaySize: 21, leafDayLine: 25, noteSize: 13, noteLine: 18, inputMin: 64 },
@@ -546,7 +546,7 @@ export const horizonLayout = {
     },
     ledger: { gap: 12, paddingVertical: 9, labelWidth: 96, labelSize: 13, valueSize: 14, line: 20 },
     kaelAttention: {
-      layer: 5, inset: 14, top: 4, radius: 20, paddingHorizontal: 14, paddingVertical: 12, gap: 10, copyGap: 2, iconSize: 17, iconStroke: 2.2,
+      layer: 5, inset: 14, top: 4, radius: 20, paddingHorizontal: 14, paddingVertical: 12, gap: 10, copyGap: 2,
       titleSize: 15, titleLine: 20, bodySize: 13, bodyLine: 18, titleWeight: '600',
       touch: 44, closeIcon: 17, closeTop: -12, closeRight: -12, actionOverhang: -10, countdownTick: 1000,
     },

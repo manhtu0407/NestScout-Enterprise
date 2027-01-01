@@ -18,6 +18,12 @@ test('earnings are read from the worker projection', async () => {
   expect(authenticatedRequest).toHaveBeenCalledWith('u1', 'rpc/worker_earnings', { method: 'POST', signal, body: '{}' });
 });
 
+test('a title the server cut at its limit ends on a whole word', async () => {
+  respond([{ ...row, title: 'Vệ sinh 2 máy lạnh Daikin 1 ngựa treo tường (máy phòng khách và máy còn lại), gồ' }]);
+  const [earning] = await readWorkerEarnings('u1', signal);
+  expect(earning?.title).toBe('Vệ sinh 2 máy lạnh Daikin 1 ngựa treo tường (máy phòng khách và máy còn lại)…');
+});
+
 test('an empty history reads as an empty list', async () => {
   respond([]);
   await expect(readWorkerEarnings('u1', signal)).resolves.toEqual([]);

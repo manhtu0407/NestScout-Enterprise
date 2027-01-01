@@ -30,7 +30,7 @@ from generate_series(1, 8) n;
 insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, version)
 select ('50000000-0000-4000-8000-00000000000' || n)::uuid, ('10000000-0000-4000-8000-00000000000' || n)::uuid,
   ('30000000-0000-4000-8000-00000000000' || n)::uuid, ('40000000-0000-4000-8000-00000000000' || n)::uuid,
-  '00000000-0000-4000-8000-0000000000b2', case when n in (1, 6, 7, 8) then 'assigned' else 'working' end, 1
+  '00000000-0000-4000-8000-0000000000b2', case when n in (1, 2, 6, 7, 8) then 'assigned' else 'working' end, 1
 from generate_series(1, 8) n;
 
 create function public.tst_ctx(p_actor uuid, p_mode text, p_n integer) returns jsonb language plpgsql as $$
@@ -445,6 +445,73 @@ select is((select count(*) from nestscout_private.kael_approvals where tool in (
   and owner_id = '00000000-0000-4000-8000-0000000000a1' and status = 'consumed' and outcome = 'succeeded')::integer, 3, 'Every allowed customer operation left a succeeded approval record');
 
 select is((select provolatile::text from pg_proc where oid = 'nestscout_private.kael_json_timestamptz(jsonb)'::regprocedure), 's', 'Timestamp parsing depends on session settings and is not declared immutable');
+
+insert into public.service_requests (id, owner_id, submission_key, description)
+select ('10000000-0000-4000-8000-0000000000' || n)::uuid, '00000000-0000-4000-8000-0000000000c3', ('20000000-0000-4000-8000-0000000000' || n)::uuid, 'Finished order fixture'
+from generate_series(91, 92) n;
+insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by)
+select ('30000000-0000-4000-8000-0000000000' || n)::uuid, ('10000000-0000-4000-8000-0000000000' || n)::uuid,
+  1, 'Original fixture scope', 100, 'VND', now() + interval '1 day', now(), '00000000-0000-4000-8000-0000000000c3'
+from generate_series(91, 92) n;
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at, state)
+select ('40000000-0000-4000-8000-0000000000' || n)::uuid, ('10000000-0000-4000-8000-0000000000' || n)::uuid,
+  ('30000000-0000-4000-8000-0000000000' || n)::uuid, '00000000-0000-4000-8000-0000000000b2', now() + interval '1 day', 'accepted'
+from generate_series(91, 92) n;
+insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, version)
+select ('50000000-0000-4000-8000-0000000000' || n)::uuid, ('10000000-0000-4000-8000-0000000000' || n)::uuid,
+  ('30000000-0000-4000-8000-0000000000' || n)::uuid, ('40000000-0000-4000-8000-0000000000' || n)::uuid,
+  '00000000-0000-4000-8000-0000000000b2', 'assigned', 1
+from generate_series(91, 92) n;
+create function public.tst_open(p_actor uuid, p_mode text, p_n integer, p_job integer) returns uuid language plpgsql as $$
+declare
+  v_ctx jsonb := public.tst_ctx(p_actor, p_mode, p_n);
+begin
+  if p_job is not null then
+    perform public.tst_propose(p_actor, v_ctx, 'job_change_request', jsonb_build_object('job_id', '50000000-0000-4000-8000-0000000000' || p_job,
+      'job_version', 1, 'kind', 'cancel', 'proposed_for', '', 'reason', 'Không cần nữa'), 'd');
+  end if;
+  perform public.kael_finish_run(p_actor, (v_ctx ->> 'run')::uuid, 'completed', 'Bạn xác nhận nhé', true, null, null, 0, 0, 1, null);
+  return (v_ctx ->> 'task')::uuid;
+end;
+$$;
+select set_config('test.unclear', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 96, 91)::text, true);
+update nestscout_private.kael_approvals set status = 'superseded' where task_id = current_setting('test.unclear')::uuid;
+select set_config('test.over', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 91, 91)::text, true);
+select set_config('test.overworker', public.tst_open('00000000-0000-4000-8000-0000000000b2', 'worker', 92, 91)::text, true);
+select set_config('test.earlier', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 97, 92)::text, true);
+select set_config('test.newer', public.tst_ctx('00000000-0000-4000-8000-0000000000c3', 'client', 93)::text, true);
+select is(public.tst_propose('00000000-0000-4000-8000-0000000000c3', current_setting('test.newer')::jsonb, 'job_change_request', jsonb_build_object('job_id',
+  '50000000-0000-4000-8000-000000000092', 'job_version', 1, 'kind', 'cancel', 'proposed_for', '', 'reason', 'Đổi ý'), 'd') #> '{closed,0}' ->> 'id',
+  current_setting('test.earlier'), 'A newer card names the older card for the same job that it closed');
+select is((select t.status || '/' || a.status from public.kael_tasks t join nestscout_private.kael_approvals a on a.task_id = t.id
+  where t.id = current_setting('test.earlier')::uuid), 'cancelled/superseded', 'The older card for the same job can no longer be confirmed');
+select public.kael_finish_run('00000000-0000-4000-8000-0000000000c3', (current_setting('test.newer')::jsonb ->> 'run')::uuid, 'completed', 'Bạn xác nhận nhé', true, null, null, 0, 0, 1, null);
+select set_config('test.other', current_setting('test.newer')::jsonb ->> 'task', true);
+select set_config('test.named', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 94, null)::text, true);
+select set_config('test.live', public.tst_open('00000000-0000-4000-8000-0000000000c3', 'client', 95, null)::text, true);
+select is((select count(*) from public.kael_tasks where id in (current_setting('test.over')::uuid, current_setting('test.overworker')::uuid,
+  current_setting('test.other')::uuid, current_setting('test.unclear')::uuid) and status = 'waiting_for_approval')::integer, 4, 'Four cards wait for an answer before the order ends');
+update public.kael_tasks set title = 'Phản hồi đơn ' || (select order_reference from public.service_jobs where id = '50000000-0000-4000-8000-000000000091'),
+  status = case id when current_setting('test.named')::uuid then 'paused' else 'running' end
+where id in (current_setting('test.named')::uuid, current_setting('test.live')::uuid);
+update public.kael_tasks set status = 'paused' where id = current_setting('test.unclear')::uuid;
+update nestscout_private.kael_approvals a set status = 'consumed', outcome = 'uncertain', decided_at = clock_timestamp(), effect_run_id = a.run_id, effect_task_version = 2
+where task_id = current_setting('test.unclear')::uuid;
+select set_config('test.overat', (select updated_at::text from public.kael_tasks where id = current_setting('test.over')::uuid), true);
+update public.service_jobs set stage = 'completed', version = version + 1 where id = '50000000-0000-4000-8000-000000000091';
+select is((select status from public.kael_tasks where id = current_setting('test.over')::uuid), 'cancelled', 'A customer card about a finished order is closed');
+select is((select status from public.kael_tasks where id = current_setting('test.overworker')::uuid), 'cancelled', 'A worker card about a finished order is closed');
+select is((select status from public.kael_tasks where id = current_setting('test.named')::uuid), 'cancelled', 'A paused task that names the finished order is closed');
+select is((select count(*) from nestscout_private.kael_approvals where task_id in (current_setting('test.over')::uuid, current_setting('test.overworker')::uuid) and status = 'superseded')::integer, 2,
+  'The cards of a finished order can no longer be confirmed');
+select is((select from_status || '>' || to_status || '@' || version from public.kael_task_events where task_id = current_setting('test.over')::uuid and event = 'order_ended'),
+  'waiting_for_approval>cancelled@3', 'Closing the task leaves an event');
+select is((select updated_at::text from public.kael_tasks where id = current_setting('test.over')::uuid), current_setting('test.overat'), 'Closing an old task does not move it to the top of the list');
+select is((select status from public.kael_tasks where id = current_setting('test.live')::uuid), 'running', 'A task Kael is carrying out is left alone');
+select is((select status from public.kael_tasks where id = current_setting('test.unclear')::uuid), 'paused', 'A task whose result is unknown is left for the check');
+select is((select status from public.kael_tasks where id = current_setting('test.other')::uuid), 'waiting_for_approval', 'A card about another order is left alone');
+delete from public.service_jobs where id = '50000000-0000-4000-8000-000000000092';
+select is((select status from public.kael_tasks where id = current_setting('test.other')::uuid), 'cancelled', 'A card about a visit that was called off is closed');
 
 select * from finish();
 rollback;

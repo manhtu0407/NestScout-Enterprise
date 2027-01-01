@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { KaelEvent, KaelTurnOutcome, KaelTurnRequest } from '@/features/shared';
 import { loadKaelConversation, streamKaelTurn, useGlassAccessibility } from '@/features/shared';
+import { horizonLayout } from '@/theme/layout';
 
 import { HorizonEntry, HorizonRoute } from './horizon-entry';
 import { useKaelAutonomy } from './kael-autonomy';
@@ -21,15 +23,28 @@ jest.mock('./device-push', () => ({
   useDevicePush: (_user: string, open: typeof mockTap) => { mockTap = open; },
 }));
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useFocusEffect: jest.requireActual<typeof import('react')>('react').useEffect }));
+const mockFocused = new Set<() => void | (() => void)>();
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush }),
+  useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(() => {
+    mockFocused.add(effect);
+    const leave = effect();
+    return () => {
+      mockFocused.delete(effect);
+      leave?.();
+    };
+  }, [effect]),
+}));
 const mockConsent = { status: 'ready', granted: true };
 const mockSetConsent = jest.fn();
 const mockMarkRequired = jest.fn();
 jest.mock('./use-ai-consent', () => ({ useAiConsent: () => ({ ...mockConsent, set: mockSetConsent, markRequired: mockMarkRequired }) }));
+let mockRequestsLoading = false;
+const mockRefreshRequests = jest.fn();
 jest.mock('./use-customer-data', () => ({
   useCustomerData: jest.fn(() => ({
     data: { requests: [], quotes: [], pinnedIds: new Set(), notifications: [], profile: null, avatar: null, activity: { jobs: [], submissions: [], cases: [], changes: [], reports: [], pauses: [] } },
-    status: 'ready', loaded: true, refresh: jest.fn(), togglePin: jest.fn(),
+    status: mockRequestsLoading ? 'loading' : 'ready', loaded: !mockRequestsLoading, refresh: mockRefreshRequests, togglePin: jest.fn(),
   })),
 }));
 jest.mock('./use-worker-data', () => ({
@@ -97,11 +112,55 @@ beforeEach(() => {
   mockLoad.mockResolvedValue({ conversationId: null, busy: false, messages: [], tasks: [], approvals: [] });
 });
 
+test('a first menu visit keeps the initial read and opens requests once the list is available', async () => {
+  mockRequestsLoading = true;
+  const view = await renderEntry();
+  try {
+    await fireEvent.press(await screen.findByLabelText('Mở menu', {}, { timeout: 6000 }));
+    expect(mockRefreshRequests).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Yêu cầu của tôi'));
+    expect(mockPush).not.toHaveBeenCalledWith('/requests');
+    mockRequestsLoading = false;
+    await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/requests'));
+  } finally {
+    mockRequestsLoading = false;
+    await view.unmount();
+  }
+});
+
 test('the arrival alert opens its specific customer request', async () => {
   const view = await renderEntry();
   try {
     await act(async () => mockTap('requests', 'focus-id'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/requests', params: { focus: 'focus-id' } });
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a message sent while Kael is replying stays in the box and the wait notice leaves with the reply', async () => {
+  jest.mocked(useGlassAccessibility).mockReturnValue({ reduceMotion: true, reduceTransparency: false, increaseContrast: false });
+  let finish: () => void = () => undefined;
+  mockStream.mockImplementationOnce((_user, _request, onEvent) => {
+    onEvent({ ...started, v: 1, run_id: runId, seq: 1 } as KaelEvent);
+    return new Promise<KaelTurnOutcome>(resolve => {
+      finish = () => {
+        const last = { type: 'run_completed' as const, text: 'Xong rồi.', v: 1 as const, run_id: runId, seq: 2 };
+        onEvent(last);
+        resolve({ kind: 'terminal', event: last });
+      };
+    });
+  });
+  const view = await renderEntry();
+  try {
+    await say('Máy lạnh nhà mình chảy nước');
+    await say('À, phòng khách nhé');
+    expect(screen.getByText('Kael đang trả lời. Đợi một chút nhé.')).toBeTruthy();
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByText('Kael đang trả lời. Đợi một chút nhé.')).toBeNull());
+    expect(screen.getByDisplayValue('À, phòng khách nhé')).toBeTruthy();
+    expect(mockStream).toHaveBeenCalledTimes(1);
   } finally {
     await view.unmount();
   }
@@ -122,13 +181,33 @@ test.each(['worker-offers', 'worker-notifications'])('a %s push waits for role v
   }
 });
 
-test('a pending confirmation shows the gray attention banner with the approval card and nothing is reported as sent', async () => {
+const drawnIn = (notice: string) => screen.getByTestId(notice).queryAll(node => node.type === 'RNSVGSvgView').map(node => {
+  let owner = node.parent;
+  while (owner !== null && owner.props.accessibilityLabel === undefined) owner = owner.parent;
+  return owner?.props.accessibilityLabel;
+});
+
+test('a pending confirmation shows the attention banner in words only, with the approval card, and nothing is reported as sent', async () => {
   script([started, task('waiting_for_approval'), approval, completed('Bạn xác nhận nhé.')]);
   await renderEntry();
   await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
   expect(screen.getByLabelText(/^Chờ bạn xác nhận\. Yêu cầu chưa gửi\. Trượt để xác nhận/)).toBeTruthy();
+  expect(drawnIn('kael-attention-notice')).toEqual([]);
   expect(screen.getByLabelText('Cần xác nhận: Gửi yêu cầu dịch vụ')).toBeTruthy();
   expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull();
+});
+
+test('the conversation menu opens above a waiting confirmation banner and drops back when it closes', async () => {
+  script([started, task('waiting_for_approval'), approval, completed('Bạn xác nhận nhé.')]);
+  await renderEntry();
+  await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
+  const pages = () => StyleSheet.flatten(screen.getByTestId('chat-pages').props.style).zIndex ?? 0;
+  expect(pages()).toBeLessThan(horizonLayout.kaelAttention.layer);
+  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
+  expect(screen.getByLabelText('Menu cuộc trò chuyện')).toBeTruthy();
+  expect(pages()).toBeGreaterThan(horizonLayout.kaelAttention.layer);
+  await fireEvent.press(screen.getByLabelText('Tùy chọn cuộc trò chuyện'));
+  expect(pages()).toBeLessThan(horizonLayout.kaelAttention.layer);
 });
 
 test('without AI sharing consent no card is shown and the message is not sent, pointing to Settings › Privacy', async () => {
@@ -206,6 +285,20 @@ test('run_completed without a verified submit event never produces the success b
   await say('Nhờ Kael tạo yêu cầu sửa vòi nước');
   await act(async () => { fireEvent(screen.getByLabelText('Xác nhận Gửi yêu cầu dịch vụ'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } }); });
   expect(screen.queryByText('Đã gửi yêu cầu')).toBeNull();
+});
+
+test('a card answered on another screen is gone when the customer comes back to the conversation', async () => {
+  script([started, task('waiting_for_approval'), approval, completed('Bạn xác nhận giúp mình.')]);
+  const view = await renderEntry();
+  try {
+    await say('Sửa vòi nước');
+    expect(await screen.findByText('Quận 7')).toBeOnTheScreen();
+    mockLoad.mockResolvedValue({ conversationId: conversation, busy: false, messages: [], tasks: [], approvals: [] });
+    await act(async () => { mockFocused.forEach(effect => effect()); });
+    expect(screen.queryByText('Quận 7')).not.toBeOnTheScreen();
+  } finally {
+    await view.unmount();
+  }
 });
 
 test('an uncertain submission asks for a check of the same request instead of reporting success', async () => {
@@ -290,6 +383,7 @@ test('an account notice pushes the conversation down by its measured height, whi
   try {
     await fireEvent(screen.getByTestId('horizon-account-notice'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 56 } } });
     expect(home.mock.lastCall?.[0].topInset).toBe(56);
+    expect(drawnIn('horizon-account-notice')).toEqual(['Đóng thông báo']);
     mockAccess.notice = null;
     await view.rerender(<SafeAreaProvider initialMetrics={metrics}><HorizonEntry/></SafeAreaProvider>);
     expect(home.mock.lastCall?.[0].topInset).toBe(56);

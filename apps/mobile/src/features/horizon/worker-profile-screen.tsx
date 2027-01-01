@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 
 import { Icon, PressScale, type WorkerQualificationRecord, SwipeView } from '@/features/shared';
+import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -228,6 +229,7 @@ function coverageKey(radiusKm: number, serviceIds: readonly string[]): string {
 }
 
 function AreasTab({ userId, profile, busy, error, run, onCreate }: AreasTabProps) {
+  const localize = useLocalizedCopy();
   const [pending, setPending] = useState<{ coverage: Coverage; base: string } | null>(null);
   const [askingOther, setAskingOther] = useState(false);
 
@@ -277,7 +279,7 @@ function AreasTab({ userId, profile, busy, error, run, onCreate }: AreasTabProps
         </SupportCard>
         {askingOther ? <WorkerOtherServiceCheck busy={busy} onConfirm={() => void confirmOther()} onCancel={() => setAskingOther(false)} /> : null}
         <Problem message={error} />
-        <Text style={[styles.footnote, styles.footnoteLeft]}>Lựa chọn được lưu vào hồ sơ. Việc mới chỉ gửi tới bạn khi hệ thống ghép việc hoạt động; hiện chưa có ghép việc tự động.</Text>
+        <Text style={[styles.footnote, styles.footnoteLeft]}>{localize('Khi đổi dịch vụ, bạn có thể cần gửi lại hồ sơ để xét duyệt. Khi bạn bật nhận việc, NestScout có thể mời bạn sau khi khách đồng ý giá.', 'Changing services may require resubmitting your profile for review. When you turn on job intake, NestScout can invite you after the customer accepts the price.')}</Text>
       </SupportSection>
     </>
   );

@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Animated } from 'react-native';
 
+import { defaultPreferences } from '@/lib/preferences';
+import { PreferencesProvider } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 
 import { SignInGate, type SignInGateProps } from './sign-in-gate';
@@ -69,6 +71,15 @@ describe('sign-in gate phone step', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Tạo tài khoản bằng Email' }));
     expect(onSocialSignIn.mock.calls).toEqual([['google'], ['apple']]);
     expect(onEmailSignUp).toHaveBeenCalledTimes(1);
+  });
+
+  test('names every sign-in method in English when English is chosen', async () => {
+    await render(<PreferencesProvider store={{ load: async () => ({ ...defaultPreferences, language: 'en' }), save: async () => undefined }}>
+      <SignInGate {...base} onEmailSignUp={jest.fn()} />
+    </PreferencesProvider>);
+    expect(await screen.findByRole('button', { name: 'Continue with Google' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue with Apple' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create an account with email' })).toBeTruthy();
   });
 });
 

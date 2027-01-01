@@ -2,7 +2,7 @@ import { useLocalizedCopy } from '@/lib/preferences-provider';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Badge, Icon, hasCommercialQuoteTerms, isDefinitiveFailure, isFixtureBasis, PressScale } from '@/features/shared';
+import { Badge, Icon, hasCommercialQuoteTerms, isDefinitiveFailure, isFixtureBasis, isOpenPriceBasis, isStaffBasis, PressScale } from '@/features/shared';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
@@ -17,6 +17,8 @@ const metrics = horizonLayout.supportScreens;
 const colors = horizonColors.supportScreens;
 
 type Decision = Exclude<QuoteStatus, 'pending'>;
+
+type Localize = ReturnType<typeof useLocalizedCopy>;
 
 type Props = { items?: readonly QuoteItem[]; onBack: () => void; onAskKael?: (quote: QuoteItem) => void; onDecide?: (quote: QuoteItem, status: Decision) => Promise<void> };
 
@@ -54,7 +56,7 @@ export function QuotesScreen({ items = [], onBack, onAskKael, onDecide }: Props)
       return;
     }
     if (status === 'accepted' && !hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified)) {
-      setFailure({ id, message: acceptanceUnavailableMessage(quote.basis) });
+      setFailure({ id, message: acceptanceUnavailableMessage(quote.basis, localize) });
       return;
     }
     setBusyId(id);
@@ -114,9 +116,12 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
   const localize = useLocalizedCopy();
   const { quote, status, earlier } = entry;
   const recognised = isFixtureBasis(quote.basis);
-  const verified = hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified);
+  const fromKael = quote.basis === 'kael_evidence';
+  const fromStaff = isStaffBasis(quote.basis);
+  const lapsed = isOpenPriceBasis(quote.basis) && (status === 'rejected' || (status === 'pending' && quote.expired));
+  const verified = !lapsed && (hasCommercialQuoteTerms(quote.basis, quote.productionPriceVerified) || (isOpenPriceBasis(quote.basis) && status === 'accepted'));
   const amount = formatMoney(quote.amountMinor, quote.currency);
-  const version = localize(`Phiên bản ${quote.version}`, `Version ${quote.version}`);
+  const version = localize(`Phiên bản ${quote.version}`, `Version ${quote.version}`) + (fromStaff ? ` · ${localize('NestScout báo giá', 'Quoted by NestScout')}` : '');
   return (
     <View style={styles.card}>
       <View style={styles.heading}>
@@ -130,8 +135,8 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
       {verified
         ? <Text accessibilityLabel={localize(`Giá báo ${amount}`, "Quoted price: " + (amount))} style={styles.amount}>{amount}</Text>
         : <View style={styles.heading}>
-          <Text style={styles.noPrice}>{localize("Chưa có giá chính thức", "No verified price yet")}</Text>
-          {step === 'review' ? null : <Text style={styles.meta}>{recognised ? localize('Báo giá thử nghiệm.', "Test quote.") : quote.basis === 'kael_evidence' && status === 'pending' && !quote.expired ? localize('Đề xuất của Kael cần thợ xác nhận phạm vi và giá.', "A professional must confirm the scope and price of Kael’s proposal.") : localize('Chưa xác minh nguồn giá của báo giá này.', "The source of this quote’s price has not been verified.")}</Text>}
+          <Text style={styles.noPrice}>{lapsed ? localize("Giá không còn hiệu lực", "This price is no longer valid") : localize("Chưa có giá chính thức", "No verified price yet")}</Text>
+          {step === 'review' || lapsed ? null : <Text style={styles.meta}>{recognised ? localize('Báo giá thử nghiệm.', "Test quote.") : fromKael ? kaelPriceLocked(localize) : localize('Chưa xác minh nguồn giá của báo giá này.', "The source of this quote’s price has not been verified.")}</Text>}
         </View>}
       <View>
         <LedgerRow label={localize("Báo giá gồm", "Includes")} value={quote.scope} />
@@ -141,8 +146,9 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
       {failure ? <Text accessibilityLiveRegion="polite" style={[styles.changeNote, styles.failure]}>{failure}</Text> : null}
       {!canDecide && status === 'pending' ? <Text style={styles.changeNote}>{localize("Chưa cập nhật được. Mở lại mục này nhé.", "Not updated. Reopen this section.")}</Text> : null}
       {status === 'accepted' ? <Text style={styles.changeNote}>{localize("Chấp nhận báo giá chưa thu tiền. Xem trạng thái yêu cầu để biết bước tiếp theo.", "Accepting a quote does not charge you. Check the request to see the next matching step.")}</Text> : null}
-      {status === 'pending' && quote.expired && onAskKael ? (
-        <PressScale accessibilityRole="button" accessibilityLabel={localize("Hỏi Kael về báo giá đã hết hạn", "Ask Kael about the expired quote")} onPress={() => onAskKael(quote)} style={supportStyles.secondary}>
+      {lapsed && fromStaff ? <Text style={styles.changeNote}>{localize("Nhân viên NestScout sẽ xem lại yêu cầu này. Khi có giá mới, bạn nhận được thông báo.", "NestScout staff will review this request. You’ll be notified when there is a new price.")}</Text> : null}
+      {!fromStaff && (lapsed || (status === 'pending' && quote.expired)) && onAskKael ? (
+        <PressScale accessibilityRole="button" accessibilityLabel={status === 'rejected' ? localize("Hỏi Kael về giá khác cho báo giá đã từ chối", "Ask Kael for another price instead of the declined one") : localize("Hỏi Kael về báo giá đã hết hạn", "Ask Kael about the expired quote")} onPress={() => onAskKael(quote)} style={supportStyles.secondary}>
           <Text style={supportStyles.secondaryLabel}>{localize("Hỏi Kael về báo giá mới", "Ask Kael about a new quote")}</Text>
         </PressScale>
       ) : null}
@@ -177,13 +183,13 @@ function QuoteCard({ entry, step, busy, canDecide, failure, onStep, onDecide, on
           {verified ? <Text style={styles.consentTitle}>{localize("Trước khi chấp nhận", "Before accepting")}</Text> : null}
           {verified ? (
             <>
-              <Text style={styles.consentLine}>Bạn đồng ý với phạm vi và số tiền {amount} ở trên.</Text>
+              <Text style={styles.consentLine}>{localize(`Bạn đồng ý với phạm vi và số tiền ${amount} ở trên.`, `You agree to the scope and the amount of ${amount} above.`)}</Text>
               <Text style={styles.consentLine}>{localize("Chấp nhận chưa thu tiền. Chỉ khoản đã xác minh mới được ghi nhận.", "Accepting does not charge you. Only verified payments are recorded.")}</Text>
-              <Text style={styles.consentLine}>{localize("Chưa có thợ được giao. Việc ghép thợ theo trạng thái yêu cầu.", "A professional has not been assigned yet. Check the request for matching updates.")}</Text>
+              <Text style={styles.consentLine}>{localize("Bạn chốt giá rồi hệ thống mới tìm thợ. Có thợ xác nhận thì yêu cầu mới được giao.", "The search for a professional starts after you accept. The job is assigned once a professional confirms.")}</Text>
               {canDecide ? <SlideToConfirm label={localize("Trượt để chấp nhận", "Slide to accept")} accessibilityLabel={localize(`Xác nhận chấp nhận báo giá ${amount}`, "Confirm acceptance of quote for " + (amount))} disabled={busy} onConfirm={() => onDecide(quote.id, 'accepted')} /> : null}
             </>
           ) : <>
-            <AcceptanceLock reason={acceptanceUnavailableMessage(quote.basis)} />
+            <AcceptanceLock reason={acceptanceUnavailableMessage(quote.basis, localize)} />
             {onAskKael ? (
               <PressScale accessibilityRole="button" accessibilityLabel={localize("Hỏi Kael về giá chính thức của báo giá này", "Ask Kael for a verified price for this quote")} onPress={() => onAskKael(quote)} style={supportStyles.primary}>
                 <Text style={supportStyles.primaryLabel}>{localize("Hỏi Kael về giá chính thức", "Ask Kael for a verified price")}</Text>
@@ -212,8 +218,12 @@ function AcceptanceLock({ reason }: { reason: string }) {
   );
 }
 
-function acceptanceUnavailableMessage(basis: string): string {
-  return isFixtureBasis(basis)
+function kaelPriceLocked(localize: Localize): string {
+  return localize('Bật “Chia sẻ dữ liệu với Kael” trong Cài đặt › Quyền riêng tư để chấp nhận giá này.', 'Turn on “Share data with Kael” in Settings › Privacy to accept this price.');
+}
+
+function acceptanceUnavailableMessage(basis: string, localize: Localize): string {
+  return basis === 'kael_evidence' ? kaelPriceLocked(localize) : isFixtureBasis(basis)
     ? 'Báo giá thử, chưa thể chấp nhận. Chỉ chấp nhận khi có giá chính thức đã xác minh.'
     : 'Chưa thể chấp nhận vì giá này chưa được xác minh là giá chính thức.';
 }

@@ -889,14 +889,14 @@ isOneToOne: false
                   ]
                 },"service_requests": {
                   Row: {
-                    "area_code": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"owner_id": string,"photo_note": string,"photos_locked": boolean,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
+                    "area_code": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"description": string,"id": string,"location": string,"order_reference": string,"owner_id": string,"photo_note": string,"photos_locked": boolean,"preferred_visit_at": string | null,"service_id": string | null,"submission_key": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description": string,"id"?: string,"location"?: string,"order_reference": string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key": string
                   }
                   Update: {
-                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
+                    "area_code"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"description"?: string,"id"?: string,"location"?: string,"order_reference"?: string,"owner_id"?: string,"photo_note"?: string,"photos_locked"?: boolean,"preferred_visit_at"?: string | null,"service_id"?: string | null,"submission_key"?: string
                   }
                   Relationships: [
                     {
@@ -1178,6 +1178,9 @@ isOneToOne: false
 "admin_finance_withdrawals":
 { Args: { "p_request"?: string }; Returns: Json
                            },
+"admin_issue_quote":
+{ Args: { "p_amount_minor": number,"p_key": string,"p_request": string,"p_scope": string,"p_valid_hours": number }; Returns: string
+                           },
 "admin_journey_events":
 { Args: { "p_offset": number,"p_request": string }; Returns: Json
                            },
@@ -1191,6 +1194,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "admin_quality_review":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_quote_queue":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "admin_support":
@@ -1255,6 +1261,9 @@ isOneToOne: false
                            },
 "community_create_post":
 { Args: { "p_body": string,"p_idempotency_key": string,"p_media_paths"?: (string)[],"p_post_id": string,"p_topic": string,"p_topic_label"?: string }; Returns: string
+                           },
+"community_delete_post":
+{ Args: { "p_post_id": string }; Returns: boolean
                            },
 "community_feed":
 { Args: { "p_before"?: string,"p_following_only"?: boolean,"p_limit"?: number,"p_topic"?: string }; Returns: Json
@@ -1344,6 +1353,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "finance_checkout_basis":
+{ Args: { "p_actor": string,"p_job": string }; Returns: Json
+                           },
+"finance_checkout_preview":
 { Args: { "p_actor": string,"p_job": string }; Returns: Json
                            },
 "finance_checkout_read":
@@ -1607,9 +1619,6 @@ isOneToOne: false
                            },
 "kael_read_context":
 { Args: { "p_kind": string,"p_resource_id": string }; Returns: Json
-                           },
-"kael_read_quote_counter":
-{ Args: { "p_actor": string,"p_run_id": string,"p_task_id": string }; Returns: Json
                            },
 "kael_record_tool":
 { Args: { "p_actor": string,"p_call_id": string,"p_error": string,"p_fingerprint": string,"p_outcome": string,"p_run_id": string,"p_side_effect": string,"p_task_id": string,"p_tool": string }; Returns: boolean
@@ -1941,9 +1950,6 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "job_id": string,"note": string,"submitted_from_version": number
             }[]
-                           },
-"worker_counter_quote_scope":
-{ Args: { "p_amount_minor": number,"p_quote_id": string,"p_reason": string,"p_version": number }; Returns: Json
                            },
 "worker_decide_quote_scope":
 { Args: { "p_agreed": boolean,"p_quote_id": string,"p_version": number }; Returns: Json

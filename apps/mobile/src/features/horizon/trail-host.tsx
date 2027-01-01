@@ -41,6 +41,11 @@ export function trailRoleOf({ phase, identity }: Pick<ReturnType<typeof useAcces
   return identity === 'verified' && (phase === 'client' || phase === 'worker') ? phase : null;
 }
 
+function sameHome(a: HomeState, b: HomeState): boolean {
+  return a.place === b.place && (a.facts === b.facts || (a.facts !== null && b.facts !== null
+    && a.facts.consentNeeded === b.facts.consentNeeded && a.facts.profileMissing === b.facts.profileMissing));
+}
+
 export function TrailHost({ children }: { children: ReactNode }) {
   const access = useAccess();
   const router = useRouter();
@@ -52,7 +57,7 @@ export function TrailHost({ children }: { children: ReactNode }) {
   const atHome = pathname === '/';
 
   const link = useMemo<TrailHomeLink>(() => ({
-    report: setHome,
+    report: next => setHome(now => sameHome(now, next) ? now : next),
     offer: next => {
       doors.current = next;
       return () => { if (doors.current === next) doors.current = null; };

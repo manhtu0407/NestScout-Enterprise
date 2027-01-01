@@ -68,6 +68,17 @@ test('a fixture invitation withholds its price, offers no way to quote and canno
   expect(screen.getByLabelText('Đã nhận, 2')).toBeTruthy();
 });
 
+test('the complete accepted scope is readable before taking a staff-priced job', async () => {
+  const acceptedScope = 'Chỉ kiểm tra, không gồm sửa chữa hoặc linh kiện.';
+  const jobs = sampleWorkerJobs.filter(job => job.stage === 'offer').slice(0, 1)
+    .map(job => ({ ...job, priceBasis: 'staff_quote', productionPriceVerified: true, acceptedScope, preferredVisitLabel: '18:00, 02/01' }));
+  await render(<WorkerJobsScreen initialStage="offer" jobs={jobs} perform={jest.fn()} onBack={jest.fn()} />);
+  expect(screen.getByText(acceptedScope).props.numberOfLines).toBeUndefined();
+  expect(screen.getByText('Mô tả ban đầu')).toBeTruthy();
+  expect(screen.getByText(/18:00, 02\/01/)).toBeTruthy();
+  expect(screen.getByLabelText(`Nhận việc ${offerJob}`)).toBeTruthy();
+});
+
 test('declining an invitation removes it from the list', async () => {
   await render(<SampleWorkerJobsScreen initialStage="offer" onBack={jest.fn()} />);
   await fireEvent.press(screen.getByLabelText(`Từ chối ${offerJob}`));
@@ -139,6 +150,8 @@ test('submitting the work needs a description and then waits for the customer', 
 test('a correction request shows the customer note and can be resubmitted', async () => {
   await render(<SampleWorkerJobsScreen initialStage="review" onBack={jest.fn()} />);
   expect(screen.getByText(/Khách nhờ chụp thêm ảnh dàn lạnh/)).toBeTruthy();
+  expect(screen.getByText('Quận 7, TP. Hồ Chí Minh')).toBeTruthy();
+  expect(screen.getByText('Anh Dũng')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText(`Nộp lại ${correctionJob}`));
   await fireEvent.changeText(screen.getByLabelText('Kết quả công việc'), 'Đã chụp thêm ảnh dàn lạnh');
   await fireEvent.press(screen.getByLabelText('Gửi: Mô tả công việc đã làm'));
@@ -235,6 +248,20 @@ test('sample finished work says it is sample and that no real payment exists yet
   await render(<SampleWorkerJobsScreen initialStage="done" onBack={jest.fn()} />);
   expect(screen.getByText(/Dữ liệu mẫu/)).toBeTruthy();
   expect(screen.getAllByText('Tiền đã về chưa? Xem ở Rút tiền.')).toHaveLength(1);
+});
+
+test('a finished job keeps its visit record and its payment as two separate blocks', async () => {
+  const complaints = jest.spyOn(console, 'error').mockImplementation(() => {});
+  await render(<WorkerJobsScreen initialStage="done" jobs={sampleWorkerJobs} perform={jest.fn()} onBack={jest.fn()} financeEnabled jobChanges={{ userId: 'worker-1', api: { read: jest.fn(), request: jest.fn(), decide: jest.fn() } }} />);
+  expect(complaints.mock.calls.filter(([message]) => String(message).includes('two children with the same key'))).toEqual([]);
+  complaints.mockRestore();
+});
+
+test('the payout hint on finished work opens the payout page', async () => {
+  const onOpenPayout = jest.fn();
+  await render(<WorkerJobsScreen initialStage="done" jobs={sampleWorkerJobs} perform={jest.fn()} onBack={jest.fn()} onOpenPayout={onOpenPayout} />);
+  await fireEvent.press(screen.getByLabelText('Xem ở Rút tiền'));
+  expect(onOpenPayout).toHaveBeenCalledTimes(1);
 });
 
 test('a worker who has not arrived can step back from a job and give a reason', async () => {

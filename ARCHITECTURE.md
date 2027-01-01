@@ -1,6 +1,6 @@
 # NestScout Technical Architecture
 
-Source snapshot reviewed: `main` at `8e113e9` (14 November 2026). This document describes repository code and database contracts. Source presence and local tests do not prove native-device behavior, hosted configuration or a complete live service.
+Source snapshot reviewed: `main` at `8e113e9` (14 November 2026). This document describes repository code and database contracts. Source presence and local tests do not prove native-device behavior, hosted configuration or a complete live service. The Kael sections were reviewed again on 28 December 2026, after the TypeScript runtime was replaced by Rust.
 
 ## State labels
 
@@ -19,14 +19,14 @@ flowchart LR
     app --> api[PostgREST and RPC<br/>authenticated user token]
     api --> db[(PostgreSQL<br/>RLS, migrations and RPC)]
     app --> storage[Supabase Storage]
-    app --> kaelEdge[kael Edge Function<br/>Deno adapter and TypeScript gateway]
+    app --> kaelEdge[kael Edge Function<br/>Deno adapter]
 
-    kaelEdge -->|When KAEL_DURABLE_URL is configured| rust[kael-durable<br/>Rust agent runtime]
-    kaelEdge -->|When the request remains on the legacy path| legacy[TypeScript Kael runtime]
-    rust --> providers[Configured AI providers]
-    legacy --> providers
-    rust --> backend[Supabase Auth, REST and named RPCs]
-    legacy --> backend
+    kaelEdge --> core[Kael Core<br/>Rust gateway and agent runtime in WebAssembly]
+    core -.->|Only when KAEL_DURABLE_URL is configured| durable[kael-durable<br/>separate Rust process]
+    core --> providers[Configured AI providers]
+    durable --> providers
+    core --> backend[Supabase Auth, REST and named RPCs]
+    durable --> backend
     backend --> db
 
 ```
@@ -42,8 +42,9 @@ The application has no separate general-purpose NestScout REST server. The mobil
 | **Customer and Worker access** | Customer and Worker are presentation modes on an account; the internal Kael/API mode string `client` corresponds to Customer. Worker mode requires a verified identity and an active, account-owned `worker_access_grants` row. Selecting Worker in the UI is not authorization. |
 | **Data and API** | The mobile app uses the Supabase JavaScript client and authenticated REST/RPC helpers. PostgreSQL migrations define tables, Row Level Security and guarded functions. Generated types live in `supabase/database.types.ts`. |
 | **Files and notifications** | Supabase Storage holds supported user files such as request photos. Database-backed notification records use an outbox/dispatch flow; `push-dispatch` processes delivery and `send-sms-hook` is the Auth SMS hook boundary. |
-| **Kael entry point** | `supabase/functions/kael/index.ts` is a thin Deno adapter around the TypeScript gateway in `services/kael-core/src`. The gateway verifies the caller and can proxy a turn to the Rust runtime. |
-| **Kael durable runtime** | `services/kael-core/durable` contains the Rust `kael-durable` process. It verifies user tokens, holds database-backed run leases, streams events and keeps a local SQLite journal/event log. The Edge gateway uses it when `KAEL_DURABLE_URL` is configured; the TypeScript runtime remains as a compatibility path. |
+| **Kael entry point** | `supabase/functions/kael/index.ts` is a thin Deno adapter. It loads the Rust module `edge_vision.wasm` and passes requests, environment values and one read-only reservation lookup to it. `services/kael-core/src/gateway.ts` performs the network, clock and stream commands the module asks for and holds no Kael logic; `services/kael-core/src/local.ts` loads the same module for the Node tests and scripts. |
+| **Kael Core** | `services/kael-core/edge_vision` is the Rust runtime that serves every Kael turn inside the Edge Function. Its gateway verifies the caller, validates the request and starts or replays the run; the same module owns the prompt, tool registry and policy, approvals, task state, provider adapters, market prices and image checks. It shares business rules with the durable crate. |
+| **Kael durable process** | `services/kael-core/durable` contains the shared Rust rules and the separate `kael-durable` process. It verifies user tokens, holds database-backed run leases, streams events and keeps a local SQLite journal/event log. The Rust gateway proxies a turn to it only when `KAEL_DURABLE_URL` is configured. |
 
 ## API boundaries
 
@@ -76,17 +77,18 @@ There are two separate session concepts:
 - **App session:** Supabase Auth identity and tokens, persisted through the mobile storage adapter. A stored session is re-verified before protected Customer or Worker routes are considered authenticated.
 - **Kael conversation:** account-owned conversation, message, run, task and approval state in PostgreSQL. Conversations are restored by account and mode. Request IDs support replay-safe turns; runs use ordered events, and approvals are tied to the exact proposed action.
 
-The Rust durable path also uses a local SQLite journal and database lease state to recover or reconnect to an interrupted run. The TypeScript runtime shares the same Supabase-facing conversation and service contracts.
+The separate durable process also uses a local SQLite journal and database lease state to recover or reconnect to an interrupted run. Kael Core in the Edge Function shares the same Supabase-facing conversation and service contracts.
 
 ## Kael agent runtime
 
-Kael conversations enter through the Supabase Edge Function. The Deno entry file delegates to the TypeScript gateway, which keeps the public request boundary, verifies the caller and selects a runtime path.
+Kael conversations enter through the Supabase Edge Function. The Deno entry file hands each request to the Rust module, whose gateway keeps the public request boundary, verifies the caller and selects a runtime path.
 
-- **Legacy TypeScript path:** the existing Kael Core in services/kael-core/src contains the gateway, tool policy, provider adapters and compatibility runtime. It remains supported.
-- **Rust durable path:** services/kael-core/durable contains kael-durable, a separate process with database-backed run leases, a SQLite journal and event log, and a newline-delimited event stream. The Edge gateway can proxy turns to it when KAEL_DURABLE_URL is configured.
+- **Edge path:** services/kael-core/edge_vision contains the gateway, agent loop, tool policy, approvals and provider adapters. It is built to supabase/functions/kael/edge_vision.wasm with `npm run build:kael-edge-vision` and is the default route.
+- **Durable path:** services/kael-core/durable contains kael-durable, a separate process with database-backed run leases, a SQLite journal and event log, and a newline-delimited event stream. The gateway can proxy turns to it when KAEL_DURABLE_URL is configured.
+- **TypeScript adapters:** the three files named under Kael entry point only carry bytes between the host and the Rust module. New Kael logic belongs in Rust.
 - **Provider boundary:** provider keys stay on the server. Business context and approved service effects use the caller token so RLS and workflow authorization remain in force. Restricted server RPCs persist Kael-internal run and approval state.
 
-The source contains both paths and local runtime contracts. The presence of Rust code and the URL switch does not establish that a hosted durable process is running or that providers and complete hosted journeys have been verified.
+The source contains both paths and local runtime contracts. The presence of the durable crate and the URL switch does not establish that a hosted durable process is running or that providers and complete hosted journeys have been verified.
 
 ## Service workflows and data flow
 
@@ -121,7 +123,7 @@ sequenceDiagram
     actor User
     participant App as Mobile app
     participant Edge as kael Edge Function
-    participant Runtime as Rust durable or TypeScript legacy runtime
+    participant Runtime as Kael Core or durable Rust runtime
     participant DB as Supabase Auth and PostgreSQL
     participant Model as Configured AI provider
 
@@ -150,8 +152,8 @@ Kael tools are selected from a server registry and validated against the callerâ
 
 | State | Boundary |
 | --- | --- |
-| **Implemented** | Expo/React Native app; Auth and role-gated navigation; Customer and Worker service screens; Supabase migrations, RLS/RPC contracts and local tests; Kael chat/session persistence; fixture quote, offer and dispatch flows; Rust durable runtime source and local runtime contracts. |
-| **Legacy** | Existing TypeScript Kael Core and the Edge gateway path remain in the repository and are supported for compatibility. The Rust durable process is a separate runtime path, not evidence that the TypeScript path has been removed. |
+| **Implemented** | Expo/React Native app; Auth and role-gated navigation; Customer and Worker service screens; Supabase migrations, RLS/RPC contracts and local tests; Kael chat/session persistence; fixture quote, offer and dispatch flows; the Rust Kael Core served by the Edge Function; Rust durable runtime source and local runtime contracts. |
+| **Legacy** | The TypeScript Kael runtime has been removed. What remains in TypeScript is the Deno entry file, the host adapter and the loader for tests. |
 | **Planned** | A complete human service-operator interface and production service operation are not established. Local fixture operator functions and database queues exist, but the detailed workflow reference records no operator screen, commercial pricing model or real dispatch policy. |
 | **Unverified** | A live hosted Rust process and its `KAEL_DURABLE_URL` configuration; live provider quality and full hosted user journeys; real SMS delivery; native iOS build/device behavior; production Worker qualification, commercial Worker matching and real service fulfillment. |
 | **Not implemented** | Payment settlement and Worker payout processing. The earnings view reports accepted work value; it is not a payment balance or payout system. |

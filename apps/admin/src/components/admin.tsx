@@ -15,6 +15,7 @@ import { FinanceSummary, type FinanceSummaryData } from './finance-summary';
 import { FinanceLedger } from './finance-ledger';
 import { FinanceRefundReviews } from './finance-refund-reviews';
 import { FinanceCollectionReviews } from './finance-collection-reviews';
+import { QuoteQueue } from './quote-queue';
 import { Pagination, RecordDetails, Records, journeyColumns, supportColumns, workerColumns, type RecordRow } from './records';
 import { DashboardLayout, sections, type Section } from './tallie/dashboard-layout';
 import { RefreshCcw, SlidersHorizontal } from 'lucide-react';
@@ -166,6 +167,8 @@ function DashboardPage({ section, request, client, deny, revision, reload, searc
           <Metric section="hoa-hong" value={null} hint="Khoản thực nhận theo đơn" />
         </div>
       </section>}
+
+      {section === 'quy-trinh' && !request && <QuoteQueue client={client} revision={revision} reload={reload} deny={deny} />}
 
       {inactiveFinance ? <p className="rounded-xl border bg-card p-4" role="status">{inactiveFinance}</p>
         : section === 'hoa-hong' ? data?.finance ? <>

@@ -252,7 +252,7 @@ fn stream_log(
                 match serde_json::from_str::<Value>(line) {
                     Ok(mut event) => {
                         if event["type"] == "run_started" { event["replayed"] = json!(true); }
-                        crate::order_reference::redact_payload(&mut event);
+                        crate::order_reference::redact_payload(&mut event, &[]);
                         event.to_string()
                     }
                     _ => line.clone(),

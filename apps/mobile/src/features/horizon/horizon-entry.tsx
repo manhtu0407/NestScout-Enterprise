@@ -26,7 +26,7 @@ import { createComposerDrafts, emptyComposerDraft, isEmptyDraft } from './compos
 import type { ComposerDraft } from './composer-drafts';
 import { KaelHomeLoading } from './skeleton-layouts';
 import { Presence, useRetained } from './motion-presence';
-import { horizonColors, horizonColors as colors } from '@/theme/palette';
+import { horizonColors as colors } from '@/theme/palette';
 import { deriveKaelAttention } from './kael-attention';
 import type { KaelAttention } from './kael-attention';
 import { KaelAttentionCard, noticeSlot } from './kael-attention-card';
@@ -53,7 +53,7 @@ import { settingsStrings } from './settings-strings';
 import { useLocalizedCopy, usePreferences } from '@/lib/preferences-provider';
 import { consumeSidebarReturn, markSidebarReturn } from './sidebar-return';
 import { takeKaelHandoff } from './kael-handoff';
-import { guestSendNotice, planServiceEntry } from './service-entry';
+import { guestSendNotice, isServiceOpening, planServiceEntry, serviceEntryKeptNotice } from './service-entry';
 import { useTrailHome } from './trail-host';
 
 const isSettling = (phase: ReturnType<typeof useAccess>['phase']) => phase === 'bootstrapping' || phase === 'resolving';
@@ -61,9 +61,11 @@ const renderPending = (label: string) => <KaelHomeLoading label={label}/>;
 
 export function HorizonEntry() {
   const localize = useLocalizedCopy();
+  const { language } = usePreferences();
   const router = useRouter();
   const access = useAccess();
   const settling = isSettling(access.phase);
+  const [openingRequestsFor, setOpeningRequestsFor] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerDrag = useDrawerDrag(drawerOpen, setDrawerOpen);
   const [memoryScope, setMemoryScope] = useState<string | null>(null);
@@ -145,7 +147,6 @@ export function HorizonEntry() {
   const resolveCitations = useMemo(() => kaelUserId === null ? undefined : createCitationResolver(kaelUserId), [kaelUserId]);
   const sessions = useKaelSessions(kaelUserId, kaelMode, drawerOpen);
   const aiConsent = useAiConsent(kaelUserId);
-  const { language } = usePreferences();
   const consentStrings = settingsStrings(language);
   const trail = useTrail();
   const scope = kaelUserId === null ? null : `${kaelUserId}:${kaelMode}`;
@@ -208,8 +209,8 @@ export function HorizonEntry() {
     if ((worker.data.pending ?? []).includes('profile') && !worker.data.profile) return 'loading' as const;
     if ((worker.data.unavailable ?? []).includes('profile')) return 'unavailable' as const;
     const view = toWorkerProfileView(worker.data.profile, now);
-    return view === null ? null : { area: view.area, radiusKm: view.radiusKm, accepting: view.accepting, missing: view.missing };
-  }, [access.phase, now, worker.data.profile, worker.data.unavailable, worker.data.pending, worker.loaded, workerUserId]);
+    return view === null ? null : { area: view.area, radiusKm: view.radiusKm, accepting: view.accepting, missing: view.missing, workAvailable: worker.data.qualification?.work_available };
+  }, [access.phase, now, worker.data.profile, worker.data.qualification, worker.data.unavailable, worker.data.pending, worker.loaded, workerUserId]);
 
   const performWorkerProfile = worker.performProfile;
   const setAccepting = useCallback(async (accepting: boolean) => {
@@ -225,10 +226,10 @@ export function HorizonEntry() {
   const refreshWorker = worker.refresh;
   const openMenu = useCallback(() => {
     setNow(new Date());
-    refreshCustomer();
+    if (customer.status !== 'loading') refreshCustomer();
     refreshWorker();
     setDrawerOpen(true);
-  }, [refreshCustomer, refreshWorker]);
+  }, [customer.status, refreshCustomer, refreshWorker]);
 
   const changeDraftImages = useCallback((images: readonly ComposerImage[]) => {
     imagesRef.current = images;
@@ -241,19 +242,28 @@ export function HorizonEntry() {
   const openPrivacy = useCallback(() => router.push({ pathname: '/section', params: { id: 'security' } }), [router]);
   const [navTab, setNavTab] = useState<KaelNavTab>('chat');
   const [covered, setCovered] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   useFocusEffect(useCallback(() => {
     setNavTab('chat');
     setCovered(false);
+    foregroundRef.current();
     return () => setCovered(true);
   }, []));
   const openCommunity = useCallback(() => { setNavTab('community'); router.push('/community'); }, [router]);
   const openMe = useCallback(() => { setNavTab('me'); router.push('/me'); }, [router]);
   const [menuReturning, setMenuReturning] = useState(false);
   const newConversationRef = useRef<() => void>(() => undefined);
+  const lastPrefill = useRef<string | null>(null);
   const adoptPromptRef = useRef<(prompt: string, fresh: boolean) => void>(() => undefined);
   useEffect(() => {
     adoptPromptRef.current = (prompt, fresh) => {
-      const carried = !fresh || kael.conversationId === null ? inputRef.current : '';
+      const current = inputRef.current;
+      if (fresh && kael.conversationId === null && (imagesRef.current.length > 0 || (current.trim() !== '' && !isServiceOpening(current) && current !== lastPrefill.current))) {
+        setComposerError(serviceEntryKeptNotice[language]);
+        return;
+      }
+      lastPrefill.current = fresh ? prompt : null;
+      const carried = fresh ? '' : current;
       if (fresh) newConversationRef.current();
       const text = carried.trim() === '' ? prompt : `${carried.trimEnd()}\n\n${prompt}`;
       inputRef.current = text;
@@ -291,7 +301,7 @@ export function HorizonEntry() {
   useEffect(() => {
     applyServiceEntryRef.current = categoryId => {
       if (access.phase === 'worker') return;
-      const plan = planServiceEntry(categoryId, { text: inputRef.current, hasConversation: kael.conversationId !== null || kael.messages.length > 0, canParkDraft: kael.conversationId !== null });
+      const plan = planServiceEntry(categoryId, { text: inputRef.current, language, hasConversation: kael.conversationId !== null || kael.messages.length > 0, canParkDraft: kael.conversationId !== null });
       if (plan === null) return;
       if (plan.kind === 'keep') {
         setComposerError(plan.notice);
@@ -419,10 +429,11 @@ export function HorizonEntry() {
     setComposerError(null);
     return recoverKael();
   }, [aiConsentGranted, openPrivacy, recoverKael, refuseWithoutConsent, resumable]);
+  const stillReplying = localize('Kael đang trả lời. Đợi một chút nhé.', "Kael is still replying.");
   const sendMessage = useCallback((images: readonly ComposerImage[]) => {
     if (settling) return;
     if (!kaelAvailable) {
-      setComposerError(guestSendNotice);
+      setComposerError(guestSendNotice[language]);
       return;
     }
     if (kaelOpening !== null) {
@@ -430,7 +441,7 @@ export function HorizonEntry() {
       return;
     }
     if (kaelRunning) {
-      setComposerError(localize('Kael đang trả lời. Đợi một chút nhé.', "Kael is still replying."));
+      setComposerError(stillReplying);
       return;
     }
     if (!aiConsentGranted) {
@@ -464,7 +475,7 @@ export function HorizonEntry() {
       return;
     }
     deliver();
-  }, [accessUserId, aiConsentGranted, clearHorizonDraft, conversationKey, deliver, draftSync, kaelAvailable, kaelMode, kaelOpening, kaelRunning, localize, refuseWithoutConsent, scope, sendImageToKael, settling]);
+  }, [accessUserId, aiConsentGranted, clearHorizonDraft, conversationKey, deliver, draftSync, kaelAvailable, kaelMode, kaelOpening, kaelRunning, language, localize, refuseWithoutConsent, scope, sendImageToKael, settling, stillReplying]);
 
   const { photoRequest, uploadPhoto, answerPhotos } = kael;
   const photoBox = useMemo<PhotoBox | null>(() => photoRequest === null ? null : {
@@ -494,7 +505,26 @@ export function HorizonEntry() {
     );
   }, [customerUserId, router]);
 
+  const waitingForRequests = customer.status === 'loading' && !customer.requestsReady;
+  const canOpenRequests = drawerOpen && !covered && !access.pendingMode && customerUserId === openingRequestsFor;
+  if (openingRequestsFor !== null && !canOpenRequests) setOpeningRequestsFor(null);
+  useEffect(() => {
+    if (!canOpenRequests || openingRequestsFor === null) return;
+    const timer = setTimeout(() => {
+      setOpeningRequestsFor(null);
+      setDrawerOpen(false);
+      markSidebarReturn();
+      router.push('/requests');
+    }, waitingForRequests ? 5000 : 0);
+    return () => clearTimeout(timer);
+  }, [canOpenRequests, openingRequestsFor, router, waitingForRequests]);
+
   const navigate = useCallback((id: string) => {
+    if (id === 'requests' && drawerOpen && customerUserId && waitingForRequests) {
+      setOpeningRequestsFor(customerUserId);
+      return;
+    }
+    setOpeningRequestsFor(null);
     setDrawerOpen(false);
     if (id === 'home' || id === 'new') {
       newConversation();
@@ -503,7 +533,7 @@ export function HorizonEntry() {
     markSidebarReturn();
     if (id === 'requests') router.push('/requests');
     else router.push({ pathname: '/section', params: { id } });
-  }, [newConversation, router]);
+  }, [customerUserId, drawerOpen, newConversation, router, waitingForRequests]);
 
   const consentReady = aiConsent.status === 'ready';
   const trailFacts = useMemo<TrailFacts | null>(() => {
@@ -518,9 +548,19 @@ export function HorizonEntry() {
     : localize('Chưa xác minh được quyền Thợ.', "Professional access not verified.");
   const openFailed = kael.opening?.failed === true;
   const openingMessage = openFailed ? localize('Chưa mở được cuộc trò chuyện.', "Could not open this chat.") : null;
-  const noticeMessage = useRetained(accessMessage ?? dataNotice ?? openingMessage);
-  const dismissNotice = () => { access.dismissNotice(); setDataNotice(null); if (openFailed) newConversation(); };
-  const accountNoticeVisible = access.notice !== null || dataNotice !== null || openFailed;
+  const guestBlocked = access.phase === 'guest' && composerError === guestSendNotice[language];
+  const noticeMessage = useRetained(accessMessage ?? dataNotice ?? openingMessage ?? (guestBlocked ? composerError : null));
+  const dismissNotice = () => { access.dismissNotice(); setDataNotice(null); if (guestBlocked) setComposerError(null); if (openFailed) newConversation(); };
+  const accountNoticeVisible = access.notice !== null || dataNotice !== null || openFailed || guestBlocked;
+  const signIn = (mode: 'client' | 'worker') => {
+    kaelIntroSession.markPlayed();
+    draftSync.cancel();
+    access.prepareHorizonDraftTransfer({ text: inputRef.current, images: imagesRef.current });
+    access.setIntent(mode);
+    setDrawerOpen(false);
+    setComposerError(null);
+    router.push({ pathname: '/phone', params: { role: mode } });
+  };
   const attention = accountNoticeVisible ? null : deriveKaelAttention({ approvals, tasks: kael.tasks, running: kael.running, notice: kael.notice, receipt: kael.receipt, dismissedReceipt, now: clock });
   const onAttentionAction = (item: KaelAttention) => { if (item.kind === 'receipt') setDismissedReceipt(item.receiptId); };
 
@@ -531,30 +571,22 @@ export function HorizonEntry() {
         <Presence visible={accountNoticeVisible} style={noticeSlot.wrap} onExited={() => setNoticeHeight(0)}>
           <NoticeCard
             testID="horizon-account-notice"
-            icon="alert"
-            iconColor={horizonColors.kaelAttention.warnGlyph}
             body={noticeMessage ?? ''}
-            action={openFailed && access.notice === null && dataNotice === null ? { label: localize("Thử lại", "Try again"), accessibilityLabel: localize("Thử mở lại cuộc trò chuyện", "Try opening the conversation again"), onPress: kael.retryOpen } : null}
+            action={guestBlocked && !openFailed && access.notice === null && dataNotice === null ? { label: localize("Đăng nhập", "Sign in"), accessibilityLabel: localize("Đăng nhập với vai trò Khách hàng", "Sign in as a customer"), onPress: () => signIn('client') } : openFailed && access.notice === null && dataNotice === null ? { label: localize("Thử lại", "Try again"), accessibilityLabel: localize("Thử mở lại cuộc trò chuyện", "Try opening the conversation again"), onPress: kael.retryOpen } : null}
             close={{ label: localize("Đóng thông báo", "Dismiss notice"), onPress: dismissNotice }}
             onHeight={setNoticeHeight}
           />
         </Presence>
         <KaelAttentionCard attention={attention} onAction={onAttentionAction} onHeight={setAttentionHeight}/>
-        <SwipeView testID="chat-pages" style={styles.fill} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
-          <KaelHomeScreen settling={settling} covered={covered} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={composerError ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
+        <SwipeView testID="chat-pages" style={[styles.fill, optionsOpen && styles.aboveBanner]} onSwipeLeft={() => { handOffKaelTab('chat', 'community'); openCommunity(); }}>
+          <KaelHomeScreen settling={settling} covered={covered} onOptionsOpen={setOptionsOpen} sessionTitle={activeSessionTitle} resolveCitations={resolveCitations} autonomy={composerAutonomy} composerOpen={trail !== null && trail.place === 'home' && trail.view !== null} requestProgress={requestProgress} input={input} onInput={value => { inputRef.current = value; setInput(value); draftSync.schedule(access.userId, { text: value, images: imagesRef.current }); setComposerError(null); }} onSubmit={sendMessage} question={kael.question} photoBox={photoBox} suggestion={kael.suggestion} receipt={kael.receipt} opening={kaelOpening !== null && !kaelOpening.failed} onAnswer={sendText} onRate={kael.rate} onRegenerate={regenerate} onNew={newConversation} onMenu={openMenu} onMemory={scope === null ? undefined : () => setMemoryScope(scope)} messages={kael.messages} mediaOwnerId={kaelUserId} activity={kael.activity} steps={kael.steps} tasks={kael.tasks} approvals={kael.approvals} busy={kael.running} processingTaskId={kael.processingTaskId} topInset={attention !== null ? attentionHeight : noticeHeight} onDecide={kael.decide} composerError={(guestBlocked || composerError === stillReplying && !kaelRunning ? null : composerError) ?? (kaelOpening !== null && !kaelOpening.failed ? localize('Đang mở cuộc trò chuyện…', "Opening conversation…") : null)} failure={failure} onRecover={recover} onClearComposerError={() => setComposerError(null)} conversationKey={conversationKey} draftImages={draftImages} onDraftImagesChange={changeDraftImages} onCommunity={openCommunity} onMe={openMe} navTab={navTab}/>
         </SwipeView>
       </KeyboardAvoidingView>
     </SafeAreaView>
     {kaelUserId !== null && scope === memoryScope && <KaelMemorySettings key={scope} userId={kaelUserId} mode={kaelMode} onClose={() => setMemoryScope(null)}/>}
     <Sidebar visible={drawerOpen} drag={drawerDrag} onClose={() => setDrawerOpen(false)} onNavigate={navigate} onSelectService={openService} recentSessions={recentSessions} profileName={sidebarName} profileDetails={identity.details} profileAvatarUri={identity.avatar?.uri} profileAvatarHeaders={identity.avatar?.headers} badges={badges} workerProfile={workerProfile} inviteUserId={access.userId ?? undefined} onSetAccepting={setAccepting} activeSessionId={kael.conversationId ?? undefined} onOpenSession={openSession} sessionHandlers={sessionHandlers} sessionsStatus={sessions.status} sessionQuery={sessions.query} onSessionQuery={sessions.setQuery} archivedView={sessions.archived} onToggleArchivedView={() => sessions.setArchived(!sessions.archived)} onRetrySessions={sessions.reload} onRefreshSessions={sessions.reload} mode={access.phase === 'worker' ? 'worker' : access.phase === 'guest' ? 'guest' : 'client'} modePending={access.pendingMode === 'worker'} modeNotice={access.notice} onModeSelect={mode => {
-      if (access.phase === 'guest') {
-        kaelIntroSession.markPlayed();
-        draftSync.cancel();
-        access.prepareHorizonDraftTransfer({ text: inputRef.current, images: imagesRef.current });
-        access.setIntent(mode);
-        setDrawerOpen(false);
-        router.push({ pathname: '/phone', params: { role: mode } });
-      } else access.switchMode(mode);
+      if (access.phase === 'guest') signIn(mode);
+      else access.switchMode(mode);
     }} onModeCancel={access.cancelModeRequest} onDismissModeNotice={access.dismissNotice}/>
     <NotificationBanner notice={bannerNotice} onOpen={openBanner} onDismiss={dismissBanner} onHold={holdBanner}/>
     <TrailLayer place="home"/>
@@ -581,6 +613,7 @@ export function HorizonRoute() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   fill: { flex: 1 },
+  aboveBanner: { zIndex: horizonLayout.conversationMenu.layer },
   locked: { flex: 1, backgroundColor: colors.bg, padding: horizonLayout.horizonEntry.placeholderPadding, justifyContent: 'center' },
   lockedTitle: { fontSize: horizonLayout.horizonEntry.placeholderTitleFontSize, color: colors.label, fontWeight: horizonLayout.horizonEntry.placeholderTitleFontWeight },
   lockedBody: { color: colors.muted, marginTop: horizonLayout.horizonEntry.placeholderBodyMarginTop, fontSize: horizonLayout.horizonEntry.placeholderBodyFontSize, lineHeight: horizonLayout.horizonEntry.placeholderBodyLineHeight },

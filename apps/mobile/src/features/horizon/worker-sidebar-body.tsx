@@ -33,7 +33,7 @@ type Props = {
   recent?: ReactNode;
 };
 
-export type WorkerSidebarProfile = { area: string; radiusKm: number; accepting: boolean; missing: readonly WorkerMissingItem[] };
+export type WorkerSidebarProfile = { area: string; radiusKm: number; accepting: boolean; workAvailable?: boolean; missing: readonly WorkerMissingItem[] };
 
 export type WorkerSidebarState = WorkerSidebarProfile | null | 'loading' | 'unavailable';
 
@@ -110,13 +110,14 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
   const missingCount = loadedProfile === null ? 0 : loadedProfile.missing.filter(item => item !== 'identity').length;
   const requested = pending !== null && (saving || confirmed === pending.from) ? pending.value : null;
   const online = onlineOf(workerProfile, sampleOnline, requested);
+  const needsReview = !online && missingCount === 0 && loadedProfile?.workAvailable === false;
   const toggle = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (workerProfile === undefined) return setSampleOnline(value => !value);
     if (workerProfile === 'loading') return;
     if (workerProfile === 'unavailable') return onNavigate('worker-profile');
     if (workerProfile === null) return onNavigate('worker-profile');
-    if (!online && missingCount > 0) return onNavigate('worker-profile');
+    if (needsReview || (!online && missingCount > 0)) return onNavigate('worker-profile');
     if (saving || !onSetAccepting) return;
     setPending({ value: !online, from: online });
     setSaving(true);
@@ -137,7 +138,7 @@ export function WorkerSidebarBody({ lockupReplay = 0, onNavigate, onOpenAccount,
       </View>
     </View>
     <GuidedScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile, localize)} online={online} unavailable={workerProfile === 'unavailable'} loading={workerProfile === 'loading'} goHint={workerProfile === null ? localize('Chưa có hồ sơ nghề. Chạm để tạo hồ sơ', "No professional profile yet. Tap to create one.") : undefined} missingCount={missingCount} onToggle={toggle}/>
+      <Profile profileName={profileName} avatarUri={profileAvatarUri} avatarHeaders={profileAvatarHeaders} roleLine={roleLineFor(workerProfile, localize)} online={online} unavailable={workerProfile === 'unavailable'} loading={workerProfile === 'loading'} goHint={workerProfile === null ? localize('Chưa có hồ sơ nghề. Chạm để tạo hồ sơ', "No professional profile yet. Tap to create one.") : needsReview ? localize("Xem trạng thái xét duyệt", "Check profile review") : undefined} missingCount={missingCount} onToggle={toggle}/>
       <View style={styles.groups}>{workerSidebarGroups.map((group, index) => <Fragment key={group.title}>
         <CollapsibleGroup first={index === 0} title={localize(group.title, englishGroupTitles[group.title] ?? group.title)} expanded={openGroups.has(group.title) || guided(group)} onToggle={() => toggleGroup(group.title)} badge={group.items.reduce((total, item) => total + (badges[item.id] ?? 0), 0)}>
           {group.items.map(item => <Fragment key={item.id}>

@@ -371,16 +371,25 @@ pub(crate) fn plain_electrical_swap(text: &str) -> bool {
         .all(|word| word.chars().all(|ch| ch.is_ascii_digit()) || accented.contains(word) || (word.is_ascii() && bare.contains(*word)))
 }
 
-pub(crate) fn by_place(text: &str) -> (String, u64) {
+pub(crate) fn by_place(text: &str, counts: impl Fn(&str) -> bool) -> (String, u64) {
     static PLACED: OnceLock<Regex> = OnceLock::new();
     let placed = PLACED.get_or_init(|| Regex::new(
-        r"\b([1-9]|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+(?:cai|chiec)[ \t]+(?:o[ \t]+)?(?:phong|nha|ben|trong|ngoai|tren|duoi|bep|ban cong|san|tang|hanh lang|cau thang|gara|gan|canh)\b"
+        r"\b([1-9]|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi)[ \t]+(cai|chiec|may)(?:[ \t]+(?:lanh|dieu hoa))?[ \t]+(?:o[ \t]+)?(?:phong|nha|ben|trong|ngoai|tren|duoi|bep|ban cong|san|tang|hanh lang|cau thang|gara|gan|canh)\b"
     ).expect("items counted by place"));
-    let units = placed.captures_iter(text).filter_map(|found| {
+    let units = placed.captures_iter(text).filter(|found| counts(&found[2])).filter_map(|found| {
         let value = &found[1];
         value.parse().ok().or_else(|| NUMBER_WORDS.iter().position(|known| *known == value).map(|index| index as u64 + 1))
     }).sum();
-    (placed.replace_all(text, " ").into_owned(), units)
+    (placed.replace_all(text, |found: &regex::Captures| if counts(&found[2]) { " ".to_owned() } else { found[0].to_owned() }).into_owned(), units)
+}
+
+pub(crate) fn itemised(text: &str, counts: impl Fn(&str) -> bool) -> Option<u64> {
+    static OPENED: OnceLock<Regex> = OnceLock::new();
+    let opened = OPENED.get_or_init(|| Regex::new(r"[(:]|\b(?:gom|trong do)\b").expect("words that open a breakdown")).find(text)?;
+    let units = |part: &str| counted(part).into_iter().filter(|(_, unit)| counts(unit)).map(|(units, _)| units).collect::<Vec<u64>>();
+    let (stated, parts) = (units(&text[..opened.start()]), units(&text[opened.end()..]));
+    let total = *stated.first()?;
+    (parts.len() > 1 && !parts.contains(&0) && stated.iter().all(|units| *units == total) && parts.iter().sum::<u64>() == total).then_some(total)
 }
 
 fn several(word: &str, unaccented: bool) -> bool {

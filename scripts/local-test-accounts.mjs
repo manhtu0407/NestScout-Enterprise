@@ -312,7 +312,7 @@ export function parseAcceptancePlan(values) {
   return { bookings, maxCalls, searches, capMicroUsd };
 }
 
-export function evaluatePreflight(snapshot, reviewers, run, plan, repository, now = Date.now()) {
+export function evaluatePreflight(snapshot, matches, run, plan, repository, now = Date.now()) {
   const checks = [];
   const add = (name, pass, detail) => checks.push({ name, status: pass ? 'PASS' : 'FAIL', detail });
   const users = Array.isArray(snapshot?.users) ? snapshot.users : [];
@@ -346,13 +346,13 @@ export function evaluatePreflight(snapshot, reviewers, run, plan, repository, no
   add('service_compatibility', wanted.length > 0 && wanted.every(service => (snapshot?.case_families ?? []).includes(caseFamily[service]))
     && wanted.every(service => scenario.worker_replacement.services.includes(service)), 'Every scenario service has a current knowledge case and both Workers cover it.');
   const pair = new Set([user('worker')?.id, user('worker_replacement')?.id]);
-  add('reviewer_selection', wanted.length > 0 && pair.size === 2 && !pair.has(undefined) && wanted.every(service => reviewers?.[service]?.first && reviewers[service].second
-    && reviewers[service].first !== reviewers[service].second && pair.has(reviewers[service].first) && pair.has(reviewers[service].second)),
-  'Reviewer selection picks the primary or replacement, then the other after a decline.');
+  add('worker_matching', wanted.length > 0 && pair.size === 2 && !pair.has(undefined)
+    && wanted.every(service => matches?.[service]?.length === pair.size && matches[service].every(id => pair.has(id))),
+  'A search for this Customer reaches exactly the primary and replacement Workers.');
   add('admin', Date.parse(user('operator')?.operator_until ?? '') > now + 5400000, 'Admin grant stays valid beyond the window.');
   const operator = user('operator');
   add('admin_identity', Boolean(operator) && (operator.run ?? null) === ownerRun(run, run.accounts.find(account => account.role === 'operator')) && operator.role === 'operator', 'Operator account belongs to this run.');
-  add('candidate', repository?.clean === true && /^[0-9a-f]{40}$/u.test(repository?.head ?? '') && snapshot?.functions?.reviewer === true
+  add('candidate', repository?.clean === true && /^[0-9a-f]{40}$/u.test(repository?.head ?? '') && snapshot?.functions?.price_first === true
     && snapshot.functions.preflights === true && snapshot.functions.recovery === true, 'Working tree is clean and the Canary database carries the candidate functions.');
   add('provider_window', Number(snapshot?.open_windows) === 0, 'No other paid window is open.');
   return { status: checks.every(check => check.status === 'PASS') ? 'PASS' : 'FAIL', checks, head: repository?.head ?? null, plan };
@@ -378,21 +378,19 @@ function preflightSnapshot(database, run) {
       from nestscout_private.admin_access_identity i),
     'case_families', (select coalesce(json_agg(distinct split_part(k.source_id,'.',1)),'[]'::json) from public.kael_knowledge_sources k
       where k.source_kind='synthetic_case' and k.is_current and k.publication='published' and k.effective_at<=clock_timestamp() and (k.expires_at is null or k.expires_at>clock_timestamp())),
-    'functions', json_build_object('reviewer',to_regprocedure('nestscout_private.kael_evidence_reviewer(uuid,text,uuid,uuid,uuid)') is not null,
+    'functions', json_build_object('price_first',to_regprocedure('nestscout_private.kael_quote_current(uuid)') is not null,
       'preflights',to_regclass('nestscout_private.kael_acceptance_preflights') is not null,
       'recovery',to_regprocedure('nestscout_private.kael_pricing_recovery(uuid,uuid,uuid,text,integer)') is not null),
     'open_windows', (select count(*) from nestscout_private.kael_pilot_budgets b where b.stack_id=${sqlLiteral(canaryStack)} and b.enabled and not b.halted and b.expires_at>now())
   );`));
 }
 
-function preflightReviewers(database, run, snapshot) {
+function preflightMatches(database, run, snapshot) {
   const customer = snapshot.users.find(item => item.email === run.accounts.find(account => account.role === 'customer').email);
   if (!customer || !run.workers) return {};
-  const pick = (service, exclude) => database.query(`select coalesce(nestscout_private.kael_evidence_reviewer(${sqlLiteral(customer.id)}::uuid,${sqlLiteral(service)},null,null,${exclude ? `${sqlLiteral(exclude)}::uuid` : 'null'})::text,'');`).trim() || null;
-  return Object.fromEntries(run.workers.worker.services.map(service => {
-    const first = pick(service, null);
-    return [service, { first, second: first ? pick(service, first) : null }];
-  }));
+  return Object.fromEntries(run.workers.worker.services.map(service => [service, JSON.parse(database.query(
+    `select coalesce(json_agg(p.worker_id),'[]'::json) from public.worker_public_profiles p where ${sqlLiteral(service)}=any(p.service_ids)
+      and nestscout_private.kael_quote_pair(${sqlLiteral(customer.id)}::uuid,p.worker_id) and nestscout_private.fixture_worker_dispatchable(p.worker_id);`))]));
 }
 
 function repositoryState() {
@@ -403,7 +401,7 @@ function repositoryState() {
 export function runPreflight(database, run, plan, attest, repository = repositoryState(), now = Date.now()) {
   const snapshot = preflightSnapshot(database, run);
   if (run.adopted === true) snapshot.adoption = adoptionSnapshot(database, run.accounts.filter(account => account.adopted).map(account => account.email), run.reusedTag === true ? run.id : null);
-  const outcome = evaluatePreflight(snapshot, preflightReviewers(database, run, snapshot), run, plan, repository, now);
+  const outcome = evaluatePreflight(snapshot, preflightMatches(database, run, snapshot), run, plan, repository, now);
   if (attest && outcome.status === 'PASS') {
     const actors = ['customer', 'worker', 'worker_replacement'].map(role => snapshot.users.find(item => item.email === run.accounts.find(account => account.role === role).email).id);
     database.query(`with closed as (update nestscout_private.kael_acceptance_preflights set consumed_at=clock_timestamp() where consumed_at is null returning id)

@@ -12,6 +12,7 @@ import { HelpScreen } from './help-screen';
 import { jobChangesApiFor } from './job-changes-api';
 import { setDevicePush, useDevicePreference } from './device-push';
 import { useAiConsent } from './use-ai-consent';
+import { useRevisit } from './use-revisit';
 import { NotificationsScreen } from './notifications-screen';
 import { ProfileEditScreen } from './profile-edit-screen';
 import { QuotesScreen } from './quotes-screen';
@@ -21,6 +22,8 @@ import { SavedWorkersScreen } from './saved-workers-screen';
 import { SecurityScreen } from './security-screen';
 import { SettingsScreen, defaultSettings } from './settings-screen';
 import { SupportCard, SupportEmpty, SupportRow, SupportShell, supportStyles } from './support-shell';
+import { useRequestPreview } from './request-preview';
+import { requestSummaries } from './customer-cache';
 import { useCustomerData } from './use-customer-data';
 import { helpPrompt, quotePrompt, requestPrompt, savedWorkerPrompt } from './kael-handoff';
 import { trailRoleOf } from './trail-host';
@@ -34,7 +37,7 @@ export function isCustomerSection(id: string | undefined): id is CustomerSection
   return customerSectionIds.some(section => section === id);
 }
 
-type Props = { id: CustomerSectionId; focusId?: string; onBack: () => void; onNavigate: (id: CustomerSectionId, focusId?: string) => void; onOpenTarget?: (target: string) => void; onAskKael?: (prompt: string) => void };
+type Props = { id: CustomerSectionId; focusId?: string; onBack: () => void; onNavigate: (id: CustomerSectionId, focusId?: string) => void; onOpenTarget?: (target: string) => void; onAskKael?: (prompt: string, options?: { fresh?: boolean }) => void };
 
 function StateShell({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   return <SupportShell title={title} onBack={onBack}>{children}</SupportShell>;
@@ -48,6 +51,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   const userId = access.identity === 'verified' ? access.userId : null;
   const finance = useFinanceCapability(id === 'requests' || id === 'settings' ? userId : null, 'customer');
   const customer = useCustomerData(userId, id === 'personal-info' || id === 'security' ? 'settings' : id);
+  const preview = useRequestPreview(id === 'requests' && (!customer.loaded || customer.data.requestDetailsPending) ? userId : null, language);
   const reviewReactions = useMemo(() => userId === null ? undefined : {
     load: (reviewIds: readonly string[], signal: AbortSignal) => readReviewReactions(userId, reviewIds, signal),
     toggle: (reviewId: string, reaction: ReviewReactionId, signal: AbortSignal) => toggleReviewReaction(userId, reviewId, reaction, signal),
@@ -63,7 +67,8 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
   const forgetLocations = useMemo(() => userId === null ? undefined : () => forgetMyLocations(userId, new AbortController().signal), [userId]);
   const dataExport = useMemo(() => userId === null ? undefined : () => exportPersonalData(userId, new AbortController().signal), [userId]);
   const jobChanges = useMemo(() => userId === null ? undefined : { userId, api: jobChangesApiFor(userId) }, [userId]);
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
+  useRevisit(() => { setNow(new Date()); customer.refresh(); }, id === 'requests' || id === 'quotes');
   const { data } = customer;
   const title = navigationTitle(id, language);
 
@@ -94,10 +99,11 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     const submitSupport = userId === null ? undefined : (key: string, subject: string, body: string) => submitSupportRequest(userId, key, subject, body, new AbortController().signal).then(() => undefined);
     const role = trailRoleOf(access);
     const guides = role === null || trail === null ? undefined : { role, switching: access.pendingMode !== null, onStart: trail.replay };
-    return <HelpScreen onBack={onBack} onAskKael={onAskKael && (() => onAskKael(helpPrompt))} onSubmitSupport={submitSupport} guides={guides} />;
+    return <HelpScreen onBack={onBack} onAskKael={onAskKael && (() => onAskKael(localize(helpPrompt.vi, helpPrompt.en)))} onSubmitSupport={submitSupport} guides={guides} />;
   }
 
-  if (userId === null && (access.phase === 'bootstrapping' || (access.userId !== null && access.identityPending))) {
+  if (userId === null && (access.phase === 'bootstrapping' || (id === 'requests' && access.phase === 'resolving') || (access.userId !== null && access.identityPending))) {
+    if (id === 'requests') return <RequestsScreen loading onBack={onBack} />;
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
@@ -120,25 +126,35 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     </StateShell>;
   }
 
+  if (id === 'requests' && (!customer.loaded || data.requestDetailsPending)) {
+    const summaries = requestSummaries(userId);
+    if (!summaries || !customer.loaded || !data.requests.every(request => summaries.has(request.id))) {
+      return <RequestsScreen loading requests={preview} onBack={onBack} showKael={Boolean(onAskKael)} />;
+    }
+    const requests = toRequestViews({ requests: data.requests, activity: data.activity, quotes: [] }, now, language)
+      .map(request => ({ ...request, ...summaries.get(request.id) }));
+    return <RequestsScreen loading requests={requests} onBack={onBack} showKael={Boolean(onAskKael)} />;
+  }
+
   if (!customer.loaded) {
     return <StateShell title={title} onBack={onBack}>
       <SupportEmpty art="loading" title={localize("Đang tải", "Loading")} body={localize("Vui lòng chờ trong giây lát.", "Please wait a moment.")} />
     </StateShell>;
   }
 
-  if (id === 'requests' && (data.requestDetailsPending || data.requestDetailsUnavailable)) {
+  if (id === 'requests' && data.requestDetailsUnavailable) {
     return <StateShell title={title} onBack={onBack}>
-      <SupportEmpty art={data.requestDetailsPending ? 'loading' : 'offline'} title={data.requestDetailsPending ? localize('Đang tải trạng thái yêu cầu', "Loading request status") : localize('Không tải được trạng thái yêu cầu', "Could not load request status")}
-        body={data.requestDetailsPending ? localize('Thao tác sẽ hiện khi tải xong.', "Actions appear once loaded.") : localize('Kiểm tra kết nối rồi thử lại.', "Check your connection and try again.")} />
+      <SupportEmpty art="offline" title={localize('Không tải được trạng thái yêu cầu', "Could not load request status")}
+        body={localize('Kiểm tra kết nối rồi thử lại.', "Check your connection and try again.")} />
       {data.requests.length > 0 ? <SupportCard>{data.requests.map(request => <SupportRow key={request.id} icon="clock" title={request.description} detail={localize("Chưa xác minh được trạng thái", "Status could not be verified")} />)}</SupportCard> : null}
-      {data.requestDetailsUnavailable ? <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={customer.refresh} style={supportStyles.primary}>
+      <PressScale accessibilityRole="button" accessibilityLabel={localize("Tải lại", "Reload")} onPress={customer.refresh} style={supportStyles.primary}>
         <Text style={supportStyles.primaryLabel}>{localize("Tải lại", "Reload")}</Text>
-      </PressScale> : null}
+      </PressScale>
     </StateShell>;
   }
 
   if (id === 'requests') {
-    return <RequestsScreen
+    return <RequestsScreen key={focusId}
       requests={toRequestViews({ requests: data.requests, quotes: data.quotes, activity: data.activity, holds: data.holds, bookings: data.bookings, settlements: data.settlements, workers: data.jobWorkers, photos: data.photos, dispatch: data.dispatch }, now, language)}
       focusId={focusId}
       bookingStatusUnavailable={data.bookingStatusUnavailable}
@@ -149,7 +165,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
       jobChanges={jobChanges}
       onBack={onBack}
       onViewQuotes={() => onNavigate('quotes')}
-      onAskKael={onAskKael ? request => onAskKael(requestPrompt(request)) : undefined}
+      onAskKael={onAskKael ? request => onAskKael(requestPrompt(request), { fresh: true }) : undefined}
       onSetPreferredVisit={async (request, at) => {
         await setPreferredVisit(userId, request.id, at, new AbortController().signal);
         customer.refresh();
@@ -174,7 +190,7 @@ export function CustomerSection({ id, focusId, onBack, onNavigate, onOpenTarget,
     return <QuotesScreen
       items={toQuoteItems(data.requests, data.quotes, now, language)}
       onBack={onBack}
-      onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote)) : undefined}
+      onAskKael={onAskKael ? quote => onAskKael(quotePrompt(quote), { fresh: true }) : undefined}
       onDecide={(quote, decision) => customer.decideQuote({ id: quote.id, version: quote.version }, decision)}
     />;
   }

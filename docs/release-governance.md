@@ -79,7 +79,7 @@ provisioned with the scenario services, a listed profile, accepting jobs and the
 modified. Before any paid provider window, run
 `npm run test:accounts:canary -- preflight RUN_ID BOOKINGS MAX_CALLS SEARCHES CAP_MICRO_USD`.
 It verifies every role, session, consent, Worker qualification and service coverage, the
-reviewer selection path for the primary and replacement Workers, Operator access beyond
+search reach for the primary and replacement Workers, Operator access beyond
 the window, a clean candidate working tree with the candidate database functions, and no
 other open window. `preflight-attest` records a passing result in the Canary database;
 the database refuses to enable or widen a Canary provider window without one fresh,

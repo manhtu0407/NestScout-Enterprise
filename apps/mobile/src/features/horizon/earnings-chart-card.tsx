@@ -70,16 +70,16 @@ export function EarningsChartCard({ earnings }: Props) {
       </View>
       <View style={styles.stats}>
         <Stat label="Số việc" value={String(count)} />
-        <Stat label="TB mỗi việc" value={average === null ? '—' : formatMoney(average, 'VND')} />
-        <Stat label="Ngày cao nhất" value={best ? `${best.label} · ${compactMoney(best.amountMinor)}` : '—'} />
+        <Stat label="TB mỗi việc" value={average === null ? '—' : compactMoney(average)} spoken={average === null ? undefined : formatMoney(average, 'VND')} />
+        <Stat label="Cao nhất" value={best ? `${best.label} · ${compactMoney(best.amountMinor)}` : '—'} spoken={best ? `${best.label} · ${formatMoney(best.amountMinor, 'VND')}` : undefined} />
       </View>
     </View>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, spoken = value }: { label: string; value: string; spoken?: string }) {
   return (
-    <View accessibilityLabel={`${label}: ${value}`} style={styles.stat}>
+    <View accessibilityLabel={`${label}: ${spoken}`} style={styles.stat}>
       <Text numberOfLines={1} style={styles.statLabel}>{label}</Text>
       <Text numberOfLines={1} adjustsFontSizeToFit style={styles.statValue}>{value}</Text>
     </View>
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
   columnLabel: { color: colors.axisLabel, fontSize: metrics.barLabelSize, textAlign: 'center' },
   columnLabelActive: { color: colors.heroAmount, fontWeight: horizonLayout.earningsChartCardStyle.columnLabelActiveFontWeight },
   stats: { flexDirection: 'row', gap: metrics.statGap },
-  stat: { flex: 1, minWidth: 0, gap: horizonLayout.earningsChartCardStyle.statGap, alignItems: 'center', justifyContent: 'center', padding: metrics.statPadding, borderRadius: metrics.statRadius, backgroundColor: colors.statFill },
+  stat: { flex: 1, minWidth: 0, gap: horizonLayout.earningsChartCardStyle.statGap, alignItems: 'center', justifyContent: 'center', paddingVertical: metrics.statPadding, paddingHorizontal: metrics.statPaddingHorizontal, borderRadius: metrics.statRadius, backgroundColor: colors.statFill },
   statLabel: { color: colors.statLabel, fontSize: metrics.statLabelSize, textAlign: 'center' },
   statValue: { color: colors.statValue, fontSize: metrics.statValueSize, fontWeight: horizonLayout.earningsChartCardStyle.statValueFontWeight, fontVariant: ['tabular-nums'], textAlign: 'center' },
 });

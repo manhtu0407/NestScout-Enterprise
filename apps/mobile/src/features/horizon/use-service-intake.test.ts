@@ -21,6 +21,7 @@ function depsWith(overrides: Partial<IntakeDeps> = {}, stored: { key: string; de
   const keys = [keyOne, keyTwo];
   const deps: jest.Mocked<IntakeDeps> = {
     submit: jest.fn(async () => requestId),
+    reference: jest.fn(async () => 'NS-7K4M-9Q2D-3C5F'),
     load: jest.fn(async () => saved),
     save: jest.fn(async (_user: string, item) => { saved = item; }),
     clear: jest.fn(async () => { saved = null; }),
@@ -65,12 +66,14 @@ test('manual intake: fill, review, confirm saves the key before submitting once 
   expect(deps.submit).toHaveBeenCalledWith('user-a', keyOne, 'Sửa nước — Vòi bồn rửa bị rò\nKhu vực: Bếp', expect.any(AbortSignal), '12 Nguyễn Huệ, Quận 1', 'water');
   expect(result.current.phase).toBe('submitted');
   expect(result.current.requestId).toBe(requestId);
+  expect(result.current.orderReference).toBe('NS-7K4M-9Q2D-3C5F');
   expect(deps.clear).toHaveBeenCalledWith('user-a');
   expect(order).toEqual(['save', 'submit']);
   await act(async () => { result.current.startAnother(); });
   expect(result.current.phase).toBe('form');
   expect(result.current.answers).toEqual({});
   expect(result.current.requestId).toBeNull();
+  expect(result.current.orderReference).toBeNull();
 });
 
 test('missing essentials block review and name what to fix, nothing is sent, and editing a field clears only its own error', async () => {

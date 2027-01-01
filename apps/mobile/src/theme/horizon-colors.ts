@@ -130,7 +130,7 @@ export const horizonLight = {
   kaelFailure: { glyph: '#B26B00', message: '#11161C', actionSurface: '#F2F4F7' },
   ledger: { rule: 'rgba(60,60,67,0.16)', label: '#5B6672', value: '#11161C' },
   kaelAttention: {
-    ink: '#11161C', inkMuted: '#5B6672', waitGlyph: '#5B6672', warnGlyph: '#B26B00', okGlyph: '#176B43',
+    ink: '#11161C', inkMuted: '#5B6672',
   },
   appMotion: {
     heartIdle: '#9AA3AF', labBadge: '#0E9E8E', labBadgeText: '#FFFFFF', labNotice: '#141820', labNoticeText: '#FFFFFF',
@@ -478,7 +478,7 @@ export const horizonDark: Variant<typeof horizonLight> = {
   kaelFailure: { glyph: '#FF9230', message: label, actionSurface: elevated },
   ledger: { rule: hairline, label: secondaryLabel, value: label },
   kaelAttention: {
-    ink: label, inkMuted: secondaryLabel, waitGlyph: secondaryLabel, warnGlyph: '#FF9230', okGlyph: green,
+    ink: label, inkMuted: secondaryLabel,
   },
   appMotion: { heartIdle: tertiaryLabel, labBadge: mint, labBadgeText: onMint, labNotice: label, labNoticeText: ink },
   skeleton: {

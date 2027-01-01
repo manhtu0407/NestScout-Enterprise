@@ -151,5 +151,63 @@ select ok(not nestscout_private.kael_effect_target_valid('00000000-0000-4000-800
 select ok(not nestscout_private.kael_effect_target_valid('00000000-0000-4000-8000-00000000a4c1', 'service_request_redispatch',
   jsonb_build_object('request_id', current_setting('test.a'), 'rounds', 2)), 'A cancelled request is no longer a valid retry target');
 
+insert into public.service_requests (id, owner_id, submission_key, description) values
+  ('35000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000a4c1', '35100000-0000-4000-8000-000000000001', 'Vệ sinh máy lạnh');
+insert into public.service_quotes (id, request_id, version, scope, amount_minor, currency, expires_at, accepted_at, accepted_by) values
+  ('35200000-0000-4000-8000-000000000001', '35000000-0000-4000-8000-000000000001', 1, 'Vệ sinh máy lạnh', 165000, 'VND', now() + interval '1 day', now(), '00000000-0000-4000-8000-00000000a4c1');
+insert into public.service_invitations (id, request_id, quote_id, worker_id, expires_at, state) values
+  ('35300000-0000-4000-8000-000000000001', '35000000-0000-4000-8000-000000000001', '35200000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000a4d1', now() + interval '1 day', 'accepted');
+insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker_id, stage, version) values
+  ('35400000-0000-4000-8000-000000000001', '35000000-0000-4000-8000-000000000001', '35200000-0000-4000-8000-000000000001', '35300000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000a4d1', 'en_route', 2);
+create function public.tst_release(p_actor uuid, p_change jsonb) returns boolean language sql as $$
+  select nestscout_private.kael_effect_target_valid(p_actor, 'worker_job_release',
+    '{"job_id":"35400000-0000-4000-8000-000000000001","version":2,"reason":"unavailable"}'::jsonb || p_change);
+$$;
+select is(public.tst_release('00000000-0000-4000-8000-00000000a4d1', '{}'), true, 'The assigned worker can hand back a job before arriving');
+select is(public.tst_release('00000000-0000-4000-8000-00000000a4c1', '{}'), false, 'The customer cannot hand back the job');
+select is(public.tst_release('00000000-0000-4000-8000-00000000a4d1', '{"version":1}'), false, 'A stale job version cannot be handed back');
+select is(public.tst_release('00000000-0000-4000-8000-00000000a4d1', '{"reason":"no_show"}'), false, 'A reason outside the worker choices is refused');
+select is(public.tst_release('00000000-0000-4000-8000-00000000a4d1', '{"reason":null}'), false, 'A missing reason is refused');
+update public.service_jobs set stage = 'arrived' where id = '35400000-0000-4000-8000-000000000001';
+select is(public.tst_release('00000000-0000-4000-8000-00000000a4d1', '{}'), false, 'A worker who has arrived cannot hand the job back');
+update public.service_jobs set stage = 'en_route' where id = '35400000-0000-4000-8000-000000000001';
+insert into public.job_change_requests (job_id, requested_by, kind, reason) values
+  ('35400000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000a4d1', 'cancel', 'Bận');
+select is(public.tst_release('00000000-0000-4000-8000-00000000a4d1', '{}'), false, 'An open change proposal blocks handing the job back');
+delete from public.job_change_requests where job_id = '35400000-0000-4000-8000-000000000001';
+
+insert into public.consent_events (user_id, purpose, granted, policy_version) values
+  ('00000000-0000-4000-8000-00000000a4d1', 'ai_sharing', true, '2026-11-09');
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('test.w1', public.kael_start_run('00000000-0000-4000-8000-00000000a4d1', '24000000-0000-4000-8000-000000000011', null, 'worker', 'Trả việc này lại')::text, true);
+select set_config('test.wtask', public.kael_save_task('00000000-0000-4000-8000-00000000a4d1', null, (current_setting('test.w1')::jsonb ->> 'conversation_id')::uuid,
+  (current_setting('test.w1')::jsonb ->> 'run_id')::uuid, null, 'Rút khỏi việc', 'workflow_action', 'running', '', '{}'::jsonb, 'created')::jsonb #>> '{task,id}', true);
+select set_config('test.release', public.kael_request_approval('00000000-0000-4000-8000-00000000a4d1', (current_setting('test.w1')::jsonb ->> 'run_id')::uuid, current_setting('test.wtask')::uuid, 1,
+  'worker_job_release', jsonb_build_object('task_id', current_setting('test.wtask'), 'job_id', '35400000-0000-4000-8000-000000000001', 'version', 2, 'reason', 'unavailable'),
+  repeat('e', 64), 'Rút khỏi việc', '{}'::jsonb, 600)::text, true);
+select is(current_setting('test.release')::jsonb ->> 'status', 'ok', 'Handing the job back is proposed for explicit approval');
+select ok(public.kael_finish_run('00000000-0000-4000-8000-00000000a4d1', (current_setting('test.w1')::jsonb ->> 'run_id')::uuid, 'completed', 'Bạn xác nhận nhé', true, null, null, 0, 0, 1, null), 'The proposing run finishes');
+select set_config('test.w2', public.kael_start_run('00000000-0000-4000-8000-00000000a4d1', '24000000-0000-4000-8000-000000000012',
+  (current_setting('test.w1')::jsonb ->> 'conversation_id')::uuid, 'worker', 'Đồng ý')::text, true);
+select is(public.kael_consume_approval('00000000-0000-4000-8000-00000000a4d1', (current_setting('test.w2')::jsonb ->> 'run_id')::uuid,
+  (current_setting('test.release')::jsonb ->> 'approval_id')::uuid, repeat('e', 64), array['worker_job_release']) ->> 'status', 'ok', 'The hand-back approval is consumed once');
+reset role;
+select is((select count(*) from public.service_jobs where id = '35400000-0000-4000-8000-000000000001')::integer, 1, 'Consuming the approval alone changes no job');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-00000000a4d1","role":"authenticated"}', true);
+select is(public.release_service_job('35400000-0000-4000-8000-000000000001', 2, (current_setting('test.release')::jsonb ->> 'approval_id')::uuid, 'unavailable') ->> 'outcome', 'released', 'The approved effect hands the job back through the worker command');
+select is(public.release_service_job('35400000-0000-4000-8000-000000000001', 2, (current_setting('test.release')::jsonb ->> 'approval_id')::uuid, 'unavailable') ->> 'outcome', 'already_released', 'Replaying the approved hand-back changes nothing');
+reset role;
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('test.done3', public.kael_complete_approval('00000000-0000-4000-8000-00000000a4d1', (current_setting('test.w2')::jsonb ->> 'run_id')::uuid,
+  (current_setting('test.release')::jsonb ->> 'approval_id')::uuid, 'succeeded', jsonb_build_object('resource_id', '35400000-0000-4000-8000-000000000001'))::text, true);
+select is(current_setting('test.done3')::jsonb ->> 'outcome', 'succeeded', 'The hand-back is verified from the archived release');
+select is(current_setting('test.done3')::jsonb #>> '{result,resource_kind}', 'service_job', 'The verified result names the job');
+select is(current_setting('test.done3')::jsonb #>> '{task,summary}', 'Đã rút khỏi việc; NestScout tìm thợ khác cho khách', 'The task summary says the customer keeps looking for a worker');
+reset role;
+select is((select cancelled_at is null from public.service_requests where id = '35000000-0000-4000-8000-000000000001'), true, 'The customer keeps the request');
+
 select * from finish();
 rollback;

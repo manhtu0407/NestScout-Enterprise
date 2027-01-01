@@ -53,6 +53,8 @@ test('a refused pin surfaces a workflow error', async () => {
 test('notifications are validated and ordered newest first', async () => {
   respond([notification]);
   await expect(readNotifications('u1', signal)).resolves.toEqual([notification]);
+  respond([{ ...notification, body: 'Yêu cầu “Chuyển nhà trọ: phòng nhỏ, ít đồ, chở từ 12 Lê L” đã hoàn tất.' }, { ...notification, body: 'Yêu cầu “Sửa vòi nước” đã hoàn tất.' }]);
+  expect((await readNotifications('u1', signal)).map(row => row.body)).toEqual(['Yêu cầu “Chuyển nhà trọ: phòng nhỏ, ít đồ, chở từ 12 Lê…” đã hoàn tất.', 'Yêu cầu “Sửa vòi nước” đã hoàn tất.']);
   expect(jest.mocked(authenticatedRequest).mock.calls[0]?.[1]).toContain('order=created_at.desc');
   respond([{ ...notification, kind: 'unknown_kind' }]);
   await expect(readNotifications('u1', signal)).rejects.toThrow('Invalid notification response');

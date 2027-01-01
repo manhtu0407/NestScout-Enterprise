@@ -54,18 +54,28 @@ test('title is the first non-empty line and is truncated', () => {
   const long = requestTitle('a'.repeat(80));
   expect(long.endsWith('…')).toBe(true);
   expect(long.length).toBeLessThanOrEqual(48);
+  expect(requestTitle('Vệ sinh 2 máy lạnh Daikin 1 ngựa treo tường (máy phòng khách)')).toBe('Vệ sinh 2 máy lạnh Daikin 1 ngựa treo tường…');
+  expect(requestTitle('Vệ sinh 1 máy lạnh treo tường 1.5 HP, gồm cả dàn lạnh')).toBe('Vệ sinh 1 máy lạnh treo tường 1.5 HP, gồm cả…');
+  expect(requestTitle('Tổng vệ sinh căn hộ đang ở, diện tích sàn 65m². Khách muốn làm chiều')).toBe('Tổng vệ sinh căn hộ đang ở, diện tích sàn 65m²…');
 });
 
 test('a request without quotes waits for a quote', () => {
   expect(deriveRequestProgress([], undefined, now)).toMatchObject({ step: 0, stage: 'waiting', quoteCount: 0, status: 'Đang chờ báo giá', nextAction: expect.stringContaining('nhờ Kael đề xuất giá') });
 });
 
-test('an unsigned Kael proposal keeps the submitted milestone until the Worker agrees', () => {
+test('a Kael price waits for the Customer as soon as it is issued and stays locked only without consent', () => {
   const proposal = quote({ basis: 'kael_evidence' });
   const views = toRequestViews({ requests: [request], quotes: [proposal], activity: emptyActivity }, now);
-  expect(views[0]).toMatchObject({ id: request.id, step: 0, quoteCount: 1, unverifiedProposal: true, status: 'Chưa thể duyệt đề xuất giá' });
-  const signed = { ...proposal, productionPriceVerified: true };
-  expect(deriveRequestProgress([signed], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới' });
+  expect(views[0]).toMatchObject({ id: request.id, step: 0, quoteCount: 1, unverifiedProposal: true, status: 'Đề xuất giá đang tạm khoá', nextAction: expect.stringContaining('Chia sẻ dữ liệu với Kael') });
+  const issued = { ...proposal, productionPriceVerified: true };
+  expect(deriveRequestProgress([issued], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới', nextAction: expect.stringContaining('Bạn chấp nhận giá rồi hệ thống mới tìm thợ') });
+});
+
+test('a lapsed or refused staff price goes back to staff, not to Kael', () => {
+  const staff = quote({ basis: 'staff_quote', productionPriceVerified: true });
+  expect(deriveRequestProgress([staff], undefined, now)).toMatchObject({ step: 1, quoteCount: 1, status: 'Có báo giá mới' });
+  expect(deriveRequestProgress([{ ...staff, rejected_at: hoursAgo(1) }], undefined, now).nextAction).toMatch(/^Yêu cầu đã chuyển lại cho nhân viên NestScout/);
+  expect(deriveRequestProgress([{ ...staff, expires_at: hoursAgo(1) }], undefined, now).nextAction).toMatch(/^Yêu cầu đã chuyển lại cho nhân viên NestScout/);
 });
 
 test('an open quote needs the customer and counts once', () => {
@@ -80,7 +90,7 @@ test('only the latest quote version decides the state', () => {
 });
 
 test('an expired latest quote is not actionable', () => {
-  expect(deriveRequestProgress([quote({ expires_at: hoursAgo(1) })], undefined, now)).toMatchObject({ quoteCount: 0, status: 'Báo giá đã hết hạn' });
+  expect(deriveRequestProgress([quote({ expires_at: hoursAgo(1) })], undefined, now)).toMatchObject({ quoteCount: 0, status: 'Báo giá đã hết hạn', nextAction: expect.stringContaining('nhờ Kael báo giá lại') });
 });
 
 test('an accepted quote without a job or dispatch summary is matching a worker with no dispatch actions', () => {
@@ -103,9 +113,9 @@ test('a customer request shows the service of the work it asks for, air-conditio
 });
 
 test('request views carry derived progress and omit unavailable fields', () => {
-  const views = toRequestViews({ requests: [request], quotes: [quote()], activity: emptyActivity }, now);
+  const views = toRequestViews({ requests: [{ ...request, order_reference: 'NS-7K4M-9Q2D-3C5F' }], quotes: [quote()], activity: emptyActivity }, now);
   expect(views).toHaveLength(1);
-  expect(views[0]).toMatchObject({ id: 'r1', title: 'Sửa vòi nước bồn rửa', service: 'plumbing', status: 'Có báo giá mới', quoteCount: 1, step: 1, createdLabel: '3 giờ trước', meta: 'Gửi 3 giờ trước' });
+  expect(views[0]).toMatchObject({ id: 'r1', orderReference: 'NS-7K4M-9Q2D-3C5F', title: 'Sửa vòi nước bồn rửa', service: 'plumbing', status: 'Có báo giá mới', quoteCount: 1, step: 1, createdLabel: '3 giờ trước', meta: 'Gửi 3 giờ trước' });
   expect(views[0]?.location).toBeUndefined();
   expect(views[0]?.photoCount).toBeUndefined();
   expect(views[0]?.worker).toBeUndefined();
@@ -116,6 +126,9 @@ test('request views carry known photos, the stored location and the worker of th
   const [counted] = toRequestViews({ requests: [request], quotes: [], activity: emptyActivity, photos: new Map([['r1', [source, source, source]]]) }, now);
   expect(counted?.photoCount).toBe(3);
   expect(counted?.photos).toEqual([source, source, source]);
+  const [other] = toRequestViews({ requests: [{ ...request, description: 'Dọn sân thượng', service_id: 'other' }], quotes: [], activity: emptyActivity }, now);
+  expect(other?.nextAction).toMatch(/Nhân viên NestScout.*đồng ý giá.*tìm thợ.*thợ xác nhận/);
+  expect(other?.nextAction).not.toContain('nhờ Kael');
   const [filed] = toRequestViews({ requests: [{ ...request, description: 'Treo tivi, có ổ điện sẵn', service_id: 'minor-repair', photo_note: 'Tường gạch.' }], quotes: [], activity: emptyActivity }, now);
   expect(filed).toMatchObject({ service: 'minor-repair', photoNote: 'Tường gạch.' });
   const [none] = toRequestViews({ requests: [request], quotes: [], activity: emptyActivity, photos: new Map() }, now);
@@ -142,6 +155,11 @@ test('quote items expose status, expiry and superseded versions and drop quotes 
   expect(toQuoteItems([request], [quote({ rejected_at: hoursAgo(1) })], now)[0]).toMatchObject({ status: 'rejected', expiresLabel: 'Đã từ chối' });
   expect(toQuoteItems([request], [quote({ expires_at: hoursAgo(1) })], now)[0]).toMatchObject({ expired: true, expiresLabel: 'Đã hết hạn' });
   expect(toQuoteItems([request], [quote({ request_id: 'other' })], now)).toEqual([]);
+});
+
+test('the quote answered last is listed first', () => {
+  const quotes = [quote({ id: 'old', accepted_at: hoursAgo(9) }), quote({ id: 'refused', rejected_at: hoursAgo(5) }), quote({ id: 'fresh', accepted_at: hoursAgo(1) })];
+  expect(toQuoteItems([request], quotes, now).map(item => item.id)).toEqual(['fresh', 'refused', 'old']);
 });
 
 test('actionable quote count uses the latest version per known request', () => {
@@ -287,6 +305,16 @@ test('Customer sees the held Worker before payment, without falsely showing an a
   expect(view?.nextAction).toContain('Đơn chưa xác nhận');
   expect(view?.nextAction).not.toContain('Đã thanh toán');
   expect(view?.bookingHold).toEqual({ expiresAt: hoursAhead(1), agreedAmountMinor: 450000, currency: 'VND' });
+});
+
+test('a paused job asks the customer only once the worker wants to go on, and keeps that work had started', () => {
+  const card = { job_id: 'j1', request_id: 'r1', profile_id: 'p1', display_name: 'Thợ Minh', saved: false, review_rating: null, listed: true };
+  const view = (patch: object) => toRequestViews({ requests: [request], quotes: [], workers: [card], activity: { ...emptyActivity, jobs: [job('paused')],
+    pauses: [{ job_id: 'j1', category: 'ordinary_interruption' as const, resume_requested: false, safety_cleared: false, ...patch }] } }, now)[0];
+  expect(view({})).toMatchObject({ status: 'Công việc đang tạm dừng' });
+  expect(view({})?.awaitingResume).toBeUndefined();
+  expect(view({})?.worker?.started).toBeUndefined();
+  expect(view({ resume_requested: true, started: true })).toMatchObject({ status: 'Thợ xin làm tiếp', awaitingResume: true, worker: { started: true } });
 });
 
 test('an itemized price waiting for the customer replaces the job status until it is decided', () => {

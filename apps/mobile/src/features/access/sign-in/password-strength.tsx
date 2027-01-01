@@ -3,10 +3,11 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View, type ColorValue } 
 
 import { Icon, useGlassAccessibility } from '@/features/shared';
 import { nativeDriver } from '@/lib/native-driver';
+import { usePreferences } from '@/lib/preferences-provider';
 import { horizonLayout } from '@/theme/layout';
 import { horizonColors } from '@/theme/palette';
 
-import { passwordRules, scorePassword, type PasswordLevel } from '../auth/password-strength';
+import { passwordCopy, passwordRules, scorePassword, type PasswordLevel } from '../auth/password-strength';
 
 const metrics = horizonLayout.passwordStrength;
 const colors = horizonColors.passwordStrength;
@@ -16,24 +17,26 @@ const segments: readonly PasswordLevel[] = [1, 2, 3, 4];
 type Props = { password: string; onSuggest: () => void; disabled?: boolean };
 
 export function PasswordStrength({ password, onSuggest, disabled = false }: Props) {
+  const copy = passwordCopy[usePreferences().language];
   const result = scorePassword(password);
+  const label = result.tooShort ? copy.tooShort : copy.levels[result.level];
   const tone = result.level === 0 ? colors.word : colors.levels[result.level - 1] ?? colors.word;
   return (
     <View style={styles.root}>
-      <View accessible accessibilityRole="progressbar" accessibilityLabel="Độ mạnh mật khẩu" accessibilityValue={{ min: 0, max: 4, now: result.level, text: result.label }} style={styles.meter}>
+      <View accessible accessibilityRole="progressbar" accessibilityLabel={copy.meter} accessibilityValue={{ min: 0, max: 4, now: result.level, text: label }} style={styles.meter}>
         {segments.map(step => (
           <Segment key={step} active={result.level >= step} color={colors.levels[step - 1] ?? colors.word} delay={(step - 1) * metrics.stagger} />
         ))}
       </View>
       <View style={styles.head}>
-        <Word text={result.label} color={tone} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Gợi ý mật khẩu mạnh" disabled={disabled} hitSlop={8} onPress={onSuggest}>
-          <Text style={[styles.suggest, disabled && styles.disabled]}>Gợi ý mật khẩu</Text>
+        <Word text={label} color={tone} />
+        <Pressable accessibilityRole="button" accessibilityLabel={copy.suggestLabel} disabled={disabled} hitSlop={8} onPress={onSuggest}>
+          <Text style={[styles.suggest, disabled && styles.disabled]}>{copy.suggest}</Text>
         </Pressable>
       </View>
       <View accessibilityRole="list" style={styles.rules}>
         {passwordRules.map(rule => (
-          <Rule key={rule.id} label={rule.label} met={result.met.includes(rule.id)} />
+          <Rule key={rule.id} label={copy.rules[rule.id]} state={result.met.includes(rule.id) ? copy.met : copy.unmet} met={result.met.includes(rule.id)} />
         ))}
       </View>
     </View>
@@ -77,7 +80,7 @@ function Word({ text, color }: { text: string; color: ColorValue }) {
   return <Animated.Text accessibilityLiveRegion="polite" style={[styles.word, { color, opacity: progress, transform: [{ translateY }] }]}>{text}</Animated.Text>;
 }
 
-function Rule({ label, met }: { label: string; met: boolean }) {
+function Rule({ label, state: spoken, met }: { label: string; state: string; met: boolean }) {
   const { reduceMotion } = useGlassAccessibility();
   const [state] = useState(() => new Animated.Value(met ? 1 : 0));
   useEffect(() => {
@@ -91,7 +94,7 @@ function Rule({ label, met }: { label: string; met: boolean }) {
   }, [met, state, reduceMotion]);
   const scale = state.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
   return (
-    <View accessible accessibilityLabel={`${label}, ${met ? 'đã đạt' : 'chưa đạt'}`} style={styles.rule}>
+    <View accessible accessibilityLabel={`${label}, ${spoken}`} style={styles.rule}>
       <View style={[styles.dot, met && styles.dotOn]}>
         <Animated.View style={{ opacity: state, transform: [{ scale }] }}>
           <Icon name="check" size={metrics.ruleIcon} color={colors.checkIcon} strokeWidth={2.6} />

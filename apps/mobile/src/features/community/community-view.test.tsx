@@ -1,16 +1,18 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { readAccess, readComments, readFeed, readMyPostHistory, readMyPosts, readPost } from './community-api';
+import { deleteMyPost, readAccess, readComments, readFeed, readMyPostHistory, readMyPosts, readPost } from './community-api';
 import type { CommunityComment, CommunityPost } from './community-model';
 import { CommunityView } from './community-view';
 import { listenForSwipes, swipe } from '@/testing/swipe';
+import { horizonLayout } from '@/theme/layout';
 
 const safeAreaMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 const renderInSafeArea = (ui: React.ReactElement) => render(<SafeAreaProvider initialMetrics={safeAreaMetrics}>{ui}</SafeAreaProvider>);
 
 jest.mock('./community-api', () => ({
   ...jest.requireActual('./community-api'),
+  deleteMyPost: jest.fn(),
   readAccess: jest.fn(),
   readComments: jest.fn(),
   readFeed: jest.fn(),
@@ -24,6 +26,7 @@ jest.mock('@/lib/preferences-provider', () => ({
   useLocalizedCopy: () => (vietnamese: string) => vietnamese,
 }));
 
+const deleteMyPostMock = deleteMyPost as jest.Mock;
 const readFeedMock = readFeed as jest.Mock;
 const readPostMock = readPost as jest.Mock;
 const readCommentsMock = readComments as jest.Mock;
@@ -119,6 +122,84 @@ describe('member history flow', () => {
 
     expect(await screen.findByText('Lịch sử bài viết')).toBeTruthy();
     expect(readMyPostHistoryMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('deleting an own post', () => {
+  const mine: CommunityPost = { ...post, author: { ...post.author, id: 'customer-1', role: 'customer' } };
+
+  beforeEach(() => {
+    deleteMyPostMock.mockReset();
+    readAccessMock.mockResolvedValue('customer');
+    readMyPostHistoryMock.mockResolvedValue({ post: mine, decisions: [] });
+  });
+
+  it('deletes from the feed menu only after a confirmation, then reloads the feed without the post', async () => {
+    readFeedMock.mockResolvedValueOnce([mine]).mockResolvedValue([]);
+    deleteMyPostMock.mockResolvedValue(undefined);
+
+    await renderInSafeArea(<CommunityView userId="customer-1" tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
+    await fireEvent.press(await screen.findByLabelText('Tùy chọn khác'));
+    expect(screen.queryByText('Báo cáo bài viết')).toBeNull();
+    await fireEvent.press(await screen.findByLabelText('Xoá bài'));
+    expect(await screen.findByText('Xoá bài này? Bài và bình luận sẽ không hiện lại nữa.')).toBeTruthy();
+    expect(deleteMyPostMock).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Xoá bài'));
+
+    expect(deleteMyPostMock).toHaveBeenCalledWith('customer-1', 'post-1', expect.anything());
+    expect(await screen.findByText('Đã xoá bài.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Aptomat nhảy liên tục khi bật bếp')).toBeNull());
+  });
+
+  it('lets the success notice leave by itself instead of covering the next page header', async () => {
+    jest.useFakeTimers();
+    try {
+      readFeedMock.mockResolvedValueOnce([mine]).mockResolvedValue([]);
+      deleteMyPostMock.mockResolvedValue(undefined);
+
+      await renderInSafeArea(<CommunityView userId="customer-1" tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
+      await fireEvent.press(await screen.findByLabelText('Tùy chọn khác'));
+      await fireEvent.press(await screen.findByLabelText('Xoá bài'));
+      await screen.findByText('Xoá bài này? Bài và bình luận sẽ không hiện lại nữa.');
+      await fireEvent.press(screen.getByLabelText('Xoá bài'));
+      expect(await screen.findByText('Đã xoá bài.')).toBeTruthy();
+
+      await act(async () => { jest.advanceTimersByTime(horizonLayout.notificationBanner.autoDismiss); });
+      expect(screen.queryByText('Đã xoá bài.')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('returns to My posts after deleting from the history page', async () => {
+    readFeedMock.mockResolvedValue([]);
+    readMyPostsMock.mockResolvedValueOnce([mine]).mockResolvedValue([]);
+    deleteMyPostMock.mockResolvedValue(undefined);
+
+    await renderInSafeArea(<CommunityView userId="customer-1" tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
+    await fireEvent.press(await screen.findByLabelText('Bài của tôi'));
+    await fireEvent.press(await screen.findByLabelText('Đã đăng: Aptomat nhảy liên tục khi bật bếp'));
+    await fireEvent.press(await screen.findByLabelText('Xoá bài'));
+    await screen.findByText('Xoá bài này? Bài và bình luận sẽ không hiện lại nữa.');
+    await fireEvent.press(screen.getAllByLabelText('Xoá bài').at(-1)!);
+
+    expect(await screen.findByText('Đã xoá bài.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Lịch sử bài viết')).toBeNull());
+    expect(screen.queryByLabelText('Đã đăng: Aptomat nhảy liên tục khi bật bếp')).toBeNull();
+  });
+
+  it('keeps the post on screen and says so when the server refuses', async () => {
+    readFeedMock.mockResolvedValue([mine]);
+    deleteMyPostMock.mockRejectedValue(new Error('offline'));
+
+    await renderInSafeArea(<CommunityView userId="customer-1" tabBar={null} onSignIn={noop} onCompleteProfile={noop} onAskKael={noop} />);
+    await fireEvent.press(await screen.findByLabelText('Tùy chọn khác'));
+    await fireEvent.press(await screen.findByLabelText('Xoá bài'));
+    await screen.findByText('Xoá bài này? Bài và bình luận sẽ không hiện lại nữa.');
+    await fireEvent.press(screen.getByLabelText('Xoá bài'));
+
+    expect(await screen.findByText('Không xoá được bài. Thử lại.')).toBeTruthy();
+    expect(screen.getByText('Aptomat nhảy liên tục khi bật bếp')).toBeTruthy();
   });
 });
 

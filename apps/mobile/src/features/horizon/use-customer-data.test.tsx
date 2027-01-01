@@ -5,9 +5,10 @@ import {
   readCustomerBookingHolds, readCustomerBookingStatus, readCustomerSettlementStatus, readQuotes, readRequestPhotos, readRequests, readSavedWorkers, type DispatchSummary,
 } from '@/features/shared';
 
-import { SectionCacheGuard, forgetCustomerData } from './customer-cache';
+import { SectionCacheGuard, forgetCustomerData, requestSummaries } from './customer-cache';
 import { useCustomerData } from './use-customer-data';
 
+jest.mock('@/lib/device-storage', () => ({ deviceStorage: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() } }));
 let mockUserId: string | null = 'customer-1';
 jest.mock('@/features/access', () => ({ useAccess: () => ({ userId: mockUserId }) }));
 jest.mock('@/features/shared', () => ({
@@ -96,7 +97,30 @@ test('a stalled request detail read retains the verified request list', async ()
   await waitFor(() => expect(view.result.current.data.requestDetailsPending).toBe(true));
   expect(view.result.current.data.requests).toHaveLength(1);
   expect(view.result.current.data.requestDetailsUnavailable).toBeUndefined();
+  await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+  expect(view.result.current.data.requestDetailsUnavailable).toBe(true);
+  expect(view.result.current.status).toBe('error');
   await view.unmount();
+});
+
+test('reloading after an action keeps the page that is already open until the new details arrive', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readQuotes).mockResolvedValue([]);
+  const { result } = await renderHook(() => useCustomerData('customer-1', 'requests'));
+  await waitFor(() => expect(result.current.data.requestDetailsPending).toBeFalsy());
+  const seen: (boolean | undefined)[] = [];
+  let answer: (quotes: never[]) => void = () => undefined;
+  jest.mocked(readQuotes).mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+  jest.mocked(readRequests).mockClear();
+  await act(async () => result.current.refresh());
+  await waitFor(() => expect(readRequests).toHaveBeenCalled());
+  await act(async () => { await Promise.resolve(); });
+  seen.push(result.current.data.requestDetailsPending);
+  await act(async () => answer([]));
+  expect(seen).toEqual([undefined]);
+  jest.mocked(readQuotes).mockRejectedValue(new Error('offline'));
+  await act(async () => result.current.refresh());
+  await waitFor(() => expect(result.current.data.requestDetailsUnavailable).toBe(true));
 });
 
 test('a failed detail read preserves the request list and exposes a retry state', async () => {
@@ -214,12 +238,26 @@ test('a section opens at once from data the previous screen loaded, then shows t
   await waitFor(() => expect(result.current.data.phone).toBe('+84987654321'));
 });
 
+test('the first menu can open real request cards before unrelated account data is ready', async () => {
+  jest.mocked(readDispatchSummaries).mockResolvedValue([]);
+  jest.mocked(readAccountPhone).mockImplementationOnce(never);
+  const view = await renderHook(() => useCustomerData('customer-1'));
+  await waitFor(() => expect(view.result.current.requestsReady).toBe(true));
+  expect(view.result.current.loaded).toBe(false);
+  expect(requestSummaries('customer-1')?.get('r1')?.stage).toBe('waiting');
+  expect(jest.mocked(readRequests)).toHaveBeenCalledTimes(1);
+  await view.unmount();
+});
+
 test('remembered requests stay unverified and remembered quotes are never offered before a fresh read', async () => {
   await openAndLeave('all');
   jest.mocked(readRequests).mockImplementation(never);
   const requests = await renderHook(() => useCustomerData('customer-1', 'requests'));
   expect(requests.result.current.data.requests).toHaveLength(1);
   expect(requests.result.current.data.requestDetailsPending).toBe(true);
+  expect(requestSummaries('customer-1')?.get('r1')).toMatchObject({ stage: 'waiting', step: 0 });
+  expect(requestSummaries('customer-1')?.get('r1')).not.toHaveProperty('dispatch');
+  expect(requestSummaries('customer-2')).toBeUndefined();
   const quotes = await renderHook(() => useCustomerData('customer-1', 'quotes'));
   expect(quotes.result.current.loaded).toBe(false);
 });

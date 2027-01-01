@@ -1,3 +1,4 @@
+import { RefreshCw } from 'lucide-react-native';
 import { Children, Fragment, useState, type ReactNode } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
@@ -22,6 +23,13 @@ export function createScrollMemory() {
 export type ScrollMemory = ReturnType<typeof createScrollMemory>;
 
 type ShellProps = { title: string; subtitle?: string; onBack: () => void; backLabel?: string; headerAction?: ReactNode; memory?: ScrollMemory; backdrop?: ReactNode; children: ReactNode };
+
+export function RefreshAction({ onRefresh }: { onRefresh: () => void }) {
+  const localize = useLocalizedCopy();
+  return <GlassIconButton label={localize('Tải lại danh sách', 'Refresh list')} onPress={onRefresh}>
+    <RefreshCw size={horizonLayout.glass.iconSize} color={horizonColors.text} />
+  </GlassIconButton>;
+}
 
 export function ScreenHeader({ title, onBack, action, backLabel }: { title: string; onBack: () => void; action?: ReactNode; backLabel?: string }) {
   const localize = useLocalizedCopy();

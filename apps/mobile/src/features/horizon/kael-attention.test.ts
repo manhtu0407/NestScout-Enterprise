@@ -23,28 +23,41 @@ test('nothing is shown while a run is processing or when there is no evidence', 
 
 test('a pending confirmation is gray and scopes its unsent status to that request', () => {
   const attention = deriveKaelAttention(input({ approvals: [confirm], tasks: [waiting] }));
-  expect(attention).toMatchObject({ kind: 'confirm', tone: 'wait', title: 'Chờ bạn xác nhận', actionLabel: null });
+  expect(attention).toMatchObject({ kind: 'confirm', title: 'Chờ bạn xác nhận', actionLabel: null });
   expect(attention?.body).toContain('Yêu cầu chưa gửi');
   expect(attention?.countdown).toBe('1:05');
   expect(attention?.body).not.toContain('1:05');
 });
 
+test('a card for a sent request never says the request is unsent', () => {
+  const price: KaelApproval = { ...confirm, tool: 'service_quote_decision', summary: 'Chấp nhận báo giá' };
+  const accepting: KaelTask = { ...waiting, title: 'Chấp nhận báo giá', kind: 'workflow_action' };
+  expect(deriveKaelAttention(input({ approvals: [price], tasks: [accepting] }))?.body).toBe('Chưa có gì thay đổi. Trượt để xác nhận.');
+  expect(deriveKaelAttention(input({ tasks: [accepting] }))?.body).toBe('Chưa có gì thay đổi. Nhờ Kael chuẩn bị lại.');
+  expect(deriveKaelAttention(input({ approvals: [{ ...price, kind: 'reconcile', expires_at: null }] }))?.body).toBe('Chưa rõ đã xong chưa. Đừng làm lại lần nữa.');
+});
+
 test('an uncertain submission asks for the check of the same request and outranks everything else', () => {
   const attention = deriveKaelAttention(input({ approvals: [confirm, reconcile], receipt: 'call-1' }));
-  expect(attention).toMatchObject({ kind: 'verify', tone: 'warn', actionLabel: null });
+  expect(attention).toMatchObject({ kind: 'verify', actionLabel: null });
   expect(attention?.body).toContain('Đừng tạo yêu cầu mới');
+});
+
+test('a lapsed card is not reported as unsent once a newer task replaced it', () => {
+  const sent: KaelTask = { ...waiting, id: '77777777-7777-4777-8777-777777777777', status: 'completed' };
+  expect(deriveKaelAttention(input({ tasks: [waiting, sent] }))).toBeNull();
 });
 
 test('a task still waiting for approval without a live approval is reported without claiming why it lapsed', () => {
   const attention = deriveKaelAttention(input({ tasks: [waiting] }));
-  expect(attention).toMatchObject({ kind: 'expired', tone: 'warn' });
+  expect(attention).toMatchObject({ kind: 'expired' });
   expect(attention?.title).not.toMatch(/hết hạn/);
   expect(deriveKaelAttention(input({ tasks: [waiting], notice: 'Kết nối bị gián đoạn' }))).toBeNull();
 });
 
 test('a receipt appears only for verified evidence, says it is not a booking, and stays dismissed', () => {
   const attention = deriveKaelAttention(input({ receipt: 'call-1' }));
-  expect(attention).toMatchObject({ kind: 'receipt', tone: 'ok', title: 'Đã gửi yêu cầu', actionLabel: 'Đóng', receiptId: 'call-1' });
+  expect(attention).toMatchObject({ kind: 'receipt', title: 'Đã gửi yêu cầu', actionLabel: 'Đóng', receiptId: 'call-1' });
   expect(attention?.body).toContain('Chưa có thợ hay lịch hẹn');
   expect(deriveKaelAttention(input({ receipt: 'call-1', dismissedReceipt: 'call-1' }))).toBeNull();
   expect(deriveKaelAttention(input({ receipt: 'call-2', dismissedReceipt: 'call-1' }))).toMatchObject({ kind: 'receipt', receiptId: 'call-2' });

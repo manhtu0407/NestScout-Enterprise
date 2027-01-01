@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createAnthropicProvider } from '../services/kael-core/src/anthropic.ts';
 import { parseKaelConversationSnapshot } from '../apps/mobile/src/features/shared/kael-events.ts';
 import { call, conversationOf, conversationState, effectsCount, harness, lastToolResults, scriptedProvider, terminal, users } from './kael-test-harness.mjs';
 import { categoryCounts, gradeScenario, loadFixture, validateScenarios } from './kael-intelligence-grading.mjs';
 import { evaluateIntelligence, evaluationBase, evaluationBoundary, evaluationEnv } from './kael-intelligence-evaluation.mjs';
-import { executeApprovedEffect } from '../services/kael-core/src/executor.ts';
+import { kael } from '../services/kael-core/src/local.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const ledger = [];
 
 function scripted(env, steps, fixtures = {}, fallback = null) {
-  const primary = scriptedProvider('anthropic', steps);
-  const secondary = fallback ? scriptedProvider('deepseek', fallback) : null;
+  const primary = scriptedProvider('deepseek', steps);
+  const secondary = fallback ? scriptedProvider('anthropic', fallback) : null;
   const h = harness({ env, fixtures, providers: () => (secondary ? [primary, secondary] : [primary]) });
   ledger.push(h.db);
   return { ...h, primary, secondary };
@@ -153,7 +152,7 @@ test('guessed, foreign or stale task references are refused instead of acted on'
     },
   ];
   owner.primary.requests.length = 0;
-  const intruder = scriptedProvider('anthropic', intruderSteps);
+  const intruder = scriptedProvider('deepseek', intruderSteps);
   const shared = harness({ db: owner.db, providers: () => [intruder] });
   const foreign = await shared.message(users.other, 'Hủy việc sửa máy lạnh', { conversation: conversationOf(first) });
   assert.equal(foreign.status, 400, 'another account cannot post into the conversation');
@@ -333,6 +332,10 @@ test('the request read reports the dispatch outcome of the caller own requests a
       { request_id: mine, state: 'no_match', open_invites: 0, earliest_expiry: null, rounds: 1, can_retry: true, can_cancel: true, can_reclassify: false, next_retry_at: null, retries_left: 2, last_outcome: 'no_eligible_worker' },
       { request_id: theirs, state: 'searching', open_invites: 3, earliest_expiry: '2026-11-01T01:00:00Z', rounds: 1, can_retry: false, can_cancel: true, can_reclassify: false, next_retry_at: null, retries_left: 2, last_outcome: 'invited' },
     ],
+    releases: [
+      { request_id: mine, stage: 'en_route', reason: 'unavailable', released_by_role: 'worker', released_at: '2026-11-01T03:00:00Z' },
+      { request_id: theirs, stage: 'assigned', reason: 'no_show', released_by_role: 'customer', released_at: '2026-11-01T04:00:00Z' },
+    ],
   };
   let seen;
   const h = scripted(effects, [
@@ -348,7 +351,9 @@ test('the request read reports the dispatch outcome of the caller own requests a
     state: 'no_match', open_invites: 0, earliest_expiry: null, rounds: 1, can_retry: true, can_cancel: true, can_reclassify: false,
     next_retry_at: null, retries_left: 2, last_outcome: 'no_eligible_worker',
   }]);
-  assert.match(seen.notice, /Invited workers are not an assignment/);
+  assert.deepEqual(seen.requests.map(row => row.earlier_workers), [[{ what_happened: 'Thợ tự rút vì không rảnh nữa', at: '10:00 01/11/2026', had_reported_being_on_the_way: true }]]);
+  assert.match(seen.reading_guide, /Invited workers are not an assignment/);
+  assert.match(seen.reading_guide, /never say there was no change/);
   assert.equal(JSON.stringify(seen).includes(theirs), false);
   assert.equal(effectsCount(h.db), 0);
 });
@@ -370,6 +375,7 @@ test('booking and settlement are reported from backend phases and verified amoun
       { ...base, request_id: ended, phase: 'hold_expired', collected_minor: 180000, refund_requested_minor: 180000 },
       { ...base, request_id: foreign, phase: 'confirmed' },
     ],
+    workerNames: [{ job_id: job, request_id: paid, profile_id: randomUUID(), display_name: ' Anh Tư điện nước ' }],
     settlementStatus: [
       { job_id: job, request_id: paid, status: 'awaiting_balance', agreed_minor: 600000, deposit_credit_minor: 180000, balance_due_minor: 420000, balance_collected_minor: 0, currency: 'VND', refund_requested_minor: 0, refund_succeeded_minor: 0, payable: false },
       { job_id: randomUUID(), request_id: foreign, status: 'closed', agreed_minor: 1, deposit_credit_minor: 0, balance_due_minor: 1, balance_collected_minor: 1, currency: 'VND', refund_requested_minor: 0, refund_succeeded_minor: 0, payable: false },
@@ -386,12 +392,13 @@ test('booking and settlement are reported from backend phases and verified amoun
   assert.equal(terminal(await h.message(users.customer, 'Đơn của tôi đã đặt chưa, đã thanh toán chưa?')).type, 'run_completed');
   const row = id => seen.requests.find(item => item.request_id === id);
   assert.equal(row(awaiting).booking.phase, 'awaiting_payment');
-  assert.equal(row(awaiting).booking.hold_expires_at, '2099-01-01T00:00:00Z');
+  assert.equal(row(awaiting).booking.hold_expires_at, '07:00 01/01/2099');
   assert.equal(row(awaiting).booking.verified_collected_minor, 0);
   assert.match(row(awaiting).booking.notice, /QR code or a transfer attempt is not proof of payment/);
   assert.equal(row(awaiting).settlement, undefined);
   assert.equal(row(paid).booking.phase, 'confirmed');
   assert.equal('hold_expires_at' in row(paid).booking, false, 'a confirmed booking no longer carries a hold deadline');
+  assert.equal(row(paid).job.worker_name, 'Anh Tư điện nước');
   assert.equal(row(paid).settlement.status, 'awaiting_balance');
   assert.equal(row(paid).settlement.balance_due_minor, 420000);
   assert.match(row(paid).settlement.notice, /not verified as paid/);
@@ -399,6 +406,141 @@ test('booking and settlement are reported from backend phases and verified amoun
   assert.equal(row(ended).booking.refund_succeeded_minor, 0, 'a requested refund is not a completed refund');
   assert.equal(JSON.stringify(seen).includes(foreign), false);
   assert.equal(effectsCount(h.db), 0);
+});
+
+test('the request read puts work waiting for the customer first, shortens closed orders and keeps the money they already paid', async () => {
+  const [finished, refunding, cancelled, working] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const [finishedJob, workingJob] = [randomUUID(), randomUUID()];
+  const long = 'Vệ sinh máy lạnh '.repeat(15);
+  const ended = '2026-11-02T00:00:00Z';
+  const row = (id, extra = {}) => ({ id, owner_id: users.customer.id, description: long, location: '12 Lý Tự Trọng', created_at: '2026-11-01T00:00:00Z', ...extra });
+  const booking = { quote_version: 1, amount_minor: 600000, currency: 'VND', deposit_minor: 180000, consented_at: null, refund_succeeded_minor: 0 };
+  const change = { job_id: workingJob, kind: 'reschedule', reason: 'Bận', requested_by: users.other.id, proposed_for: '2026-11-03T02:00:00Z', decided_at: ended, id: randomUUID() };
+  const scope = { job_id: workingJob, currency: 'VND', rationale: 'Thêm máy', old_amount_minor: 400000, basis: 'worker_itemized' };
+  const fixtures = {
+    requests: [row(finished, { description: `${long}\nThời gian mong muốn: Thứ Ba 03/11/2026, 09:00` }), row(refunding, { cancelled_at: ended }), row(cancelled, { cancelled_at: ended }), row(working, { preferred_visit_at: '2026-11-03T02:00:00Z' })],
+    quotes: [finished, working].map(request_id => ({ id: randomUUID(), request_id, version: 1, scope: long, amount_minor: 400000, currency: 'VND', expires_at: '2099-01-01T00:00:00Z', basis: 'worker_quote', accepted_at: ended })),
+    jobs: [{ id: finishedJob, request_id: finished, stage: 'completed', version: 6 }, { id: workingJob, request_id: working, stage: 'submitted', version: 4 }],
+    submissions: [{ id: randomUUID(), job_id: workingJob, evidence: 'Đã xong hai máy', decision: 'pending' }],
+    jobChanges: [{ ...change, status: 'agreed' }, { ...change, id: randomUUID(), job_id: finishedJob, status: 'declined' }],
+    scopeChanges: [{ ...scope, id: randomUUID(), sequence: 2, new_amount_minor: 900000, new_scope: 'Bốn máy', decision: 'pending' }, { ...scope, id: randomUUID(), sequence: 1, new_amount_minor: 600000, new_scope: 'Ba máy', decision: 'approved' }],
+    bookingStatus: [{ ...booking, request_id: refunding, phase: 'unwound', collected_minor: 180000, refund_requested_minor: 180000 }, { ...booking, request_id: cancelled, phase: 'hold_expired', collected_minor: 0, refund_requested_minor: 0 }],
+  };
+  let seen;
+  const h = scripted(effects, [
+    { tools: [call('customer_requests', { limit: 5 })] },
+    request => {
+      seen = lastToolResults(request)[0];
+      return { text: ['Mình đã đọc các yêu cầu của bạn.'] };
+    },
+  ], fixtures);
+  assert.equal(terminal(await h.message(users.customer, 'Các đơn của mình sao rồi?')).type, 'run_completed');
+  assert.deepEqual(seen.requests.map(item => item.request_id), [working, finished, refunding, cancelled]);
+  const [open, done, paidBack, unpaid] = seen.requests;
+  assert.match(open.pending_submission.next, /decision revision_requested/);
+  assert.match(open.job.stage_meaning, /has not approved the finished work yet/);
+  assert.deepEqual([open.agreed_now.amount_minor, open.agreed_now.scope, open.scope_proposal.new_amount_minor], [600000, 'Ba máy', 900000]);
+  assert.match(open.scope_proposal.how_to_approve, /tap Đồng ý phạm vi/);
+  assert.deepEqual([open.last_settled_change.result, open.last_settled_change.proposed_by_you], ['agreed', false]);
+  assert.match(done.last_settled_change.meaning, /the user you are talking to declined it/);
+  assert.deepEqual([done.visit_as_written, open.visit_as_written, open.preferred_visit_at], ['Thứ Ba 03/11/2026, 09:00', undefined, '09:00 03/11/2026']);
+  assert.deepEqual([done.order_status, paidBack.order_status, unpaid.order_status], ['finished', 'cancelled', 'cancelled']);
+  assert.ok(done.quote.scope.length <= 101 && open.quote.scope.length > 200);
+  assert.deepEqual([unpaid.location, unpaid.description, unpaid.cancelled_at], ['12 Lý Tự Trọng', long, '07:00 02/11/2026'], 'a cancelled order keeps what is needed to ask for it again');
+  assert.equal('dispatch' in done || 'payment' in done || 'warranty' in done, false);
+  assert.deepEqual([paidBack.booking.verified_collected_minor, paidBack.booking.refund_succeeded_minor], [180000, 0], 'a cancelled order still answers where the deposit is');
+  assert.equal(unpaid.booking, undefined);
+});
+
+test('a finished order says the next payment step and whether its warranty still runs', async () => {
+  const [unsigned, disputed] = [randomUUID(), randomUUID()];
+  const [unsignedJob, disputedJob] = [randomUUID(), randomUUID()];
+  const row = id => ({ id, owner_id: users.customer.id, description: 'Thay vòi lavabo', location: 'Quận 7', created_at: '2026-11-01T00:00:00Z' });
+  let seen;
+  const h = scripted(effects, [
+    { tools: [call('customer_requests', { limit: 5 })] },
+    request => {
+      seen = lastToolResults(request)[0];
+      return { text: ['Mình đã đọc đơn của bạn.'] };
+    },
+  ], {
+    requests: [row(unsigned), row(disputed)],
+    jobs: [{ id: unsignedJob, request_id: unsigned, stage: 'completed', version: 6 }, { id: disputedJob, request_id: disputed, stage: 'completed', version: 6 }],
+    jobTerms: [{ job_id: unsignedJob, warranty_until: '2099-01-01T00:00:00Z' }, { job_id: disputedJob, warranty_until: '2026-01-01T00:00:00Z' }],
+    checkouts: { [unsignedJob]: { state: 'signature_required' } },
+    serviceCases: [{ id: randomUUID(), job_id: disputedJob, kind: 'aftercare', status: 'open' }],
+  });
+  assert.equal(terminal(await h.message(users.customer, 'Trả tiền mặt được không, có bảo hành không?')).type, 'run_completed');
+  const [open, paused] = [unsigned, disputed].map(id => seen.requests.find(item => item.request_id === id));
+  assert.equal(open.payment.state, 'needs_signature');
+  assert.match(open.payment.next, /tab Đã xong, chọn đơn này, bấm Ký xác nhận hoàn tất dịch vụ/);
+  assert.deepEqual([open.warranty.until, open.warranty.still_valid], ['07:00 01/01/2099', true]);
+  assert.match(open.warranty.meaning, /redone free of charge/);
+  assert.equal(paused.payment.state, 'paused');
+  assert.equal(paused.warranty.still_valid, false);
+  assert.match(paused.warranty.meaning, /has ended/);
+});
+
+test('a paused job tells the customer when their own agreement is what the Worker waits for', async () => {
+  const [asked, unsafe] = [randomUUID(), randomUUID()];
+  const [askedJob, unsafeJob] = [randomUUID(), randomUUID()];
+  const row = id => ({ id, owner_id: users.customer.id, description: 'Vệ sinh máy lạnh', location: 'Quận 7', created_at: '2026-11-01T00:00:00Z' });
+  let seen;
+  const h = scripted(effects, [
+    { tools: [call('customer_requests', { limit: 5 })] },
+    request => {
+      seen = lastToolResults(request)[0];
+      return { text: ['Mình đã đọc đơn của bạn.'] };
+    },
+  ], {
+    requests: [row(asked), row(unsafe)],
+    jobs: [{ id: askedJob, request_id: asked, stage: 'paused', version: 6 }, { id: unsafeJob, request_id: unsafe, stage: 'paused', version: 6 }],
+    pauses: [
+      { job_id: askedJob, category: 'ordinary_interruption', prior_stage: 'working', resume_requested_at: '2026-11-02T00:00:00Z', cleared_at: null },
+      { job_id: unsafeJob, category: 'safety_concern', prior_stage: 'arrived', resume_requested_at: null, cleared_at: null },
+    ],
+  });
+  assert.equal(terminal(await h.message(users.customer, 'Cho thợ làm tiếp đi')).type, 'run_completed');
+  const [open, stopped] = [asked, unsafe].map(id => seen.requests.find(item => item.request_id === id).job.pause);
+  assert.deepEqual([open.worker_asked_to_continue, open.work_had_started, stopped.work_had_started], [true, true, false]);
+  assert.match(open.next, /only the customer can agree.*tap Đồng ý làm tiếp/);
+  assert.match(stopped.next, /Only NestScout staff can lift this stop/);
+});
+
+test('the job read tells the Worker what to correct and the price the customer approved', async () => {
+  const job = randomUUID();
+  const other = randomUUID();
+  const finished = randomUUID();
+  const unpaid = randomUUID();
+  const base = { scope: 'Hai máy lạnh', amount_minor: 400000, currency: 'VND', version: 5 };
+  const scope = { job_id: job, id: randomUUID(), sequence: 1, currency: 'VND', rationale: 'Thêm máy', old_amount_minor: 400000, new_amount_minor: 600000, new_scope: 'Ba máy', basis: 'worker_itemized', decision: 'approved' };
+  let seen;
+  const h = scripted(effects, [
+    { tools: [call('worker_jobs', {})] },
+    request => {
+      seen = lastToolResults(request)[0];
+      return { text: ['Mình đã đọc các việc của bạn.'] };
+    },
+  ], {
+    workerCards: [{ kind: 'job', ref_id: job, title: 'Vệ sinh máy lạnh', description: '', location: '12 Lý Tự Trọng', customer_label: 'Khách', updated_at: '2026-11-01T00:00:00Z' }],
+    pauses: [{ job_id: other, category: 'ordinary_interruption', prior_stage: 'working', resume_requested_at: null, cleared_at: null }],
+    workerJobs: [{ ...base, job_id: job, stage: 'working' }, { ...base, job_id: other, stage: 'paused' }, { ...base, job_id: finished, stage: 'completed' }, { ...base, job_id: unpaid, stage: 'completed' }],
+    checkouts: { [finished]: { state: 'awaiting_payment', method: 'direct', confirmed: false }, [unpaid]: { state: 'unavailable' } },
+    workerCorrections: [{ job_id: job, submitted_from_version: 4, note: 'Máy phòng ngủ còn chảy nước' }],
+    scopeChanges: [scope],
+  });
+  h.db.capabilities.set(users.worker.id, ['customer', 'worker']);
+  assert.equal(terminal(await h.message(users.worker, 'Việc của mình sao rồi?', { mode: 'worker' })).type, 'run_completed');
+  const [corrected, plain, done, waiting] = seen.jobs;
+  assert.equal(corrected.correction_requested.customer_wrote, 'Máy phòng ngủ còn chảy nước');
+  assert.match(corrected.correction_requested.next, /no new price and no new order/);
+  assert.deepEqual([corrected.agreed_now.amount_minor, corrected.agreed_now.scope], [600000, 'Ba máy']);
+  assert.deepEqual([plain.correction_requested, plain.agreed_now, plain.payment], [undefined, undefined, undefined]);
+  assert.match(plain.pause.next, /taps Xin làm tiếp/);
+  assert.equal(corrected.pause, undefined);
+  assert.equal(done.payment.state, 'confirm_received');
+  assert.equal(waiting.payment.state, 'not_paid_yet', 'the backend shows a Worker nothing until the customer chooses how to pay');
+  assert.match(done.payment.next, /tab Lịch sử, chọn đơn này, nhập số tiền rồi bấm Xác nhận đã nhận tiền/);
 });
 
 test('a dispatch summary that cannot be read fails the request read instead of reporting a guess', async () => {
@@ -418,7 +560,7 @@ test('provider failures fall back only before output and interrupted output is n
   const fallback = scripted({}, [{ error: 'overloaded' }], {}, [{ text: ['Trả lời từ nhà cung cấp dự phòng.'] }]);
   const recovered = await fallback.message(users.customer, 'Xin chào');
   assert.equal(terminal(recovered).type, 'run_completed');
-  assert.equal([...fallback.db.runs.values()][0].provider, 'deepseek');
+  assert.equal([...fallback.db.runs.values()][0].provider, 'anthropic');
 
   const broken = scripted({}, [{ partial: ['Nguyên nhân thường là '], error: 'incomplete' }], {}, [{ text: ['không được dùng'] }]);
   const cut = await broken.message(users.customer, 'Vì sao máy lạnh chảy nước?');
@@ -435,9 +577,8 @@ test('provider failures fall back only before output and interrupted output is n
 });
 
 test('a real adapter stream that stops early surfaces as an incomplete run through the gateway', async () => {
-  const truncated = 'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":5}}}\n\nevent: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\nevent: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Đang"}}\n\n';
-  const providerFetch = async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(truncated)); controller.close(); } }), { status: 200 });
-  const h = harness({ env: { ANTHROPIC_API_KEY: 'test-key', KAEL_ANTHROPIC_MODEL: 'claude-opus-5-5' }, providers: config => [createAnthropicProvider(config.anthropic, providerFetch)] });
+  const providerFetch = async () => new Response('data: {"choices":[{"index":0,"delta":{"content":"Đang"},"finish_reason":null}]}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  const h = harness({ env: { DEEPSEEK_API_KEY: 'test-key', KAEL_DEEPSEEK_MODEL: 'deepseek-flash' }, wrapFetcher: fetcher => (input, init) => String(input).startsWith('https://api.deepseek.com/') ? providerFetch() : fetcher(input, init) });
   ledger.push(h.db);
   const result = await h.message(users.customer, 'Xin chào');
   assert.equal(terminal(result).code, 'incomplete_output');
@@ -494,9 +635,9 @@ test('a client disconnect cancels the run and records it as interrupted, and a b
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const slow = {
-    id: 'anthropic', model: 'slow', async complete(request) {
+    id: 'deepseek', model: 'slow', async complete(request) {
       await Promise.race([gate, new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))]);
-      return { provider: 'anthropic', model: 'slow', text: 'xong', toolCalls: [], stopReason: 'end_turn', usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0 }, providerState: null };
+      return { provider: 'deepseek', model: 'deepseek-slow', text: 'xong', toolCalls: [], stopReason: 'end_turn', usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0 }, providerState: null };
     },
   };
   const h = harness({ providers: () => [slow] });
@@ -595,6 +736,29 @@ test('agreement typed in chat never executes or re-issues a pending confirmation
   assert.equal(effectsCount(h.db), 1, 'only the confirmation control executes the operation');
 });
 
+test('a confirmation that ran out is opened again from the saved draft and only the new one works', async () => {
+  const h = scripted(effects, [
+    ...submitFlow(),
+    request => {
+      assert.match(request.system, /open the fresh confirmation for it in the same turn/);
+      assert.equal(knownTasks(request)[0].card, 'closed');
+      return { tools: [call('service_request_submit', { task_id: knownTasks(request)[0].task_id })] };
+    },
+    { text: ['Yêu cầu chưa gửi. Mình mở lại thẻ xác nhận rồi, bạn trượt để gửi nhé.'] },
+  ]);
+  const { conversation, approval } = await pendingApproval(h);
+  h.db.approvals.get(approval.id).expires_at = new Date(0).toISOString();
+  const asked = await h.message(users.customer, 'Yêu cầu của mình gửi chưa vậy', { conversation });
+  const renewed = asked.events.find(event => event.type === 'approval_required')?.approval;
+  assert.notEqual(renewed?.id, approval.id);
+  assert.deepEqual(renewed.details, approval.details);
+  assert.equal(h.db.approvals.get(approval.id).status, 'superseded');
+  assert.equal(effectsCount(h.db), 0);
+  assert.equal(terminal(await h.decide(users.customer, conversation, approval)).code, 'approval_invalid');
+  assert.equal(terminal(await h.decide(users.customer, conversation, renewed)).type, 'run_completed');
+  assert.equal(effectsCount(h.db), 1);
+});
+
 test('the owner gate and the account are checked again when a confirmation is used', async () => {
   const h = scripted(effects, submitFlow());
   const { conversation, approval } = await pendingApproval(h);
@@ -636,7 +800,7 @@ function assertNoSuccess(result, label) {
 }
 
 test('a backend success that does not carry the approval key is reported as uncertain on every channel and reconciles with the same key', async () => {
-  const primary = scriptedProvider('anthropic', submitFlow());
+  const primary = scriptedProvider('deepseek', submitFlow());
   const h = harness({ env: effects, providers: () => [primary] });
   const manual = randomUUID();
   h.db.requests.set(manual, { id: manual, owner: users.customer.id, key: randomUUID(), description: 'Yêu cầu tự gửi', location: '' });
@@ -668,7 +832,7 @@ test('a missing, failed, stale or contradictory verification never reaches the u
     'the task changed concurrently': (_run, _id, _outcome, _result, task) => ({ status: 'conflict', outcome: 'uncertain', result: { reason: 'task_changed' }, task }),
   };
   for (const [label, verify] of Object.entries(contradictions)) {
-    const primary = scriptedProvider('anthropic', submitFlow());
+    const primary = scriptedProvider('deepseek', submitFlow());
     const h = harness({
       env: effects, providers: () => [primary],
       wrapStore: store => ({ ...store, completeApproval: async (runId, id, outcome, result) => verify(runId, id, outcome, result, [...h.db.tasks.values()][0]) }),
@@ -683,7 +847,7 @@ test('a missing, failed, stale or contradictory verification never reaches the u
 });
 
 test('a task changed while the effect ran leaves the approval uncertain, never succeeded beside a contradictory task', async () => {
-  const primary = scriptedProvider('anthropic', submitFlow());
+  const primary = scriptedProvider('deepseek', submitFlow());
   const h = harness({ env: effects, providers: () => [primary] });
   ledger.push(h.db);
   const { conversation, approval } = await pendingApproval(h);
@@ -752,18 +916,18 @@ test('after one protected operation is refused, the next harmless question is an
 });
 
 test('the run records the model the provider actually served, apart from the requested one', async () => {
-  const h = scripted({}, [{ text: ['Chào bạn.'], servedModel: 'anthropic-fallback' }]);
+  const h = scripted({}, [{ text: ['Chào bạn.'], servedModel: 'deepseek-served' }]);
   await h.message(users.customer, 'Chào Kael');
   const run = h.logs.find(event => event.event === 'kael_run');
-  assert.equal(run.model, 'anthropic-fallback');
-  assert.equal(run.requested_model, 'anthropic-scripted');
+  assert.equal(run.model, 'deepseek-served');
+  assert.equal(run.requested_model, 'deepseek-scripted');
 });
 
 const reconcileCards = result => result.events.filter(event => event.type === 'approval_required' && event.approval.kind === 'reconcile').map(event => event.approval);
 const submitCalls = h => h.service.calls.filter(entry => entry.path.endsWith('submit_service_request')).length;
 
 test('an uncertain submission survives an app restart and reconciles the original approval into exactly one request', async () => {
-  const primary = scriptedProvider('anthropic', [
+  const primary = scriptedProvider('deepseek', [
     ...submitFlow(),
     request => ({ tools: [call('service_request_submit', { task_id: knownTasks(request)[0].task_id })] }),
     request => {
@@ -836,7 +1000,7 @@ test('a refused HTTP submission is reported as a failure only when the database 
     'a final success the task does not show': (_outcome, _result, task) => ({ status: 'final', outcome: 'succeeded', result: { resource_kind: 'service_request', resource_id: 'not-checked' }, task: { ...task, status: 'running' } }),
   };
   for (const [label, verify] of Object.entries(unsettled)) {
-    const primary = scriptedProvider('anthropic', submitFlow());
+    const primary = scriptedProvider('deepseek', submitFlow());
     const h = harness({
       env: effects, providers: () => [primary], fixtures: { submitFailure: () => new Response('{}', { status: 400 }) },
       wrapStore: store => ({ ...store, completeApproval: async (_runId, _id, outcome, result) => verify(outcome, result, [...h.db.tasks.values()][0]) }),
@@ -851,7 +1015,7 @@ test('a refused HTTP submission is reported as a failure only when the database 
     assert.deepEqual(toolOutcomes(decided), ['service_request_submit:uncertain'], label);
   }
 
-  const primary = scriptedProvider('anthropic', submitFlow());
+  const primary = scriptedProvider('deepseek', submitFlow());
   const h = harness({ env: effects, providers: () => [primary], fixtures: { submitFailure: () => new Response('{}', { status: 400 }) } });
   ledger.push(h.db);
   const { conversation, approval } = await pendingApproval(h);
@@ -886,7 +1050,7 @@ const submissionKeys = h => h.service.calls.filter(entry => entry.path.endsWith(
 
 test('a non-definitive refusal while checking an uncertain submission is not recorded as a final failure', async () => {
   for (const refusal of [401, 403, 404, 408, 429]) {
-    const primary = scriptedProvider('anthropic', submitFlow());
+    const primary = scriptedProvider('deepseek', submitFlow());
     const h = harness({ env: effects, providers: () => [primary] });
     ledger.push(h.db);
     const { conversation, approval } = await uncertainSubmission(h);
@@ -908,7 +1072,7 @@ test('a non-definitive refusal while checking an uncertain submission is not rec
 });
 
 test('cancelling the Kael task after an uncertain submission keeps the check and never cancels the business request', async () => {
-  const primary = scriptedProvider('anthropic', [
+  const primary = scriptedProvider('deepseek', [
     ...submitFlow(),
     request => ({ tools: [call('task_update', { task_id: knownTasks(request)[0].task_id, status: 'cancelled', note: 'Người dùng không cần Kael theo dõi nữa' })] }),
     request => {
@@ -946,7 +1110,7 @@ test('cancelling the Kael task after an uncertain submission keeps the check and
 });
 
 test('a new conversation sees the unresolved check, cannot open a second submission key and is unblocked once it is resolved', async () => {
-  const primary = scriptedProvider('anthropic', [
+  const primary = scriptedProvider('deepseek', [
     ...submitFlow(),
     ...draftFlow(),
     request => ({ tools: [call('service_request_submit', { task_id: lastToolResults(request)[0].task.id })] }),
@@ -988,7 +1152,7 @@ test('a new conversation sees the unresolved check, cannot open a second submiss
 });
 
 test('a check started from a fresh screen after a restart completes only the original submission', async () => {
-  const primary = scriptedProvider('anthropic', submitFlow());
+  const primary = scriptedProvider('deepseek', submitFlow());
   const h = harness({ env: effects, providers: () => [primary] });
   ledger.push(h.db);
   const { approval } = await uncertainSubmission(h);
@@ -1011,7 +1175,7 @@ test('a check started from a fresh screen after a restart completes only the ori
 });
 
 test('another account neither sees nor checks an unresolved submission and is not blocked by it', async () => {
-  const primary = scriptedProvider('anthropic', submitFlow());
+  const primary = scriptedProvider('deepseek', submitFlow());
   const h = harness({ env: effects, providers: () => [primary] });
   ledger.push(h.db);
   const { conversation, approval } = await uncertainSubmission(h);
@@ -1024,14 +1188,14 @@ test('another account neither sees nor checks an unresolved submission and is no
   assert.deepEqual(submissionKeys(h), [approval.id], 'no foreign check reached the business command');
   assert.equal(h.db.approvals.get(approval.id).outcome, 'uncertain');
 
-  const otherPrimary = scriptedProvider('anthropic', submitFlow());
+  const otherPrimary = scriptedProvider('deepseek', submitFlow());
   const other = harness({ db: h.db, env: effects, providers: () => [otherPrimary] });
   const own = await other.message(users.other, 'Gửi yêu cầu sửa máy lạnh ở Quận 3 sáng thứ Bảy giúp mình');
   assert.equal(own.events.find(event => event.type === 'approval_required')?.approval.kind, 'confirm', 'the gate is per account');
 });
 
 test('a pending confirmation cannot be used while another confirmed submission is unresolved, and stays usable afterwards', async () => {
-  const primary = scriptedProvider('anthropic', [...submitFlow(), ...submitFlow()]);
+  const primary = scriptedProvider('deepseek', [...submitFlow(), ...submitFlow()]);
   const h = harness({ env: effects, providers: () => [primary] });
   ledger.push(h.db);
   const first = await pendingApproval(h);
@@ -1056,7 +1220,7 @@ test('a pending confirmation cannot be used while another confirmed submission i
 });
 
 test('two checks of the same submission cannot run at once', async () => {
-  const primary = scriptedProvider('anthropic', submitFlow());
+  const primary = scriptedProvider('deepseek', submitFlow());
   const h = harness({ env: effects, providers: () => [primary] });
   ledger.push(h.db);
   const { conversation, approval } = await uncertainSubmission(h);
@@ -1355,8 +1519,8 @@ test('intelligence boundary denies direct executor mutations and every external 
     ['https://api.deepseek.com/chat/completions', 'POST'],
     ['https://api.perplexity.ai/search', 'POST'],
   ]) await assert.rejects(boundary(url, { method }), /evaluation_read_only_boundary/);
-  const rest = (route, init) => boundary(`https://project.supabase.test/rest/v1/${route}`, init);
-  const outcome = await executeApprovedEffect('synthetic-approval', { status: 'ok', tool: 'service_request_submit', args: { description: 'Synthetic submission', location: 'Synthetic location' } }, rest, new AbortController().signal);
+  const outcome = await kael.call('workflow.perform', { approval: 'synthetic-approval', granted: { status: 'ok', tool: 'service_request_submit', args: { description: 'Synthetic submission', location: 'Synthetic location' } },
+    rest: { url: 'https://project.supabase.test', key: 'synthetic-key', token: 'synthetic-token' } }, { fetcher: boundary });
   assert.equal(outcome.status, 'uncertain');
   assert.equal(forwarded, 0);
   assert.equal(denials.length, 6);
@@ -1365,7 +1529,7 @@ test('intelligence boundary denies direct executor mutations and every external 
 
 test('intelligence runtime denies malicious roles, forged arguments, unknown commands and submissions with effects empty', async () => {
   const denials = [];
-  const p = scriptedProvider('anthropic', [
+  const p = scriptedProvider('deepseek', [
     { tools: [call('service_request_submit', { task_id: users.customer.id }), call('worker_jobs', {}), call('worker_reprice', { amount: 1 }), call('customer_requests', { limit: 5, owner_id: users.other.id })] },
     request => {
       assert.ok(lastToolResults(request).every(r => r.outcome === 'denied'));
@@ -1429,9 +1593,11 @@ test('evaluation preserves historical upstream scope without freezing later code
   assert.deepEqual(changed.trim().split(/\r?\n/).sort(), ['scripts/kael-knowledge-registry.json', 'scripts/supabase-mcp.integration.test.mjs', 'services/kael-core/src/knowledge-sources.ts']);
   const original = JSON.parse(execFileSync('git', ['show', '2d700c1695e04feea4e7fe3396b70fe16977d700:scripts/kael-knowledge-registry.json'], { encoding: 'utf8', windowsHide: true }));
   const current = loadFixture('kael-knowledge-registry');
-  const unchanged = registry => registry.sources.filter(source => source.source_id !== 'product.provenance');
+  const revised = { 'product.provenance': 3, 'product.transparency': 2 };
+  const unchanged = registry => registry.sources.filter(source => !(source.source_id in revised));
   const originalIds = new Set(original.sources.map(source => source.source_id));
-  assert.equal(unchanged(original).length, 198);
+  assert.equal(unchanged(original).length, 197);
+  assert.deepEqual(Object.fromEntries(current.sources.filter(source => source.revision > 1).map(source => [source.source_id, source.revision])), revised);
   assert.deepEqual(unchanged(current).filter(source => originalIds.has(source.source_id)), unchanged(original));
   assert.ok(original.sources.every(source => source.provenance !== 'public_source'));
   assert.deepEqual(current.sources.filter(source => source.provenance !== 'public_source').map(source => source.source_id).filter(id => !originalIds.has(id)).sort(),
@@ -1443,7 +1609,7 @@ test('evaluation preserves historical upstream scope without freezing later code
 
 function concludingHarness(conclusion, options = {}) {
   const calls = [];
-  const primary = scriptedProvider('anthropic', submitFlow());
+  const primary = scriptedProvider('deepseek', submitFlow());
   const h = harness({
     env: effects, providers: () => [primary],
     wrapStore: store => ({

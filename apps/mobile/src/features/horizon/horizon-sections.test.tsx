@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { TextInput } from 'react-native';
 
@@ -6,9 +6,15 @@ import { RequestsRoute, SectionRoute } from './horizon-sections';
 
 jest.mock('@/features/access', () => ({ useAccess: () => ({ identity: 'unverified', userId: null, phase: 'guest' }) }));
 
+const mockRefresh = jest.fn();
+jest.mock('./use-customer-data', () => {
+  const actual = jest.requireActual<typeof import('./use-customer-data')>('./use-customer-data');
+  return { ...actual, useCustomerData: (...input: Parameters<typeof actual.useCustomerData>) => ({ ...actual.useCustomerData(...input), refresh: mockRefresh }) };
+});
+
 jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
-  return { SafeAreaView: View, SafeAreaProvider: View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) };
+  return { ...jest.requireActual('react-native-safe-area-context'), SafeAreaView: View, SafeAreaProvider: View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) };
 });
 
 function Home() {
@@ -34,6 +40,17 @@ test('the requests route goes back to the home route', async () => {
   expect(screen).toHavePathname('/requests');
   await act(() => router.back());
   expect(screen).toHavePathname('/');
+});
+
+test('coming back to the requests reads them again after a decision made on a screen above', async () => {
+  mockRefresh.mockClear();
+  await renderRouter({ _layout: () => <Stack screenOptions={{ headerShown: false }} />, index: Home, requests: RequestsRoute, section: SectionRoute }, { initialUrl: '/' });
+  await act(() => router.push('/requests'));
+  await act(() => router.push({ pathname: '/section', params: { id: 'quotes' } }));
+  expect(mockRefresh).not.toHaveBeenCalled();
+  await act(() => router.back());
+  expect(screen).toHavePathname('/requests');
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
 });
 
 test('a customer section asks a guest to sign in instead of showing data', async () => {

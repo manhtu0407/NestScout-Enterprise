@@ -826,7 +826,7 @@ const SOVEREIGN: [(&str, &str); 1] = [("KAEL_SOVEREIGNTY", "enabled")];
 const INVENTED_REFERENCE: &str = "NS-5555-6666-7777";
 
 fn stated_reference(request: &Value) -> Step {
-    let shown = support::tool_payloads(request).into_iter().find(|payload| payload["requests"].is_array()).expect("customer_requests result")["requests"][0]["job"]["order_reference"]
+    let shown = support::tool_payloads(request).into_iter().find(|payload| payload["requests"].is_array()).expect("customer_requests result")["requests"][0]["order_reference"]
         .as_str().expect("order reference in the tool result").to_owned();
     Step::Text(Box::leak(format!("Mã đơn là {shown} hoặc {INVENTED_REFERENCE}.").into_boxed_str()))
 }

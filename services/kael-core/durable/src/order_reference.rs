@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-pub(crate) const INSTRUCTION: &str = "Mã đơn is the public reference for a confirmed job. Read customer_requests or worker_jobs in this turn before stating a reference. Copy the exact order_reference of the matching confirmed job only. Do not use history, user text, request IDs, quote IDs, or invitation IDs as evidence.";
+pub(crate) const INSTRUCTION: &str = "Mã đơn is the one public reference of an order. It is issued the moment a request is sent and the job that follows keeps it, so a request without a Worker already has it. Read customer_requests or worker_jobs in this turn before stating a reference. Copy the exact order_reference of the matching request or job only. Do not use history, user text, request IDs, quote IDs, or invitation IDs as evidence, and never give an order any other code.";
 
 static CANONICAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\ANS(?:-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){3}\z").expect("order reference format")
@@ -27,18 +27,39 @@ static URL: LazyLock<Regex> = LazyLock::new(|| {
 });
 const ALPHABET: &str = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn status_reference(message: &str) -> Option<&str> {
+    let code = message.trim().strip_prefix("Kael ơi, kiểm tra giúp mình đơn ")?.strip_suffix(". Bước tiếp theo là gì?")?;
+    CANONICAL.is_match(code).then_some(code)
+}
+
 pub(crate) fn verified<'a>(mode: &str, projections: impl IntoIterator<Item = &'a Value>) -> Vec<&'a str> {
-    let (field, nested) = match mode {
-        "client" => ("requests", true),
-        "worker" => ("jobs", false),
+    let (field, id) = match mode {
+        "client" => ("requests", "request_id"),
+        "worker" => ("jobs", "job_id"),
         _ => return Vec::new(),
     };
     projections.into_iter().flat_map(|projection| projection[field].as_array().into_iter().flatten())
         .filter_map(|row| {
-            let job = if nested { &row["job"] } else { row };
-            let reference = job["order_reference"].as_str()?;
-            (job["job_id"].is_string() && CANONICAL.is_match(reference)).then_some(reference)
+            let reference = row["order_reference"].as_str()?;
+            (row[id].is_string() && CANONICAL.is_match(reference)).then_some(reference)
         }).collect()
+}
+
+pub(crate) fn lookup(tool: &str, args: &Value, resource: &str) -> Option<String> {
+    let (table, id) = match tool {
+        "service_request_submit" | "service_request_cancel" => ("service_requests?select=order_reference", resource),
+        "service_aftercare_open" => ("service_jobs?select=order_reference", args["job_id"].as_str()?),
+        "service_dispute_open" => ("service_submissions?select=order:service_jobs(order_reference)", args["submission_id"].as_str()?),
+        _ => return None,
+    };
+    (!id.is_empty()).then(|| format!("{table}&id=eq.{id}"))
+}
+
+pub(crate) fn noted(rows: &Value) -> String {
+    let row = &rows[0];
+    row["order_reference"].as_str().or_else(|| row["order"]["order_reference"].as_str()).filter(|reference| CANONICAL.is_match(reference))
+        .map_or_else(String::new, |reference| format!(" (mã đơn {reference})"))
 }
 
 fn exempt(text: &str, start: usize, end: usize, bare: bool) -> bool {
@@ -134,11 +155,11 @@ pub(crate) fn stored(raw: &str, verified: Option<&str>) -> String {
     verified.map_or_else(|| redact(raw, &[]), str::to_owned)
 }
 
-pub(crate) fn redact_payload(value: &mut Value) {
+pub(crate) fn redact_payload(value: &mut Value, allowed: &[&str]) {
     match value {
-        Value::String(text) => *text = redact(text, &[]),
-        Value::Array(items) => items.iter_mut().for_each(redact_payload),
-        Value::Object(fields) => fields.values_mut().for_each(redact_payload),
+        Value::String(text) => *text = redact(text, allowed),
+        Value::Array(items) => items.iter_mut().for_each(|item| redact_payload(item, allowed)),
+        Value::Object(fields) => fields.values_mut().for_each(|field| redact_payload(field, allowed)),
         _ => (),
     }
 }
@@ -154,8 +175,8 @@ mod tests {
         let second = "NS-3456-789A-BCDE";
         let stale = "NS-2222-3333-4444";
         let fabricated = "NS-5555-6666-7777";
-        let rows = json!({"requests":[{"job":{"job_id":"one","order_reference":first}},
-            {"job":null,"order_reference":stale},{"job":{"job_id":"two","order_reference":second}}],
+        let rows = json!({"requests":[{"request_id":"one","order_reference":first,"job":null},
+            {"order_reference":stale},{"request_id":"three","job":{"job_id":"three","order_reference":stale}},{"request_id":"two","order_reference":second,"job":{"job_id":"two"}}],
             "jobs":[{"job_id":"other-role","order_reference":stale}]});
         let evidence = verified("client", [&rows]);
         assert_eq!(evidence, [first, second]);
@@ -223,6 +244,22 @@ mod tests {
     }
 
     #[test]
+    fn a_sent_order_is_named_by_its_reference_and_never_by_an_id() {
+        let id = "95100000-0000-4000-8000-000000000001";
+        let args = json!({"job_id": id, "submission_id": id});
+        assert_eq!(lookup("service_request_submit", &args, id), Some(format!("service_requests?select=order_reference&id=eq.{id}")));
+        assert_eq!(lookup("service_aftercare_open", &args, "case"), Some(format!("service_jobs?select=order_reference&id=eq.{id}")));
+        assert_eq!(lookup("service_dispute_open", &args, "case"), Some(format!("service_submissions?select=order:service_jobs(order_reference)&id=eq.{id}")));
+        assert_eq!(lookup("service_quote_decision", &args, id), None);
+        assert_eq!(lookup("service_request_submit", &args, ""), None);
+        assert_eq!(lookup("service_request_cancel", &args, id), lookup("service_request_submit", &args, id));
+        assert_eq!(noted(&json!([{"order_reference":"NS-7K4M-9Q2D-3C5F"}])), " (mã đơn NS-7K4M-9Q2D-3C5F)");
+        assert_eq!(noted(&json!([{"order":{"order_reference":"NS-7K4M-9Q2D-3C5F"}}])), " (mã đơn NS-7K4M-9Q2D-3C5F)");
+        assert_eq!(noted(&json!([{"order_reference":id}])), "");
+        assert_eq!(noted(&Value::Null), "");
+    }
+
+    #[test]
     fn the_stored_reply_keeps_only_what_a_completed_run_showed() {
         let real = "NS-7K4M-9Q2D-3C5F";
         let invented = "NS-5555-6666-7777";
@@ -237,7 +274,7 @@ mod tests {
         let real = "NS-7K4M-9Q2D-3C5F";
         let invented = "NS-5555-6666-7777";
         let reply = format!("Mã đơn của bạn là {real}, hoặc dùng tạm {invented}.");
-        let rows = json!({"requests":[{"job":{"job_id":"one","order_reference":real}}]});
+        let rows = json!({"requests":[{"request_id":"one","order_reference":real}]});
         let observed = verified("client", [&rows]);
         assert_eq!(observed, [real]);
         for failed_read in [Value::Null, json!({"code":"PGRST301","message":"JWT expired"}), json!([]), json!([{"order_reference":invented}])] {

@@ -6,8 +6,8 @@ import { useAccess } from '../state/access-provider';
 
 export function AccessStack() {
   const access = useAccess();
-  const openingHome = usePathname() === '/';
-  if (!openingHome && (access.phase === 'bootstrapping' || access.phase === 'resolving')) {
+  const path = usePathname();
+  if (path !== '/' && path !== '/requests' && (access.phase === 'bootstrapping' || access.phase === 'resolving')) {
     return <LoadingView label={access.phase === 'bootstrapping' ? 'Starting NestScout' : 'Checking your account'} />;
   }
   return (

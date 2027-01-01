@@ -9,11 +9,11 @@ import { kaelFailureMessage } from './kael-failure-copy';
 
 export type KaelChatMessage = { id: string; role: 'user' | 'assistant'; text: string; incomplete?: boolean; runId?: string; storedId?: string; sentAt?: number; arrivedAt?: number; mediaId?: string; mediaIds?: readonly string[]; localImageUri?: string; localImageUris?: readonly string[]; imageDelivery?: 'uploading' | 'admitting' | 'unconfirmed' };
 
-export type KaelRunStep = Readonly<{ id: string; tool: string; label: string; outcome: KaelToolOutcome | null }>;
+export type KaelRunStep = Readonly<{ id: string; tool: string; label: string; outcome: KaelToolOutcome | null; reason?: 'invalid_arguments' | 'quantity_already_given' }>;
 
 export type KaelRecoveryKind = 'retry' | 'continue' | 'reload' | 'settings';
 
-export type KaelRecovery = Readonly<{ kind: KaelRecoveryKind; text: string | null; replaces: string | null }>;
+export type KaelRecovery = Readonly<{ kind: KaelRecoveryKind; text: string | null; replaces: string | null; requestId?: string }>;
 
 export type KaelConversationState = {
   messages: KaelChatMessage[];
@@ -44,6 +44,7 @@ const idleState: KaelConversationState = { messages: [], activity: null, steps: 
 const interruptedNotice = 'Kết nối bị gián đoạn. Câu trả lời có thể chưa đầy đủ.';
 const unverifiedNotice = 'Mất kết nối, chưa tải lại được cuộc trò chuyện.';
 const unconfirmedNotice = 'Chưa rõ Kael đã trả lời xong chưa.';
+const undeliveredNotice = 'Mất kết nối nên Kael chưa nhận được tin nhắn này.';
 const restoreFailedNotice = 'Chưa tải lại được cuộc trò chuyện trước.';
 const stillRunningNotice = 'Kael vẫn đang xử lý. Mở lại sau ít phút.';
 const busyLabel = 'Kael đang xử lý';
@@ -56,7 +57,7 @@ export function isDecisionEcho(text: string): boolean {
 export type ScenePhoto = Readonly<{ mediaId: string; uri: string }>;
 
 type Interrupted = { afterMessageId: string | null; userOrdinal: number; text: string | null; mediaId?: string };
-type Turn = Readonly<{ assistantId: string; userMessageId: string; text: string | null }>;
+type Turn = Readonly<{ requestId: string; assistantId: string; userMessageId: string; text: string | null }>;
 type ImageAttempt = { userId: string; mode: KaelMode; uri: string; text: string; conversationId: string | null; requestId: string; mediaId?: string; admittedId?: string };
 
 function stillOpen(approval: KaelApproval, status: KaelTaskStatus): boolean {
@@ -94,7 +95,7 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, turn: Turn, 
     case 'tool_started':
       return { ...state, activity: event.label, steps: [...state.steps.filter(step => step.id !== event.call_id), { id: event.call_id, tool: event.tool, label: event.label, outcome: null }] };
     case 'tool_completed':
-      return { ...state, activity: busyLabel, steps: state.steps.map(step => step.id === event.call_id ? { ...step, outcome: event.outcome } : step), receipt: event.tool === 'service_request_submit' && event.outcome === 'succeeded' ? event.call_id : state.receipt };
+      return { ...state, activity: busyLabel, steps: state.steps.map(step => step.id === event.call_id ? { ...step, outcome: event.outcome, reason: event.reason } : step), receipt: event.tool === 'service_request_submit' && event.outcome === 'succeeded' ? event.call_id : state.receipt };
     case 'task_updated': {
       const others = state.tasks.filter(task => task.id !== event.task.id);
       const waiting = event.task.status === 'running' || event.task.status === 'waiting_for_input';
@@ -121,20 +122,26 @@ function applyEvent(state: KaelConversationState, event: KaelEvent, turn: Turn, 
         running: false,
         processingTaskId: null,
         notice: kaelFailureMessage(event.code, language),
-        recovery: recoveryFrom(event.code, turn, true),
+        recovery: event.code === 'budget_exhausted' && !event.retryable ? null : recoveryFrom(event.code, turn, true),
       };
   }
 }
 
-function settle(state: KaelConversationState, outcome: KaelTurnOutcome, turn: Turn, language: Language): KaelConversationState {
+function settle(state: KaelConversationState, outcome: KaelTurnOutcome, turn: Turn, started: boolean, language: Language): KaelConversationState {
   if (outcome.kind === 'terminal') return state;
   const base = { ...state, activity: null, running: false, processingTaskId: null };
-  if (outcome.kind === 'refused') return { ...base, notice: kaelFailureMessage(outcome.code, language), recovery: recoveryFrom(outcome.code, turn, false), consentRequired: outcome.code === 'consent_required' };
+  if (outcome.kind === 'refused') return { ...base, notice: kaelFailureMessage(outcome.code, language), recovery: outcome.code === 'budget_exhausted' && !outcome.retryable ? null : recoveryFrom(outcome.code, turn, false), consentRequired: outcome.code === 'consent_required' };
   if (outcome.kind === 'cancelled') return base;
-  return { ...base, notice: interruptedNotice, recovery: reload, messages: state.messages.map(message => (message.id === turn.assistantId ? { ...message, incomplete: true } : message)) };
+  const unsent: KaelRecovery = started || turn.text === null ? reload : { kind: 'reload', text: turn.text, replaces: turn.userMessageId, requestId: turn.requestId };
+  return { ...base, notice: interruptedNotice, recovery: unsent, messages: state.messages.map(message => (message.id === turn.assistantId ? { ...message, incomplete: true } : message)) };
 }
 
-const interruptionNotices: readonly (string | null)[] = [interruptedNotice, unverifiedNotice, unconfirmedNotice, stillRunningNotice];
+const interruptionNotices: readonly (string | null)[] = [interruptedNotice, unverifiedNotice, unconfirmedNotice, undeliveredNotice, stillRunningNotice];
+
+function neverStored(snapshot: KaelConversationSnapshot, interrupted: Interrupted): boolean {
+  const anchor = snapshot.messages.findIndex(message => message.id === interrupted.afterMessageId);
+  return !snapshot.messages.slice(anchor + 1).some(message => message.role === 'user' && message.text === interrupted.text);
+}
 
 function replyTo(snapshot: KaelConversationSnapshot, interrupted: Interrupted): 'complete' | 'partial' | 'missing' | 'unmatched' {
   const anchor = interrupted.afterMessageId === null ? -1 : snapshot.messages.findIndex(message => message.id === interrupted.afterMessageId);
@@ -152,6 +159,12 @@ function replyTo(snapshot: KaelConversationSnapshot, interrupted: Interrupted): 
 
 function restoredNotice(state: KaelConversationState, snapshot: KaelConversationSnapshot, interrupted: Interrupted | null): Pick<KaelConversationState, 'notice' | 'recovery'> {
   if (snapshot.busy) return { notice: stillRunningNotice, recovery: reload };
+  if (interrupted === null && (state.notice === null || state.notice === restoreFailedNotice || state.notice === stillRunningNotice) && !snapshot.approvals.length && !snapshot.photoRequest) {
+    const last = snapshot.messages.at(-1);
+    if (last?.role === 'user' && last.text.trim() && !last.mediaId && !isDecisionEcho(last.text)) {
+      return { notice: interruptedNotice, recovery: { kind: 'continue', text: last.text, replaces: null } };
+    }
+  }
   if (state.notice === restoreFailedNotice) return { notice: null, recovery: null };
   const interruption = interruptionNotices.includes(state.notice);
   if (!interruption && state.recovery?.kind !== 'reload') return { notice: state.notice, recovery: state.recovery };
@@ -210,6 +223,11 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     setOpeningState(null);
   }
 
+  const read = useCallback(async (expected: string | null, signal: AbortSignal): Promise<KaelConversationSnapshot> => {
+    const latest = await loader(userId!, mode, signal);
+    return expected === null || latest.conversationId === expected ? latest : opener(userId!, mode, expected, signal).catch(() => latest);
+  }, [loader, mode, opener, userId]);
+
   const rehydrate = useCallback(async (expected: string | null, firstTurn = false) => {
     if (userId === null) return;
     restoreRef.current?.abort();
@@ -218,7 +236,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     let snapshot: KaelConversationSnapshot | null = null;
     let failed = false;
     try {
-      snapshot = await loader(userId, mode, controller.signal);
+      snapshot = await read(expected, controller.signal);
     } catch {
       failed = true;
     }
@@ -229,11 +247,18 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
       if (failed || !snapshot) {
         ordinalUnknownRef.current = true;
         if (current.recovery?.kind === 'reload' && current.notice !== null && !interruptionNotices.includes(current.notice)) return current;
-        return { ...current, notice: interruptionNotices.includes(current.notice) ? unverifiedNotice : restoreFailedNotice, recovery: reload };
+        return { ...current, notice: interruptionNotices.includes(current.notice) ? unverifiedNotice : restoreFailedNotice, recovery: current.recovery?.requestId ? { ...current.recovery, kind: 'reload' } : reload };
       }
       const doubtful = current.recovery;
-      if (doubtful?.kind === 'reload' && doubtful.text !== null && doubtful.replaces !== null && interruptedRef.current !== null && !snapshot.busy && replyTo(snapshot, interruptedRef.current) === 'unmatched') {
-        return { ...current, recovery: { ...doubtful, kind: 'retry' } };
+      if (doubtful?.requestId && interruptedRef.current !== null && (expected === null || snapshot.conversationId === expected) && neverStored(snapshot, interruptedRef.current)) {
+        if (snapshot.busy) return { ...current, notice: stillRunningNotice, recovery: { ...doubtful, kind: 'reload' } };
+        usersAfterAnchorRef.current = 0;
+        restoredTailRef.current = snapshot.messages.at(-1)?.id ?? null;
+        ordinalUnknownRef.current = false;
+        return { ...current, notice: undeliveredNotice, recovery: { ...doubtful, kind: 'retry' } };
+      }
+      if (doubtful?.kind === 'reload' && doubtful.text !== null && doubtful.replaces !== null && interruptedRef.current !== null && !snapshot.busy && (firstTurn || !doubtful.requestId) && replyTo(snapshot, interruptedRef.current) === 'unmatched') {
+        return { ...current, notice: doubtful.requestId ? unconfirmedNotice : current.notice, recovery: { ...doubtful, kind: 'retry' } };
       }
       if (firstTurn) {
         const evidence = interruptedRef.current;
@@ -249,7 +274,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
       if (next.notice === null || !interruptionNotices.includes(next.notice)) interruptedRef.current = null;
       return next;
     });
-  }, [loader, mode, userId]);
+  }, [read, userId]);
 
   useEffect(() => {
     ordinalUnknownRef.current = true;
@@ -330,7 +355,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     setState(current => ({ ...idleState, approvals: accountChecks(current.approvals) }));
   }, [setOpening]);
 
-  const run = useCallback(async (action: KaelTurnAction, userText: string, decided: KaelApproval | null = null, image?: KaelImage, admitted?: () => void, photos?: readonly ScenePhoto[]): Promise<boolean> => {
+  const run = useCallback(async (action: KaelTurnAction, userText: string, decided: KaelApproval | null = null, image?: KaelImage, admitted?: () => void, photos?: readonly ScenePhoto[], resentId?: string): Promise<boolean> => {
     if (userId === null || runningRef.current || openingRef.current !== null) return false;
     runningRef.current = true;
     latestCardsRef.current += 1;
@@ -342,10 +367,10 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
       && previousImage.text === userText && (previousImage.conversationId === state.conversationId
         || previousImage.admittedId === state.conversationId || (previousImage.mediaId !== undefined
           && state.messages.some(message => message.mediaId === previousImage.mediaId)));
-    const requestId = retry ? previousImage.requestId : Crypto.randomUUID();
+    const requestId = retry ? previousImage.requestId : resentId ?? Crypto.randomUUID();
     const attempt = image ? retry ? previousImage : { userId, mode, uri: image.uri, text: userText, conversationId: state.conversationId, requestId } : null;
     imageAttemptRef.current = attempt;
-    const turn: Turn = { assistantId: `assistant-${requestId}`, userMessageId: `user-${requestId}`, text: action.type === 'message' && !image ? userText : null };
+    const turn: Turn = { requestId, assistantId: `assistant-${requestId}`, userMessageId: `user-${requestId}`, text: action.type === 'message' && !image ? userText : null };
     const controller = new AbortController();
     controllerRef.current = controller;
     let conversationId = state.conversationId;
@@ -424,7 +449,7 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     const imageCompleted = outcome.kind === 'terminal' && outcome.event.type === 'run_completed';
     if (attempt && outcome.kind === 'terminal') imageAttemptRef.current = null;
     setState(current => {
-      const resolved = settle(current, outcome, turn, language);
+      const resolved = settle(current, outcome, turn, started, language);
       const settled = photoTurn && !started && outcome.kind !== 'interrupted' ? { ...resolved, messages: resolved.messages.filter(message => message.id !== turn.userMessageId) } : resolved;
       return image ? { ...settled, messages: settled.messages.map(message => message.id !== `user-${requestId}` ? message
         : started || imageCompleted ? { ...message, imageDelivery: undefined, localImageUri: imageCompleted ? undefined : message.localImageUri }
@@ -529,8 +554,8 @@ export function useKaelConversation(userId: string | null, mode: KaelMode, strea
     const text = recovery.kind === 'continue' ? (language === 'en' ? 'Please continue.' : 'Tiếp tục giúp tôi.') : recovery.text;
     if (text === null) return;
     if (recovery.replaces !== null) setState(current => ({ ...current, messages: current.messages.filter(message => message.id !== recovery.replaces) }));
-    send(text);
-  }, [language, recovery, refresh, send]);
+    void run({ type: 'message', text }, text, null, undefined, undefined, undefined, recovery.requestId);
+  }, [language, recovery, refresh, run]);
 
   const rate = useCallback(async (message: KaelChatMessage, rating: KaelFeedbackRating | null, reason: KaelFeedbackReason | null): Promise<boolean> => {
     if (userId === null || message.role !== 'assistant') return false;

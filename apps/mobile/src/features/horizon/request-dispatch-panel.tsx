@@ -121,14 +121,18 @@ export function RequestDispatchPanel({ title, canRetry, canCancel, assigned = fa
       {escalatedHint !== null ? <Text accessibilityLiveRegion="polite" style={styles.caption}>{escalatedHint}</Text> : null}
       {waitHint !== null ? <Text style={styles.caption}>{waitHint}</Text> : null}
       {canCancel ? (
-        <PressScale accessibilityRole="button" accessibilityLabel={`Hủy yêu cầu ${title}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { setConfirming(true); setError(null); setNotice(null); }} style={styles.quiet}>
-          <Text style={styles.quietLabel}>Hủy yêu cầu</Text>
-        </PressScale>
+        <CancelRequestButton title={title} onPress={busy ? undefined : () => { setConfirming(true); setError(null); setNotice(null); }} />
       ) : null}
     </>}
     {notice !== null ? <Text accessibilityLiveRegion="polite" style={styles.caption}>{notice}</Text> : null}
     {error !== null ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
   </View>;
+}
+
+export function CancelRequestButton({ title, onPress }: { title: string; onPress?: () => void }) {
+  return <PressScale accessibilityRole="button" accessibilityLabel={'Hủy yêu cầu ' + title} accessibilityState={{ disabled: !onPress }} disabled={!onPress} onPress={onPress} style={styles.quiet}>
+    <Text style={styles.quietLabel}>Hủy yêu cầu</Text>
+  </PressScale>;
 }
 
 const styles = StyleSheet.create({

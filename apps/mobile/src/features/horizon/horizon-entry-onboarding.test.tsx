@@ -27,7 +27,7 @@ const mockPush = jest.fn();
 jest.mock('@/features/access', () => ({ ...jest.requireActual('@/features/access'), useAccess: () => mockAccess, EntryRedirect: () => null }));
 jest.mock('@/lib/supabase-client', () => ({ getSupabaseClient: () => ({ auth: {} }) }));
 jest.mock('@/features/onboarding/default-onboarding-service', () => ({ getDefaultOnboardingService: () => mockService }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, dismissTo: jest.fn() }), usePathname: () => '/', useGlobalSearchParams: () => ({}), useFocusEffect: jest.requireActual<typeof import('react')>('react').useEffect }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, dismissTo: jest.fn() }), usePathname: () => '/', useGlobalSearchParams: () => ({}), useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]) }));
 const mockConsent = { status: 'ready', granted: true };
 const mockGrant = jest.fn();
 jest.mock('./use-ai-consent', () => ({ useAiConsent: () => ({ ...mockConsent, set: mockGrant, markRequired: jest.fn() }) }));

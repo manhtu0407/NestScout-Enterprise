@@ -184,6 +184,7 @@ test('the Customer is offered consent only once the Worker asks to resume and ag
   await screen.findByText(/The Worker asks to resume work\. Agreeing resumes this job on its current version and approved scope/);
   await fireEvent.press(screen.getByRole('button', { name: 'Agree to resume work' }));
   await screen.findByText('Resume agreed. Refreshing the current state.');
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(consentResume).toHaveBeenCalledWith('customer-a', pausedJob, expect.anything());
 });
 

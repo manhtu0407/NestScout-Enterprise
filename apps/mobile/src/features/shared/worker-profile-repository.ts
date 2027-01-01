@@ -4,6 +4,7 @@ import { authenticatedStorageRequest } from '@/lib/authenticated-rest';
 
 import { callRpc, type SavedWorkerReview, type SavedWorkerStrength } from './customer-data-repository';
 import { acceptedImageTypes, type MediaFile } from './customer-media-repository';
+import { wholeReviewTitle } from './whole-title';
 
 export type WorkerCertificateStatus = 'pending' | 'verified' | 'rejected';
 export type WorkerCertificateRecord = { id: string; title: string; status: WorkerCertificateStatus };
@@ -85,7 +86,8 @@ function isProfileRecord(value: unknown): value is WorkerProfileRecord {
 export async function readWorkerProfile(userId: string, signal: AbortSignal): Promise<WorkerProfileRecord | null> {
   const result = await callRpc(userId, 'my_worker_profile', {}, signal);
   if (!Array.isArray(result) || result.length > 1 || !result.every(isProfileRecord)) throw new Error('Invalid worker profile response');
-  return result[0] ?? null;
+  const [profile] = result;
+  return profile ? { ...profile, reviews: profile.reviews.map(wholeReviewTitle) } : null;
 }
 
 export async function saveWorkerProfile(userId: string, input: WorkerProfileInput, signal: AbortSignal): Promise<string> {

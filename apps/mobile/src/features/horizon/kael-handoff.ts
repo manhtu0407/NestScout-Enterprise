@@ -1,3 +1,7 @@
+import type { Language } from '@/lib/preferences';
+
+import type { QuoteStatus } from './content';
+
 export type KaelHandoff = { prompt: string; fresh: boolean } | { service: string };
 
 let pending: KaelHandoff | null = null;
@@ -22,13 +26,15 @@ export function consumeKaelHandoff(): string | null {
   return handoff !== null && 'prompt' in handoff ? handoff.prompt : null;
 }
 
-export const helpPrompt = 'Kael ơi, mình cần giúp khi dùng NestScout.';
+export const helpPrompt: Readonly<Record<Language, string>> = { vi: 'Kael ơi, mình cần giúp khi dùng NestScout.', en: 'Hi Kael, I need help using NestScout.' };
 
-export function requestPrompt(request: { title: string; status: string; nextAction: string }): string {
-  return `Kael ơi, giúp mình với yêu cầu "${request.title}". Trạng thái hiện tại: ${request.status}. ${request.nextAction} Mình nên làm gì tiếp theo?`;
+export function requestPrompt(request: { title: string; status: string; nextAction: string; orderReference?: string }): string {
+  if (request.orderReference) return `Kael ơi, kiểm tra giúp mình đơn ${request.orderReference}. Bước tiếp theo là gì?`;
+  return `Kael ơi, giúp mình với yêu cầu "${request.title}". Bạn kiểm tra trạng thái mới nhất và cho mình biết bước tiếp theo nhé.`;
 }
 
-export function quotePrompt(quote: { requestTitle: string; version: number; expired: boolean }): string {
+export function quotePrompt(quote: { requestTitle: string; version: number; expired: boolean; status?: QuoteStatus }): string {
+  if (quote.status === 'rejected') return `Mình đã từ chối báo giá phiên bản ${quote.version} cho "${quote.requestTitle}". Kael báo giá lại giúp mình nhé.`;
   return quote.expired
     ? `Báo giá phiên bản ${quote.version} cho "${quote.requestTitle}" đã hết hạn. Kael giải thích giúp mình cần làm gì để có báo giá mới?`
     : `Kael giải thích giúp mình báo giá phiên bản ${quote.version} cho "${quote.requestTitle}" trước khi mình quyết định.`;

@@ -16,9 +16,9 @@ function written(opening: string, named: Readonly<Record<string, string>>, order
 const scope = 'Vệ sinh máy lạnh treo tường (1.5 HP)';
 const offered = { units: '1', unit: 'máy', next: 'Thợ và bạn cần đồng ý cùng phạm vi và mức giá trước khi gửi lời mời.' };
 const estimate = (price: string, excluded: string, gap = '') => written('**Ước tính tiền công tại TP.HCM:**', {
-  ...offered, price, scope, excluded, gap, uncertainty: 'Giá công công khai tại thời điểm tra cứu. Điều kiện thực tế cần được kiểm tra trước khi báo giá.',
+  ...offered, price, scope, excluded, gap, uncertainty: 'Giá công công khai tại thời điểm tra cứu. Giá cụ thể là báo giá bạn nhận sau khi gửi yêu cầu.',
 }, ['https://www.mot.vn/gia · https://hai.vn/bang-gia.html']);
-const offer = (units = '1') => written('**Mức Kael đề xuất:**', { ...offered, units, covered: `, chỉ tính việc: ${scope}` }, ['200.000', '2', 'mot.vn, hai.vn']);
+const offer = (units = '1', backing = 'cả 2 nguồn độc lập', rest = '') => written('**Mức Kael đề xuất:**', { ...offered, units, backing, rest, covered: `, chỉ tính việc: ${scope}` }, ['200.000', 'mot.vn, hai.vn']);
 const reply = (text: string) => render(<CitedReply text={text} style={undefined} streaming={false}/>);
 
 test('the price wording the backend writes becomes a price, a suggestion, a scope list and source badges', async () => {
@@ -27,7 +27,7 @@ test('the price wording the backend writes becomes a price, a suggestion, a scop
   for (const shown of [
     '100.000–250.000', 'VND cho 1 máy', 'Kael đề xuất', '200.000 VND', scope, 'Không gồm', 'Nạp gas, thay linh kiện', offered.next,
     'Mức này nằm trong giá công bố của cả 2 nguồn độc lập cho cùng phạm vi và số lượng. Đây là đề xuất tham khảo, chưa ràng buộc.',
-    'Giá công công khai tại thời điểm tra cứu. Điều kiện thực tế cần được kiểm tra trước khi báo giá. Đây là mức tham khảo.',
+    'Giá công công khai tại thời điểm tra cứu. Giá cụ thể là báo giá bạn nhận sau khi gửi yêu cầu. Đây là mức tham khảo.',
   ]) expect(screen.getByText(shown)).toBeTruthy();
   expect(screen.getByText('250.000', { includeHiddenElements: true })).toBeTruthy();
   expect(screen.getAllByRole('link').map(link => link.props.accessibilityLabel)).toEqual(['Nguồn: mot.vn', 'Nguồn: hai.vn']);
@@ -44,10 +44,17 @@ test('separate price bands keep their warning and a safety sentence, and draw no
   expect(screen.queryByText('250.000', { includeHiddenElements: true })).toBeNull();
 });
 
+test('a suggestion that only some of the sources support names those sources and says what the rest charge', async () => {
+  await reply(`${estimate('100.000 VND và 250.000 VND', 'Không gồm vật tư.')}\n\n${offer('1', '2 trên 3 nguồn', 'Nguồn còn lại báo cao hơn. ')}`);
+  expect(screen.getByText('200.000 VND')).toBeTruthy();
+  expect(screen.getByText('Mức này nằm trong giá công bố của 2 trên 3 nguồn (mot.vn, hai.vn) cho cùng phạm vi và số lượng. Nguồn còn lại báo cao hơn. Đây là đề xuất tham khảo, chưa ràng buộc.')).toBeTruthy();
+});
+
 test('a single published price names its page and date, and the next paragraph stays as written', async () => {
-  await reply(written('**Giá công bố từ một nguồn:**', {
-    host: 'mot.vn', date: '2026-05-01', price: '150000–1200000', unit: 'cái', scope, exclusions: 'Không gồm vật tư.', url: 'https://mot.vn/gia', summary: 'Kael chưa có đủ nguồn giá công phù hợp.',
-  }));
+  const single = written('**Giá công bố từ một nguồn:**', {
+    host: 'mot.vn', date: '2026-05-01', price: '150000–1200000', unit: 'cái', scope, exclusions: 'Không gồm vật tư.', url: 'https://mot.vn/gia',
+  });
+  await reply(`${single}\n\nKael chưa có đủ nguồn giá công phù hợp.`);
   for (const shown of ['150.000–1.200.000', 'VND/cái', 'mot.vn, 01/05/2026', 'Kael chưa có đủ nguồn giá công phù hợp.']) expect(screen.getByText(shown)).toBeTruthy();
   expect(screen.getByLabelText('Nguồn: mot.vn')).toBeTruthy();
 });

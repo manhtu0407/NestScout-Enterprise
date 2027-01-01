@@ -9,7 +9,7 @@ export { canApproveScope, materialReceiptThreshold, readScopeChanges, type Scope
 export { readJobReports, type JobReport } from './job-reports';
 export type { JobTerms } from './job-terms';
 export { appealConductEvent, conductAppealLimit, readWorkerConduct, type ConductEvent, type ConductState, type WorkerConductRecord } from './worker-conduct-repository';
-export { WorkerSnapshotChangedError, acceptOffer, advanceJob, counterQuoteScope, decideQuoteScope, declineOffer, pauseJob, proposeItemizedScope, readJobs, readOffers, readQuoteScopeProposals, readWorkerChanges, readWorkerCorrections, readWorkerPauses, readWorkerJobCards, readWorkerReports, readWorkerSnapshot, releaseJob, releaseOfferHold, releaseReasons, reportJob, requestResume, submitWork, uploadMaterialReceipt, type Correction, type Job, type MaterialDraft, type Offer, type Pause, type QuoteScopeProposal, type ReleaseReason, type WorkerJobCard } from './worker-repository';
+export { WorkerSnapshotChangedError, acceptOffer, advanceJob, declineOffer, pauseJob, proposeItemizedScope, readJobs, readOffers, readWorkerChanges, readWorkerCorrections, readWorkerPauses, readWorkerJobCards, readWorkerReports, readWorkerSnapshot, releaseJob, releaseOfferHold, releaseReasons, reportJob, requestResume, submitWork, uploadMaterialReceipt, type Correction, type Job, type MaterialDraft, type Offer, type Pause, type ReleaseReason, type WorkerJobCard } from './worker-repository';
 export { readPayoutQrSource, readWorkerPayout, removeWorkerPayout, saveWorkerPayout, type WorkerPayoutInput, type WorkerPayoutRecord, type WorkerPayoutStatus } from './worker-payout-repository';
 export { addWorkerCertificate, readWorkerProfile, readWorkerQualification, removeWorkerCertificate, removeWorkerDocument, saveWorkerCoverage, saveWorkerProfile, setWorkerAccepting, submitWorkerQualification, uploadWorkerDocument, type WorkerCertificateRecord, type WorkerCertificateStatus, type WorkerDocumentKind, type WorkerDocumentRecord, type WorkerMissingItem, type WorkerProfileInput, type WorkerProfileRecord, type WorkerQualificationRecord, type WorkerQualificationStatus } from './worker-profile-repository';
 export { readWorkerEarnings, type WorkerEarningRecord } from './worker-earnings-repository';
@@ -30,7 +30,7 @@ export { operatorNoteLimit, readOperatorAccess, readOperatorCases, resolveOperat
 export { cancelRequest, dispatchStates, escalateJob, escalationResolutions, escalationStatuses, jobStages, readDispatchSummaries, requestReassignment, retryDispatchRequest, retryOutcomes, setRequestService, type DispatchState, type DispatchSummary, type EscalationResolution, type EscalationStatus, type JobStage, type RetryOutcome, type RetryResult } from './dispatch-repository';
 export { forgetMyLocations, prepareRequestPlace, readServiceAreas, readWorkAreas, saveWorkAreas, saveWorkLocation, type ServiceArea, type WorkAreas } from './service-areas-repository';
 export { clearPendingRequest, loadPendingRequest, maxLocationLength, savePendingRequest, type PendingRequest } from './pending-request-store';
-export { acceptQuote, readCustomerBookingHolds, readQuotes, readRequests, rejectQuote, setPreferredVisit, submitRequest, type CustomerBookingHold, type ServiceQuote, type ServiceRequest } from './service-request-repository';
+export { acceptQuote, readCustomerBookingHolds, readOrderReference, readQuotes, readRequests, rejectQuote, setPreferredVisit, submitRequest, type CustomerBookingHold, type ServiceQuote, type ServiceRequest } from './service-request-repository';
 export { consentResume, decideScope, decideSubmission, openAftercare, readCustomerActivity, type CaseOutcome, type CustomerActivity, type CustomerJob, type JobPause, type Submission, type SupportCase } from './customer-activity-repository';
 export { consentToServiceDeposit, prepareServiceDeposit, readCustomerBookingStatus, readCustomerSettlementStatus, readDepositTerms, type BookingPhase, type CustomerBookingStatus, type CustomerSettlementStatus, type DepositTerms } from './booking-repository';
 export { ReceiptImages } from './ui/receipt-images';
@@ -38,7 +38,8 @@ export { RuleArt, RuleLine, type RuleArtId } from './ui/rule-art';
 export { AmountHero, bareDigits, CheckMark, groupDigits, MoneyRow, PanelRule, RuleButton, RuleMeter, RuleNote, RulePanel, SmallPill } from './ui/rule-parts';
 export { BasisNotice } from './ui/basis-notice';
 export { DraftRecovery } from './ui/draft-recovery';
-export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis, isItemizedBasis } from './fixture-basis';
+export { FIXTURE_BASIS, hasCommercialQuoteTerms, hasVerifiedProductionPricing, isFixtureBasis, isItemizedBasis, isOpenPriceBasis, isStaffBasis } from './fixture-basis';
+export { shortTitle } from './whole-title';
 export { useDraftRecovery } from './use-draft-recovery';
 export { WorkflowError, workflowErrorFrom, failureMessage, isDefinitiveFailure, type WorkflowFailure } from './workflow-error';
 export { fieldText } from './ui/field-text';

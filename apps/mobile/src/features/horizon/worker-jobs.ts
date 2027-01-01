@@ -24,6 +24,7 @@ export type WorkerJob = {
   address: string;
   amountMinor: number;
   priceBasis?: string;
+  acceptedScope?: string;
   productionPriceVerified?: boolean;
   expiresLabel?: string;
   stageLabel?: string;
@@ -35,6 +36,7 @@ export type WorkerJob = {
   canPropose?: boolean;
   proposedMinor?: number;
   preferredVisitLabel?: string;
+  started?: boolean;
   materials?: { changeId: string; lines: readonly ScopeMaterial[] };
 };
 

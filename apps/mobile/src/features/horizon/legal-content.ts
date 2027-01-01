@@ -10,7 +10,7 @@ export type LegalDocument = { title: string; version: string; versionId: string;
 const termsEn: LegalDocument = {
   ...termsVi,
   title: 'Terms of Service',
-  version: 'Draft 2026-12-24 (v1.3) · Effective date: not yet set',
+  version: 'Draft 2027-01-01 (v1.5) · Effective date: not yet set',
   notice: 'The English translation is not available yet. The Vietnamese text below is the only version and is still a draft pending legal review.',
   summary: [],
 };

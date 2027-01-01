@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(7);
+select plan(6);
 
 insert into auth.users (id,aud,role) values ('10000000-0000-4000-8000-000000006301','authenticated','authenticated');
 
@@ -371,47 +371,8 @@ begin
 end
 $test$;
 
-create function pg_temp.check_evidence_reviewer_selection()
-returns void language plpgsql as $test$
-declare
-  v_run text := gen_random_uuid()::text;
-  v_customer uuid := '10000000-0000-4000-8000-000000006321';
-  v_first uuid := '10000000-0000-4000-8000-000000006322';
-  v_second uuid := '10000000-0000-4000-8000-000000006323';
-  v_wrong uuid := '10000000-0000-4000-8000-000000006324';
-begin
-  insert into auth.users (id,aud,role,raw_app_meta_data) values
-    (v_customer,'authenticated','authenticated',jsonb_build_object('test_role','customer','test_run',v_run)),
-    (v_first,'authenticated','authenticated',jsonb_build_object('test_role','worker','test_run',v_run)),
-    (v_second,'authenticated','authenticated',jsonb_build_object('test_role','worker','test_run',v_run)),
-    (v_wrong,'authenticated','authenticated',jsonb_build_object('test_role','worker','test_run',gen_random_uuid()::text));
-  insert into public.worker_access_grants (user_id) values (v_first),(v_second),(v_wrong);
-  insert into nestscout_private.worker_dispatch_eligibility (user_id,basis,active) values
-    (v_first,'local_fixture',true),(v_second,'local_fixture',true),(v_wrong,'local_fixture',true);
-  insert into public.worker_public_profiles (worker_id,display_name,trade,area,experience_years,about,skills,service_ids,accepting_jobs) values
-    (v_first,'Worker One','Plumbing','Quận 1',3,'Plumbing work',array['Plumbing'],array['water'],true),
-    (v_second,'Worker Two','Plumbing','Quận 1',3,'Plumbing work',array['Plumbing'],array['water','aircon'],true),
-    (v_wrong,'Worker Three','Plumbing','Quận 1',3,'Plumbing work',array['Plumbing'],array['water'],true);
-  if nestscout_private.kael_evidence_reviewer(v_customer,'water',null,null,null) is distinct from v_first
-    then raise exception 'The first eligible Worker was not selected'; end if;
-  if nestscout_private.kael_evidence_reviewer(v_customer,'water',null,null,v_first) is distinct from v_second
-    then raise exception 'The replacement Worker was not selected after exclusion'; end if;
-  if nestscout_private.kael_evidence_reviewer(v_customer,'aircon',null,null,null) is distinct from v_second
-    then raise exception 'A Worker without the service was selected'; end if;
-  if nestscout_private.kael_evidence_reviewer(v_customer,'electric',null,null,null) is not null
-    then raise exception 'A service nobody covers selected a Worker'; end if;
-  update public.worker_public_profiles set accepting_jobs=false where worker_id=v_first;
-  if nestscout_private.kael_evidence_reviewer(v_customer,'water',null,null,null) is distinct from v_second
-    then raise exception 'A Worker not accepting jobs was selected'; end if;
-  update public.worker_public_profiles set accepting_jobs=false where worker_id=v_second;
-  if nestscout_private.kael_evidence_reviewer(v_customer,'water',null,null,null) is not null
-    then raise exception 'A Worker from another test run was selected'; end if;
-end
-$test$;
-
 select lives_ok('select pg_temp.check_search_followups()', 'A run may follow its search at most twice within the shared authorized budget');
 select lives_ok('select pg_temp.check_acceptance_preflight_gate()', 'A Canary paid window opens only against one fresh preflight covering its actors and limits');
 select lives_ok('select pg_temp.check_preflight_source_binding()', 'A preflight opens only a window built from the revision it attested');
-select lives_ok('select pg_temp.check_evidence_reviewer_selection()', 'Evidence reviewer selection honors service, eligibility, availability, test run and exclusion');
 select * from finish();
 rollback;

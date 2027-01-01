@@ -32,7 +32,7 @@ insert into public.service_jobs (id, request_id, quote_id, invitation_id, worker
 select ('50000000-0000-4000-8000-00000000000' || n)::uuid, ('10000000-0000-4000-8000-00000000000' || n)::uuid,
   ('30000000-0000-4000-8000-00000000000' || n)::uuid, ('40000000-0000-4000-8000-00000000000' || n)::uuid,
   '00000000-0000-4000-8000-0000000000b2',
-  case when n = 6 then 'submitted' when n = 7 then 'completed' else 'arrived' end, case when n in (6, 7) then 2 else 1 end
+  case when n = 6 then 'submitted' when n = 7 then 'completed' when n = 3 then 'en_route' else 'arrived' end, case when n in (6, 7) then 2 else 1 end
 from generate_series(1, 8) n;
 insert into public.service_submissions (id, job_id, submitted_by, submission_key, submitted_from_version, evidence)
 values ('60000000-0000-4000-8000-000000000006', '50000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-0000000000b2',
