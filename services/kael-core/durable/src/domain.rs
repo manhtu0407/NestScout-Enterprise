@@ -45,6 +45,9 @@ mod tests {
         assert!(leaks_nearby("vòi rửa chén đang rỉ nước tùm lum mà ổ điện kế bên có mùi khét"));
         assert!(!leaks_nearby("Ổ điện có mùi khét, vòi kế bên không rỉ nước"));
         assert!(!leaks_nearby("Ổ cắm đang có mùi khét và tia lửa."));
+        let splashed = |card_open: bool| crate::domain_contract::hazard_reply("kế bên có cái ổ điện, nước văng gần tới đó, có sao không", card_open);
+        assert!(splashed(false).contains("chỉ khóa van nước khi") && splashed(false).contains("sửa cả chỗ điện lẫn chỗ nước"));
+        assert!(splashed(true).contains("chỉ khóa van nước khi") && splashed(true).contains("bạn trượt thẻ để gửi") && !splashed(true).contains("để lên yêu cầu"));
     }
 
     #[test]

@@ -92,7 +92,7 @@ mod turn {
         let (said, about) = (subjects(latest), about(reading, latest));
         let shown: Vec<&Value> = tasks.as_array().into_iter().flatten().filter(|task| task["conversation_id"] == conversation && task["kind"] == "service_request"
             && task["status"] == "waiting_for_approval" && task["artifact"]["pricing_recovery"].is_null() && about.is_none_or(|service| filed(task) == service))
-            .filter(|task| said.is_empty() || held(task).is_empty() || !said.is_disjoint(&held(task))).collect();
+            .filter(|task| said.is_empty() || held(task).is_empty() || !said.is_disjoint(&held(task)) || about.is_some_and(|about| said.iter().all(|(_, service)| *service != about))).collect();
         if about.is_none() && shown.len() > 1 { return None; }
         shown.into_iter().max_by_key(|task| task["updated_at"].as_str().unwrap_or_default())
     }
@@ -353,12 +353,19 @@ mod turn {
         let mut reading = reading.clone();
         let (safe, switched) = (made_safe(latest), shuts_off(latest));
         let grave = |text: &str| at_home(text) && grave_sign(&still_said(text));
-        if !(reading["danger"] == "unclear" && safe) && (reading["danger"] != "none" || !priced(&reading) && !price_question(latest)) { return reading; }
         let near = meant(tasks, conversation, &reading, latest);
         if near.and_then(|task| waiting(&task["artifact"])).is_some_and(|asked| asked["topic"] == "danger") { return reading; }
         let named = subjects(latest).into_iter().filter(|(item, _)| !switched || !matches!(*item, "cau dao" | "gas")).collect::<Subjects>();
         let topic = Some(named).filter(|said| !said.is_empty()).or_else(|| near.map(held)).unwrap_or_default();
-        let service = reading["service"].as_str().or(near.map(filed).filter(|filed| !filed.is_empty()));
+        let service = reading["service"].as_str().or(near.map(filed).filter(|filed| !filed.is_empty())).map(str::to_owned);
+        let service = service.as_deref();
+        let denies = |text: &str, reading: &Value| { let about = subjects(text); signs_denied(text) >= 2 && settled_by(text, reading, service.unwrap_or_default(), if about.is_empty() { &topic } else { &about }) };
+        let cleared_now = denies(latest, &reading);
+        if cleared_now && reading["danger"] == "unclear" {
+            reading["danger"] = json!("none");
+            if let Some(topics) = reading["ask"].as_array_mut() { topics.retain(|topic| topic != "danger"); }
+        }
+        if !(reading["danger"] == "unclear" && safe) && (reading["danger"] != "none" || !priced(&reading) && !price_question(latest)) { return reading; }
         let earlier: Vec<&str> = previous.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let gas = |items: &Subjects| items.iter().any(|(item, _)| *item == "gas");
         let said_at = |task: &Value| {
@@ -376,6 +383,8 @@ mod turn {
             let at = *at;
             if !warned(text) || replies.contains(&at) { return false; }
             let whole = subjects(text);
+            let taken_back = |later: usize| match earlier.get(later) { Some(next) => denies(next, &json!({"danger": "none"})), None => cleared_now } && (later == at + 1 || !subjects(earlier.get(later).unwrap_or(&latest)).is_disjoint(&whole));
+            if !grave(text) && (at + 1..=earlier.len()).any(taken_back) { return false; }
             let mut named = warned_about(text);
             if plugged(text) { named.insert(("o cam", "electric")); }
             let wiring = named.iter().any(|(item, _)| matches!(*item, "day dien" | "tu dien" | "cau dao")) && topic.iter().any(|(_, service)| *service == "electric");
@@ -709,6 +718,7 @@ mod turn {
         if understanding["enough"] == true && topic != "danger" && next(&without_question(&artifact, &understanding), reading) != Some(topic) { return Err("customer_wants_no_more_questions"); }
         if count(&understanding) >= MAX_ASKED { return Err("question_limit_reached"); }
         if asked(&understanding, topic).is_some() { return Err("already_asked"); }
+        if topic == "danger" && reading["danger"] == "none" && signs_denied(latest) >= 2 && settled_by(latest, reading, artifact["draft"]["service_id"].as_str().unwrap_or_default(), &near.map(held).unwrap_or_default()) { return Err("customer_already_said_it_is_safe"); }
         if topic == "coverage" && !crate::market_evidence::area_sets_the_price(&artifact) { return Err("coverage_changes_nothing"); }
         if topic == "quantity" && !reading["quantity"].is_u64() && (understanding["price_job"]["quantity"].is_u64() || crate::market_evidence::counts_already(&artifact)) { return Err("quantity_already_given"); }
         if matches!(understanding["danger"].as_str(), Some("active" | "confirmed" | "unsure")) { return Err("professional_must_inspect_first"); }
@@ -1832,6 +1842,20 @@ mod tests {
         assert_eq!(known(json!(["Ổ cắm bếp có mùi khét", "không"]), json!([task(water.clone())]), price), blocked);
         let waiting = opened();
         assert_eq!(known(json!([LOOSE, "ổ cắm có mùi khét"]), json!([waiting]), "ổ cắm không có gì hết, giá bao nhiêu?").0, "none");
+        let (wet, dry) = ("kế bên có cái ổ điện, nước văng gần tới đó, có sao không", "hông có tê tay hay khét gì hết, mình khóa van rồi, ổ điện khô ráo");
+        let burst = |previous: Value, latest: &str, claimed: &str| {
+            let card = json!([{"id": "t1", "kind": "service_request", "status": "waiting_for_approval", "conversation_id": "c1", "updated_at": "1", "artifact": {"draft": {"description": "Ống nước dưới bồn rửa chén bị bể", "service_id": "water", "missing": []}}}]);
+            let heard = remembered(&read(json!({"scope": "service", "service": "water", "danger": claimed, "price": "now", "ask": []}), latest), &card, "c1", &previous, latest);
+            let question = |topic: &str| ask(&json!({"tasks": card, "latest": latest, "reading": heard, "args": {"topic": topic, "question": "Nước còn chảy không bạn?"}}), "c1", RUN).map(|shown| shown["task_id"].clone());
+            assert_eq!(question("danger").is_err(), latest == dry && heard["danger"] == "none");
+            (heard["danger"].clone(), question("symptom"))
+        };
+        assert_eq!(burst(json!([wet]), dry, "unclear"), (json!("none"), Ok(json!("t1"))));
+        let swap = "vậy có cần thay cái ổ điện đó luôn không, bao nhiêu tiền";
+        assert_eq!(burst(json!([wet, dry]), swap, "none"), (json!("none"), Ok(json!("t1"))));
+        for (previous, latest) in [(json!([wet]), "hông có tê tay, ổ điện khô ráo"), (json!([wet]), swap), (json!(["ổ điện kế bên có mùi khét"]), dry), (json!(["Bếp có mùi gas"]), dry)] {
+            assert_eq!(burst(previous.clone(), latest, "none").0, "unclear", "{previous} {latest}");
+        }
         let asks = |previous: Value, tasks: Value, service: &str, latest: &str| remembered(&read(json!({"scope": "service", "service": service, "danger": "none", "price": "now", "quantity": 1, "quantity_quote": "1"}), latest), &tasks, "c1", &previous, latest)["danger"].clone();
         for (previous, service, latest, danger) in [("Bếp bị rò rỉ gas", "water", "Vậy thay 1 vòi bếp giá bao nhiêu?", "unclear"), ("Máy lạnh rò điện", "aircon", "Vệ sinh 1 máy lạnh giá bao nhiêu?", "unclear"),
             ("Máy lạnh rò điện", "sofa", "Giặt 1 sofa giá bao nhiêu?", "none"), ("Ổ cắm bếp có mùi khét", "house-cleaning", "Vậy dọn 1 căn 60m2 giá bao nhiêu?", "none"), ("Ổ cắm bếp có mùi khét", "electric", "Vậy làm 1 cái giá bao nhiêu?", "unclear")] {

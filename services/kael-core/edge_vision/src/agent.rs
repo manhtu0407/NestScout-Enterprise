@@ -50,7 +50,8 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
                 let id = tool["id"].as_str()?;
                 scope.admits(id, tool["read_only"].as_bool()?).then_some(id)
             }).collect();
-            Some(json!({"scope":scope.label(),"reply":if scope == Scope::Hazard { Some(hazard_reply(latest)) } else { scope.response().map(str::to_owned) },"tools":tools,"reading":read,"follows":follows}))
+            let card_open = input["tasks"].as_array().into_iter().flatten().any(|task| task["conversation_id"] == input["conversation"] && task["kind"] == "service_request" && task["status"] == "waiting_for_approval" && task["card"] != "closed");
+            Some(json!({"scope":scope.label(),"reply":if scope == Scope::Hazard { Some(hazard_reply(latest, card_open)) } else { scope.response().map(str::to_owned) },"tools":tools,"reading":read,"follows":follows}))
         }
         "admission_draft" => {
             let conversation = input["conversation"].as_str()?;

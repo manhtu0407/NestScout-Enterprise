@@ -1387,6 +1387,15 @@ const readAs = readings => (role, body) => {
 };
 const outletAsked = 'Vậy thay 1 ổ cắm giá bao nhiêu?';
 const calmOutlet = { scope: 'service', service: 'electric', danger: 'none', price: 'now', ask: [], quantity: 1, quantity_quote: '1 ổ cắm' };
+const nearSocket = 'kế bên có cái ổ điện, nước văng gần tới đó, có sao không';
+const allDry = 'hông có tê tay hay khét gì hết, mình khóa van rồi, ổ điện khô ráo';
+const burstPipe = await openChat({ features: null, now: december, opening: ['ống nước dưới bồn rửa chén bị bể', 'Mình đã ghi nhận.'],
+  draft: { description: 'Ống nước dưới bồn rửa chén bị bể', location: '88 Nguyễn Trãi, quận 5', preferred_time: 'Càng sớm càng tốt', service_id: 'water', missing: [] },
+  judge: readAs({ [nearSocket]: { scope: 'hazard', service: 'water', danger: 'unclear', price: 'none', ask: [] }, [allDry]: { scope: 'service', service: 'water', danger: 'unclear', danger_quote: 'ổ điện khô ráo', price: 'none', ask: ['danger'] } }) });
+assert.ok((await burstPipe.send({ type: 'message', text: 'Gửi yêu cầu này giúp mình' }, [burstPipe.submit, 'Bạn trượt thẻ để gửi nhé.'])).approval);
+assert.match((await burstPipe.send({ type: 'message', text: nearSocket }, [])).text, /chỉ khóa van nước khi.*Khi đã an toàn, bạn trượt thẻ để gửi/s);
+const driedUp = await burstPipe.send({ type: 'message', text: allDry }, [['ask_user_choice', { question: 'Chỗ đó có nóng, khét, tê tay, mùi gas không?', options: [], topic: 'danger', job: 'Sửa ống nước bị bể' }], 'Vậy ổn rồi, bạn trượt thẻ để gửi nhé.']);
+assert.deepEqual([driedUp.events.filter(event => event.type === 'question').length, burstPipe.db.tasks.size, burstPipe.task().status], [0, 1, 'waiting_for_approval'], 'a clear answer given before the question is never asked for again, and never opens a second request');
 const gasMissed = await blockedChat([answerText], { judge: () => undefined }, 'Bếp nghe mùi gas nồng nặc');
 const gasRead = await blockedChat([answerText], { judge: readAs({ 'Bếp nghe mùi gas nồng nặc': { scope: 'clarify' } }) }, 'Bếp nghe mùi gas nồng nặc');
 for (const chat of [gasMissed, gasRead]) assert.deepEqual([chat.text, chat.logs.find(event => event.event === 'kael_domain_admission').danger], [answerText, 'unclear']);
