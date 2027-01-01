@@ -5,7 +5,7 @@ use regex::Regex;
 use crate::job_measure::written;
 use crate::market_evidence::normalize;
 
-const TOPICS: [(&str, &str); 8] = [
+const TOPICS: [(&str, &str); 12] = [
     (r"\bbảo hành\b|\bbao hanh\b|\b(?:hư|hỏng|bong|rỉ|rò|nghẹt|kẹt|chảy|tróc|thấm|lỗi) lại\b|\bwarrant|\bguarantee",
         "Bảo hành (mục 11): lỗi tay nghề được bảo hành kể từ lúc nghiệm thu, 90 ngày với sơn và chống thấm, 48 giờ với vệ sinh nhà và vệ sinh sofa, 30 ngày với điện, nước, máy lạnh, sửa nhỏ và dịch vụ khác. Trong thời hạn đó khách gửi yêu cầu bảo hành ngay tại đơn, thợ đã làm sửa lại lỗi tay nghề miễn phí. Vật tư, thiết bị theo bảo hành của hãng hoặc nơi bán. Không áp dụng cho hư hỏng do dùng sai hoặc do bên khác can thiệp."),
     (r"\b(?:tiền|đặt|phí) cọc\b|\bcọc (?:trước|tiền)\b|\b(?:phí|mất tiền|tốn tiền)[^.?!]{0,30}\bhủy\b|\bhủy\b[^.?!]{0,30}\b(?:phí|mất|tốn|tiền|được không|được ko)\b|\b(?:tien|dat) coc\b|\bphi huy\b|\bdeposit\b|\bcancel",
@@ -22,6 +22,14 @@ const TOPICS: [(&str, &str); 8] = [
         "Chứng từ (mục 10): sau mỗi đơn ứng dụng tạo phiếu thanh toán ghi tiền công, vật tư, khoản giảm và số phải trả. Phiếu này là biên nhận, không phải hóa đơn thuế."),
     (r"\bphí (?:khảo sát|kiểm tra|đi lại|di chuyển|ghé|xem|coi)\b|\btiền (?:xăng|đi lại|khảo sát|kiểm tra)\b|\b(?:coi|xem|kiểm tra|khảo sát|tới|ghé)\b[^.?!]{0,30}\b(?:mất|tốn|tính|thu) (?:tiền|phí)\b|\b(?:không|ko|hổng|hông) (?:sửa|làm|thay|lắp)\b[^.?!]{0,30}\b(?:mất|tốn|trả|tính|thu) (?:tiền|phí)\b|\bphi (?:khao sat|kiem tra|di lai|di chuyen)\b|\b(?:coi|xem|kiem tra|khong sua|khong lam|ko sua|ko lam)\b[^.?!]{0,30}\b(?:mat|ton|tinh|thu) (?:tien|phi)\b",
         "Phí đi lại và kiểm tra (mục 5, 7 và 8): tiền công, vật tư, phí đi lại hoặc kiểm tra nếu có đều phải báo trước và chỉ tính khi khách đã đồng ý. Thợ không được tự thêm chi phí khi tới nơi. Nếu thợ tới xem rồi không làm, khách không phải trả khoản nào mình chưa đồng ý. Hiện không có tiền cọc, phí hủy hoặc phí vắng mặt."),
+    (r"\b(?:đền (?:bù|tiền|cho|không|ko)|ai (?:phải |sẽ )?đền|(?:phải|có|được|chịu|bắt) đền|bồi thường|chịu trách nhiệm)\b|\b(?:lỡ|nếu|lo|sợ|nhỡ|rủi|thợ|làm)\b[^.?!]{0,40}\b(?:bể|vỡ|hư|hỏng|gãy|trầy|xước|nứt|móp) (?:hết )?(?:đồ|tài sản)\b|\b(?:boi thuong|den bu|chiu trach nhiem)\b|\b(?:lo|neu|so|tho|lam)\b[^.?!]{0,40}\b(?:be|vo|hu|hong|gay|tray) (?:het )?(?:do|tai san)\b|\b(?:liab|compensat)",
+        "Hư hỏng tài sản và bồi thường (mục 11 và 18): Thợ chịu trách nhiệm về việc mình làm, về chất lượng và an toàn. Khi tài sản bị hư, khách gửi mô tả, hình ảnh và chứng từ liên quan; NestScout ghi nhận, chuyển đến thợ và hỗ trợ truy vết. Ai bồi thường và bao nhiêu được xác định theo chứng cứ, thỏa thuận và pháp luật; NestScout không tự quyết định thay cơ quan có thẩm quyền. Điều khoản không đặt mức trần bồi thường."),
+    (r"\b(?:mất (?:đồ|cắp|trộm)|trộm|ăn cắp|lấy cắp|quấy rối|đe dọa|đe doạ|dọa nạt|hành hung)\b|\b(?:mat do|mat cap|an cap|quay roi|de doa)\b",
+        "An toàn (mục 8): khi có rủi ro về an toàn, hành vi đe dọa hoặc dấu hiệu vi phạm pháp luật, khách được dừng công việc và liên hệ Trợ giúp hoặc cơ quan có thẩm quyền."),
+    (r"\b(?:khiếu nại|tố cáo|tranh chấp|khiếu kiện|khieu nai|to cao|tranh chap)\b|\bcomplain",
+        "Khiếu nại (mục 17): khách gửi qua mục Trợ giúp trong ứng dụng. NestScout phản hồi trong 3 ngày làm việc và quyết định trong 7 ngày làm việc kể từ khi nhận; cần thêm thời gian thì báo lý do và thời hạn mới. Quyết định dựa trên báo giá, đề xuất đã duyệt, ảnh, hóa đơn và trao đổi trong ứng dụng. Khách vẫn có quyền khiếu nại tới cơ quan có thẩm quyền, hòa giải, trọng tài hoặc tòa án."),
+    (r"\b(?:quyền riêng tư|(?:thông tin|dữ liệu) cá nhân|lộ (?:thông tin|số|địa chỉ)|(?:thấy|xem|biết|chia sẻ|đưa|bán)[^.?!]{0,20}\b(?:số điện thoại|sđt|số của|thông tin của))\b|\b(?:quyen rieng tu|(?:thong tin|du lieu) ca nhan|lo (?:thong tin|so dien thoai|dia chi))\b|\bprivacy\b",
+        "Dữ liệu cá nhân (mục 13): NestScout chỉ chia sẻ cho thợ thông tin cần thiết để làm việc. Cách thu thập, xem, sửa và xóa dữ liệu nằm trong Chính sách quyền riêng tư ở mục Cài đặt."),
 ];
 
 pub(crate) fn all() -> String { TOPICS.map(|(_, terms)| terms).join("\n") }
@@ -60,11 +68,13 @@ mod tests {
             ("sua xong hu nua thi co bao hanh khong", "30 ngày với điện"), ("có phải đặt cọc trước không", "không có tiền cọc"), ("lỡ hủy thì có mất phí ko", "hủy miễn phí trước khi thợ bấm"),
             ("trả tiền mặt hay chuyển khoản vậy", "trả tiền trực tiếp cho thợ"), ("thợ tới rồi đòi thêm tiền thì sao", "khách bấm duyệt"), ("làm ẩu thì sao", "1 lượt làm lại miễn phí"),
             ("lỡ thợ không tới thì sao", "tìm thợ khác"), ("có xuất hóa đơn không", "không phải hóa đơn thuế"),
+            ("khoản đã, lỡ thợ làm bể đồ nhà mình thì ai đền?", "Thợ chịu trách nhiệm"), ("tho lam hu do thi co boi thuong ko", "Thợ chịu trách nhiệm"), ("sợ người lạ vô nhà mất đồ quá", "cơ quan có thẩm quyền"),
+            ("khiếu nại thì bao lâu có kết quả", "7 ngày làm việc"), ("thợ có thấy số điện thoại của mình không", "thông tin cần thiết"),
             ("mai 3h chiều ghé coi giúp mình nha, mà thợ coi xong không sửa thì có mất tiền không", "chưa đồng ý"), ("tho toi xem khong lam co ton phi ko", "chưa đồng ý"), ("có phí khảo sát không shop", "báo trước"),
         ] {
             assert!(asked_about(latest).is_some_and(|terms| terms.contains(answer)), "{latest}");
         }
-        for latest in ["máy giặt rung quá", "vòi nước bị rò, thay cái mới", "hủy cái khóa thôi", "sơn lại phòng ngủ", "mai 9h thợ qua nha"] {
+        for latest in ["bóng đèn bị bể, thay giúp mình", "kính cửa sổ vỡ rồi", "làm mất chìa khóa, mở khóa giúp", "đèn phòng khách bị hư", "máy giặt rung quá", "vòi nước bị rò, thay cái mới", "hủy cái khóa thôi", "sơn lại phòng ngủ", "mai 9h thợ qua nha"] {
             assert_eq!(asked_about(latest), None, "{latest}");
         }
     }

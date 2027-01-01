@@ -773,7 +773,7 @@ const homeKnowledge = knowledgeOf(serviceCases.find(item => item.case_id === 'cl
 const homeSteps = () => [['knowledge_search', { query: 'tổng vệ sinh nhà' }],
   ['price_estimate_preview', { case_id: 'cleaning.whole-home', units: 60, scope_confirmed: true }], 'Mình xem giá cho bạn nhé.'];
 const readHome = understoodAs({ latest: homeText, reading: { service: 'house-cleaning', quantity: 60, unit: 'm2', quantity_quote: '60m2', coverage: 'single', coverage_quote: 'nha 60m2' } });
-for (const [answer, searched] of [['Cả nhà, chỉ một tầng', true], ['Mới tính một tầng', false]]) {
+for (const [answer, searched] of [['Cả nhà, chỉ một tầng', true], ['Nhà nhiều tầng, đây mới là một tầng', false]]) {
   const chat = await conversationOf(homeText, readHome, homeKnowledge, homeSteps(), answer, homeSteps());
   assert.deepEqual([chat.searchedBefore, /cả nhà hay mới tính một tầng/.test(chat.opened.question?.prompt), chat.queries.length > 0], [0, true, searched], answer);
 }
@@ -936,6 +936,7 @@ const unpricedOnSend = await sendJob([], { description: 'Sửa vòi sen tắm b�
 assert.deepEqual([unpricedOnSend.queries.length, unpricedOnSend.context.attempts.length], [0, 0]);
 assert.match(unpricedOnSend.card, /Kael chưa có bảng giá cho loại việc này/);
 assert.match(unpricedOnSend.sent.text, /\n\nKael chưa có bảng giá cho loại việc này, nên nhân viên NestScout sẽ xem yêu cầu và báo giá\.[^]+nhắn "hủy yêu cầu"/);
+assert.equal(unpricedOnSend.sent.text.split('mục Báo giá').length, 2, 'the price-first order is told once after sending');
 const uncountedOnSend = await sendJob([], { description: 'Sửa vòi bếp đang rò rỉ nước', location: 'Quận 7' });
 assert.equal(uncountedOnSend.queries.length, 0);
 assert.match(uncountedOnSend.card, /chưa có số lượng hoặc diện tích/);
@@ -994,6 +995,16 @@ const rushed = await coldFridge.send({ type: 'message', text: 'tủ lạnh ngăn
   'Mình soạn yêu cầu sửa tủ lạnh. Bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ.']);
 assert.equal(rushed.text, 'Mình soạn yêu cầu sửa tủ lạnh. Bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ.');
 assert.match(coldFridge.seen[0].system, /answer yes, it can be sent/);
+const tidyRoom = await unlisted({ service: 'house-cleaning', price: 'now', quantity: 20, unit: 'm2', quantity_quote: '20m2', job: 'dọn căn phòng nhỏ' });
+const tidied = await tidyRoom.send({ type: 'message', text: 'Dọn căn phòng nhỏ có 2 cửa sổ, khoảng 20m2, bằng tiền thì nhiêu vậy' }, [
+  ['ask_user_choice', { topic: 'coverage', job: 'Dọn căn phòng nhỏ khoảng 20m2, có 2 cửa sổ', question: 'Phòng 20m2 đó là cả nhà hay chỉ một phần?', options: [] }],
+  'Việc này nhân viên NestScout sẽ báo giá sau khi bạn gửi yêu cầu. Nhà bạn ở đâu?']);
+assert.deepEqual([tidied.events.filter(event => event.type === 'question').length, /still open: coverage/.test(tidyRoom.seen[0].system)], [0, false], 'an area question that cannot bring a price is never asked');
+const heater = await unlisted({ service: 'other', price: 'none', ask: ['symptom'] });
+await heater.send({ type: 'message', text: 'qua coi giùm cái máy nước nóng bật hoài không nóng' }, [
+  ['task_create', { title: 'Kiểm tra máy nước nóng bật hoài không nóng', kind: 'service_request', status: 'running', note: '' }],
+  ['ask_user_choice', { topic: 'symptom', job: 'Máy nước nóng bật hoài không nóng', question: 'Lúc bật thì máy có lên đèn không bạn?', options: ['Có lên đèn', 'Không lên đèn'] }, 'Mình mở yêu cầu cho máy nước nóng.']]);
+assert.deepEqual([...heater.db.tasks.values()].map(task => [task.title, task.artifact.understanding.asked.length]), [['Kiểm tra máy nước nóng bật hoài không nóng', 1]], 'one water heater stays one request');
 const keysKept = await unlisted({ price: 'none', audited: input => /Phí đi lại và kiểm tra/.test(input.verified_terms) && /Bảo hành/.test(input.verified_terms) ? 'allow' : 'deny commitment' });
 const unwritten = await keysKept.send({ type: 'message', text: 'tủ lạnh hết lạnh, mà mình đi vắng thì gửi chìa khóa cho thợ được không' }, ['Mình chưa có chính sách nào của NestScout cho trường hợp này.',
   'Điều khoản chưa nói tới việc gửi chìa khóa. Bạn hỏi nhân viên NestScout qua Trợ giúp trước khi hẹn nhé.']);

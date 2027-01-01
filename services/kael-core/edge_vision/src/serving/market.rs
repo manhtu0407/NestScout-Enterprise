@@ -400,6 +400,9 @@ impl Session {
         if asked["error"] == "quantity_already_given" {
             return Ok(Execution { outcome: "denied", content: json!({"error": "quantity_already_given", "notice": "The customer already supplied this quantity. Keep it and ask only for missing essentials. Staff quote other jobs. Only research a price for an eligible category on an explicit estimate request."}), task: None });
         }
+        if asked["error"] == "coverage_changes_nothing" {
+            return Ok(Execution { outcome: "denied", content: json!({"error": "coverage_changes_nothing", "notice": "NestScout has no price list for this cleaning job, so how much of the home the area covers changes nothing. Never ask about it. Save what is known with service_request_draft, say staff will quote it after the request is sent, and ask only for an address or a day and time that is still missing."}), task: None });
+        }
         if asked["error"] == "customer_wants_no_more_questions" {
             return Ok(Execution { outcome: "denied", content: json!({"error": "customer_wants_no_more_questions", "notice": "The customer said they want no more questions about the job. Never ask one again. Save what is known with service_request_draft, ask only for an address or a day and time that is still missing, both in one short sentence, and say the worker will check the rest on site."}), task: None });
         }
@@ -521,6 +524,8 @@ impl Session {
         let route = self.rule("recovery_route", json!({"tasks": [sent], "conversation": desk.conversation, "latest": PRICE_SENT})).unwrap_or_default();
         self.note("kael_price_sent", json!({"route": text_or(&route["route"], "invalid"), "reason": text_or(&route["reason"], "")}));
         if route["route"] != "recovery" {
+            let mut route = route;
+            route["just_sent"] = json!(true);
             self.say(self.line("recovery_refusal", json!({"evidence": route})).as_deref().unwrap_or(UNPRICED_SENT));
             return Ok(self.done().await);
         }

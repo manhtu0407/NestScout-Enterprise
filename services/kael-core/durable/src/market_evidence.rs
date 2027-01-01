@@ -260,6 +260,9 @@ const SERVICE_WORDS: [(&str, &[&str]); 6] = [
 
 pub(crate) const ELECTRICAL_DOUBT: &str = "electrical_condition_requires_inspection";
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) const PART_OF_HOME: &str = "home_area_not_whole";
+
 pub(crate) fn scope_for(case: &str) -> Option<&'static Scope> {
     SCOPES.iter().find(|scope| scope.case == case)
 }
@@ -1287,12 +1290,19 @@ pub(crate) fn recovery_notice(status: &str) -> &'static str {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-const NO_RATE: &str = "Kael chưa có bảng giá cho loại việc này, nên nhân viên NestScout sẽ xem yêu cầu và báo giá. Có giá thì bạn nhận thông báo và mở mục Báo giá: bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ. Nếu không muốn chờ, bạn nhắn \"hủy yêu cầu\".\n\nViệc Kael báo giá được ngay: vệ sinh máy lạnh, sửa vòi nước bị rò, thay vòi nước, thay keo viền chậu rửa bếp, thay ổ cắm hay công tắc, tổng vệ sinh nhà, giặt sofa, treo tivi, thay ổ khóa.";
+const WHOLE_HOME_ONLY: &str = "Bảng giá của Kael chỉ tính cho cả nhà trên một tầng, nên nhân viên NestScout sẽ xem yêu cầu này và báo giá. {price_first}Nếu không muốn chờ, bạn nhắn \"hủy yêu cầu\".";
+
+#[cfg(any(target_arch = "wasm32", test))]
+const PRICE_FIRST: &str = "Có giá thì bạn nhận thông báo và mở mục Báo giá: bạn chấp nhận giá trước, sau đó NestScout mới tìm thợ. ";
+
+#[cfg(any(target_arch = "wasm32", test))]
+const NO_RATE: &str = "Kael chưa có bảng giá cho loại việc này, nên nhân viên NestScout sẽ xem yêu cầu và báo giá. {price_first}Nếu không muốn chờ, bạn nhắn \"hủy yêu cầu\".\n\nViệc Kael báo giá được ngay: vệ sinh máy lạnh, sửa vòi nước bị rò, thay vòi nước, thay keo viền chậu rửa bếp, thay ổ cắm hay công tắc, tổng vệ sinh nhà, giặt sofa, treo tivi, thay ổ khóa.";
 
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn recovery_refusal(evidence: &Value) -> Option<String> {
     let reason = evidence["reason"].as_str()?;
-    if reason == "unsupported_service_scope" { return Some(NO_RATE.to_owned()); }
+    let staffed = match reason { "unsupported_service_scope" => Some(NO_RATE), PART_OF_HOME => Some(WHOLE_HOME_ONLY), _ => None };
+    if let Some(text) = staffed { return Some(text.replace("{price_first}", if evidence["just_sent"] == true { "" } else { PRICE_FIRST })); }
     let settled = [ELECTRICAL_DOUBT, DANGER_ANSWER, COVERAGE_ANSWER, STATED_DANGER, "assess_immediate_safety", "photo_hazard_requires_inspection",
         "seat_count_required", "screen_size_required", "one_job_per_price_required"].contains(&reason);
     if settled { render_market_estimate(evidence).map(|text| text.replace("sẽ báo giá sau khi bạn gửi yêu cầu", "sẽ xem yêu cầu này và báo giá; bạn chấp nhận giá trong mục Báo giá rồi NestScout mới tìm thợ")) } else { None }
@@ -1328,12 +1338,21 @@ fn recovery_scope(artifact: &Value) -> Result<(&'static Scope, u64), &'static st
     let scope = scopes.next().ok_or(if wired { ELECTRICAL_DOUBT } else { "unsupported_service_scope" })?;
     if wired && shows_wet_or_faulty(&still_said(description)) { return Err(ELECTRICAL_DOUBT); }
     if scopes.next().is_some() || shares_request(scope, description) { return Err("service_scope_not_unique"); }
+    if scope.measures_a_home() && matches!(artifact["understanding"]["coverage"].as_str(), Some("part" | "many" | "unsure")) { return Err(PART_OF_HOME); }
     let units = description_units(scope, description).ok_or("quantity_not_confirmed_in_request")?;
     Ok((scope, units))
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn staff_quotes(artifact: &Value) -> Option<&'static str> { recovery_scope(artifact).err().filter(|reason| matches!(*reason, "unsupported_service_scope" | ELECTRICAL_DOUBT)) }
+pub(crate) fn staff_quotes(artifact: &Value) -> Option<&'static str> { recovery_scope(artifact).err().filter(|reason| matches!(*reason, "unsupported_service_scope" | ELECTRICAL_DOUBT | PART_OF_HOME)) }
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn area_sets_the_price(artifact: &Value) -> bool {
+    let understanding = &artifact["understanding"];
+    let mut said = [&artifact["draft"]["description"], &understanding["price_request"], &understanding["price_job"]["text"], &understanding["price_job"]["job"]]
+        .into_iter().filter_map(Value::as_str).filter(|text| !text.trim().is_empty()).peekable();
+    said.peek().is_none() || said.any(|text| SCOPES.iter().any(|scope| scope.measures_a_home() && scope.asked(text)))
+}
 
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn price_waits_for(artifact: &Value) -> Option<&'static str> {
@@ -1625,6 +1644,7 @@ pub(crate) fn sending_price_summary(artifact: &Value) -> String {
         _ if unsafe_job => "Chỗ này có dấu hiệu nguy hiểm hoặc chưa chắc an toàn nên Kael không tra giá. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ, và thợ kiểm tra an toàn trước khi sửa.",
         Err(ELECTRICAL_DOUBT) => "Chỗ điện này từng có dấu hiệu lạ hoặc chưa rõ tình trạng nên Kael không tra giá trước. Gửi xong, nhân viên NestScout sẽ xem mô tả và báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
         Ok(_) => "Gửi xong Kael tra giá ngay, bạn chấp nhận giá trước rồi NestScout mới tìm thợ.",
+        Err(PART_OF_HOME) => "Bảng giá của Kael chỉ tính cho cả nhà trên một tầng. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
         Err("unsupported_service_scope") => "Kael chưa có bảng giá cho loại việc này. Gửi xong, nhân viên NestScout sẽ báo giá; bạn chấp nhận giá rồi NestScout mới tìm thợ.",
         Err("quantity_not_confirmed_in_request") => "Mô tả chưa có số lượng hoặc diện tích nên Kael chưa tra giá được. Bạn nhắn thêm, ví dụ \"1 cái\" hoặc \"60 m2\", trước khi gửi để có giá ngay.",
         Err("service_scope_not_unique") => "Mô tả đang gộp nhiều việc nên Kael chưa tra giá được. Bạn tách mỗi việc thành một yêu cầu để có giá ngay.",

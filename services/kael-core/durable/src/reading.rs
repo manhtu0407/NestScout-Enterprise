@@ -110,7 +110,7 @@ fn one_floor(text: &str) -> bool {
     static MORE: OnceLock<Regex> = OnceLock::new();
     let text = normalize(text);
     let one = ONE.get_or_init(|| Regex::new(r"\b(?:can ho|chung cu|studio|(?:mot|1) (?:tang|san|mat san)|cap (?:bon|4)|nha tret|phong tro|mat bang|khong (?:co )?(?:lau|gac))\b").expect("a home on one floor"));
-    let more = MORE.get_or_init(|| Regex::new(r"\b(?:(?:hai|ba|bon|nam|sau|[2-9]) (?:tang|lau|can|tam|san)|(?:mot|1) (?:lau|tret)|(?:moi|tung) (?:tang|lau|can|san|phong)|gac|san thuong|duplex)\b").expect("more than one floor or home"));
+    let more = MORE.get_or_init(|| Regex::new(r"\b(?:(?:hai|ba|bon|nam|sau|[2-9]) (?:tang|lau|can|tam|san)|(?:mot|1) (?:lau|tret)|(?:moi|tung) (?:tang|lau|can|san|phong)|nhieu (?:tang|lau)|moi (?:la|tinh|do|ke) (?:\w+ )?(?:mot|1) (?:tang|lau)|gac|san thuong|duplex)\b").expect("more than one floor or home"));
     one.is_match(&text) && !more.is_match(&text.replace("khong co gac", " ").replace("khong gac", " "))
 }
 

@@ -74,12 +74,12 @@ mod turn {
     use crate::denials::{settles, sign_clauses, signs_denied, still_said, vague};
     use crate::impatience::heard;
     use crate::job_measure::{at_home, counted, electrical_doubt, grave_sign, has_phrase, plugged, subjects, warned, written};
-    use crate::market_evidence::{ELECTRICAL_DOUBT, Scope, Understood, normalize, price_question, skips_question};
+    use crate::market_evidence::{ELECTRICAL_DOUBT, PART_OF_HOME, Scope, Understood, normalize, price_question, skips_question};
     use crate::reading::{self, TOPICS};
 
     const MAX_ASKED: usize = 2;
     const DANGER_OPTIONS: [&str; 3] = ["Có dấu hiệu đó", "Không, vẫn bình thường", "Mình không chắc"];
-    const COVERAGE_OPTIONS: [&str; 3] = ["Cả nhà, chỉ một tầng", "Mới tính một tầng", "Chỉ một phần nhà"];
+    const COVERAGE_OPTIONS: [&str; 3] = ["Cả nhà, chỉ một tầng", "Nhà nhiều tầng, đây mới là một tầng", "Chỉ một phòng hoặc một phần nhà"];
     const QUANTITY_OPTIONS: [&str; 4] = ["1", "2", "3", "Nhiều hơn 3"];
     const SIGNS: [&str; 14] = ["nong", "khet", "chay", "lua", "giat", "te tay", "ro dien", "nuoc", "am uot", "gas", "khoi", "roi", "sap", "no"];
 
@@ -296,10 +296,21 @@ mod turn {
         reading["service"].as_str().or_else(|| (!electrical_items(latest).is_empty()).then_some("electric"))
     }
 
+    fn same_item<'a>(drafts: &[&'a Value], about: Option<&str>, reading: &Value, latest: &str) -> Option<&'a Value> {
+        static DROPPED: OnceLock<Regex> = OnceLock::new();
+        let dropped = DROPPED.get_or_init(|| Regex::new(r"\b(?:bỏ|hủy|huỷ|khỏi|dẹp|bo|huy|khoi|dep)\b").expect("a job the customer drops"));
+        let said: Subjects = written(latest).split([',', '.', ';', '!', '?', '\n']).filter(|clause| !dropped.is_match(clause)).flat_map(subjects).collect();
+        if about.is_some_and(|service| said.iter().any(|(_, named)| *named == service)) { return None; }
+        let mut sharing = drafts.iter().copied().filter(|task| !said.is_disjoint(&held(task)) && !turned_away(task, reading, latest));
+        let same = sharing.next()?;
+        sharing.next().is_none().then_some(same)
+    }
+
     pub(crate) fn focus<'a>(tasks: &'a Value, conversation: &str, reading: &Value, latest: &str) -> Option<&'a Value> {
         let (open, drafts): (Vec<&Value>, Vec<&Value>) = open_drafts(tasks, conversation).into_iter().filter(|task| !follows_an_order(tasks, task, reading, latest)).partition(|task| waiting(&task["artifact"]).is_some());
         if let Some(open) = open.into_iter().filter(|task| !elsewhere(task, reading, latest)).max_by_key(|task| task["updated_at"].as_str().unwrap_or_default()) { return Some(open); }
         let about = about(reading, latest);
+        if let Some(same) = same_item(&drafts, about, reading, latest) { return Some(same); }
         if let Some(same) = about.and_then(|service| drafts.iter().copied().find(|task| filed(task) == service)) { return Some(same); }
         let fitting: Vec<&Value> = drafts.into_iter().filter(|task| about.is_none() || filed(task).is_empty() || reading["service"].is_null() && mentioned(&task["artifact"], latest)).collect();
         if let [task] = fitting.as_slice() { Some(task) } else { None }
@@ -624,7 +635,7 @@ mod turn {
             return crate::market_evidence::price_waits_for(artifact).filter(|topic| priced && open(topic));
         }
         let wanted = |topic: &str| [&reading["ask"], &understanding["ask"]].iter().any(|topics| topics.as_array().is_some_and(|topics| topics.iter().any(|entry| entry == topic)));
-        if service == Some("house-cleaning") && understanding["coverage"].is_null() && open("coverage") && (understanding["price_request"].is_string() || wanted("coverage")) { return Some("coverage"); }
+        if service == Some("house-cleaning") && understanding["coverage"].is_null() && open("coverage") && crate::market_evidence::area_sets_the_price(artifact) && (understanding["price_request"].is_string() || wanted("coverage")) { return Some("coverage"); }
         TOPICS.iter().copied().filter(|topic| !matches!(*topic, "danger" | "coverage")).find(|topic| wanted(topic) && open(topic)
             && !(*topic == "quantity" && understanding["price_job"]["quantity"].is_u64())
             && !(*topic == "quantity" && draft["description"].as_str().is_some_and(|text| !reading::amounts(text).is_empty())))
@@ -694,6 +705,7 @@ mod turn {
         if understanding["enough"] == true && topic != "danger" && next(&without_question(&artifact, &understanding), reading) != Some(topic) { return Err("customer_wants_no_more_questions"); }
         if count(&understanding) >= MAX_ASKED { return Err("question_limit_reached"); }
         if asked(&understanding, topic).is_some() { return Err("already_asked"); }
+        if topic == "coverage" && !crate::market_evidence::area_sets_the_price(&artifact) { return Err("coverage_changes_nothing"); }
         if topic == "quantity" && !reading["quantity"].is_u64() && (understanding["price_job"]["quantity"].is_u64() || crate::market_evidence::counts_already(&artifact)) { return Err("quantity_already_given"); }
         if matches!(understanding["danger"].as_str(), Some("active" | "confirmed" | "unsure")) { return Err("professional_must_inspect_first"); }
         if understanding["danger"] == "unclear" && topic != "danger" { return Err("danger_question_comes_first"); }
@@ -806,6 +818,8 @@ mod turn {
             (None, true) => "About the price: answer the question below and I will look it up once the details are complete.",
             (Some(ELECTRICAL_DOUBT), false) => "Về giá: chỗ điện này chưa rõ tình trạng nên mình không tra giá trước. Gửi yêu cầu xong, nhân viên NestScout sẽ báo giá để bạn xem và chấp nhận trước khi tìm thợ.",
             (Some(ELECTRICAL_DOUBT), true) => "About the price: the state of this electrical spot is unclear, so I do not look a price up first. Once you send the request, NestScout staff quote it and you accept the price before any worker is found.",
+            (Some(PART_OF_HOME), false) => "Về giá: bảng giá của mình chỉ tính cho cả nhà trên một tầng. Gửi yêu cầu xong, nhân viên NestScout sẽ báo giá để bạn xem và chấp nhận trước khi tìm thợ.",
+            (Some(PART_OF_HOME), true) => "About the price: my price list covers a whole home on one floor only. Once you send the request, NestScout staff quote it and you accept the price before any worker is found.",
             (Some(_), false) => "Về giá: mình chưa có bảng giá cho việc này. Gửi yêu cầu xong, nhân viên NestScout sẽ báo giá để bạn xem và chấp nhận trước khi tìm thợ.",
             (Some(_), true) => "About the price: there is no price list for this job. Once you send the request, NestScout staff quote it and you accept the price before any worker is found.",
         }.to_owned())
@@ -1743,6 +1757,36 @@ mod tests {
     }
 
     #[test]
+    fn the_area_is_questioned_only_when_the_answer_can_bring_a_price() {
+        let reading = |latest: &str, quote: &str| read(json!({"scope": "service", "service": "house-cleaning", "danger": "none", "price": "now", "quantity": 20, "quantity_quote": quote}), latest);
+        let plain_tidy = "Dọn căn phòng nhỏ có 2 cửa sổ, khoảng 20m2, bằng tiền thì nhiêu vậy";
+        let tidy = reading(plain_tidy, "20m2");
+        assert_eq!(asking(plain_tidy, &tidy, json!([]), json!({"topic": "coverage", "job": "Dọn căn phòng nhỏ khoảng 20m2"})).unwrap_err(), "coverage_changes_nothing");
+        let saved = seeded(&json!({"draft": {"description": "Dọn căn phòng nhỏ khoảng 20m2", "service_id": "house-cleaning", "missing": ["location"]}}), &tidy, plain_tidy);
+        assert_ne!(next(&saved, &tidy), Some("coverage"));
+        let told = guidance(&saved, &tidy, plain_tidy);
+        assert!(told.contains("nhân viên NestScout sẽ báo giá") && !told.contains("One job fact is still open: coverage"));
+        let deep = "Tổng vệ sinh căn hộ 20m2 bao nhiêu tiền";
+        let whole = reading(deep, "20m2");
+        let saved = seeded(&json!({"draft": {"description": "Tổng vệ sinh căn hộ 20m2", "service_id": "house-cleaning", "missing": ["location"]}}), &whole, deep);
+        assert_eq!(next(&saved, &whole), Some("coverage"));
+    }
+
+    #[test]
+    fn an_item_already_in_a_draft_never_opens_a_second_one_when_the_trade_is_read_differently() {
+        let latest = "ờ thôi khỏi dọn nữa, qua coi giùm cái máy nước nóng bật hoài không nóng";
+        let reading = read(json!({"scope": "service", "service": "other", "danger": "none", "price": "none", "ask": ["symptom"]}), latest);
+        let heater = json!({"id": "heater", "conversation_id": "c1", "kind": "service_request", "status": "running", "updated_at": "2027-01-01T02:55:08Z",
+            "artifact": {"draft": {"description": "Kiểm tra máy nước nóng bật hoài không nóng", "service_id": "water", "missing": ["location", "preferred_time"]}}});
+        let found = |tasks: Value, latest: &str| focus(&tasks, "c1", &reading, latest).map(|task| task["id"].as_str().unwrap().to_owned());
+        assert_eq!(found(json!([heater]), latest).as_deref(), Some("heater"));
+        let asked = asking(latest, &reading, json!([heater]), json!({"topic": "symptom", "job": "Máy nước nóng bật hoài không nóng", "question": "Máy lên đèn nhưng nước vẫn lạnh hả bạn?", "options": []})).unwrap();
+        assert_eq!(asked["task_id"], "heater");
+        assert_eq!(found(json!([heater]), "hủy cái máy nước nóng, qua dọn vườn giúp mình"), None);
+        assert_eq!(found(json!([heater]), "dọn vườn giúp mình nữa"), None);
+    }
+
+    #[test]
     fn a_home_area_is_priced_only_when_it_is_known_to_be_the_whole_home() {
         let latest = "nha 60m2 tong ve sinh het bao nhieu tien";
         let scope = crate::market_evidence::scope_for("cleaning.whole-home").unwrap();
@@ -1750,10 +1794,12 @@ mod tests {
         let input = |tasks: Value| json!({"tasks": tasks, "latest": latest, "reading": reading});
         assert_eq!(refusal(&input(json!([])), "c1", scope), Some(COVERAGE_ANSWER));
         let shown = asking(latest, &reading, json!([]), json!({"topic": "coverage", "job": "Tổng vệ sinh nhà 60m2"})).unwrap();
-        for (answer, blocked) in [("Cả nhà, chỉ một tầng", None), ("Mới tính một tầng", Some("scope_details_required")), ("chưa biết", Some("scope_details_required"))] {
+        for (answer, blocked) in [("Cả nhà, chỉ một tầng", None), ("Nhà nhiều tầng, đây mới là một tầng", Some("scope_details_required")), ("chưa biết", Some("scope_details_required"))] {
             let settled = noted(&task(shown["artifact"].clone()), &plain(answer), answer, "run-2").unwrap();
             assert_eq!(refusal(&input(json!([task(settled["artifact"].clone())])), "c1", scope), blocked, "{answer}");
             assert_eq!(settled["resume"].as_str(), Some(latest), "{answer}");
+            let card = crate::market_evidence::sending_price_summary(&settled["artifact"]);
+            assert_eq!((card.contains("Kael tra giá ngay"), card.contains("nhân viên NestScout sẽ báo giá")), (blocked.is_none(), blocked.is_some()), "{answer}: {card}");
         }
     }
 
