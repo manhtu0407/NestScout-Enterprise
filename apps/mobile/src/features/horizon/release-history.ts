@@ -1,6 +1,25 @@
 export const releaseHistoryData: unknown = {
   "releases": [
     {
+      "version": "0.13.0",
+      "date": "2027-01-01",
+      "commit": "a297b69892525e6fdf0b29d19fedcfec3b4708af",
+      "notes": [
+        {
+          "kind": "feature",
+          "text": "Thêm bước chấp nhận giá trước khi tìm thợ"
+        },
+        {
+          "kind": "feature",
+          "text": "Thêm nút tự xóa bài viết trong cộng đồng"
+        },
+        {
+          "kind": "fix",
+          "text": "Cải thiện cách Kael trả lời và giữ thông tin"
+        }
+      ]
+    },
+    {
       "version": "0.12.0",
       "date": "2026-12-27",
       "commit": "d2d684e3cfcd76c2b06b6012161ca99434c148e3",
