@@ -175,6 +175,15 @@ pub(crate) fn promises_a_free_slot(text: &str) -> bool {
     })
 }
 
+pub(crate) fn denies_an_order(text: &str) -> bool {
+    static ABSENT: OnceLock<Regex> = OnceLock::new();
+    static OPEN: OnceLock<Regex> = OnceLock::new();
+    let absent = ABSENT.get_or_init(|| Regex::new(r"\b(?:chưa|không|chẳng) (?:hề |đang )?(?:có|thấy|tìm thấy|tìm ra|tìm được|ghi nhận)(?: (?:có|bất kỳ|bất kì|một|cái))* (?:đơn|yêu cầu)((?: [^\s,;:]+){0,8}?) (?:nào|đã gửi|như vậy|như thế|này|đó|trong)\b|\b(?:don't|do not|can't|cannot|couldn't|could not) (?:see|find|have) (?:any |an |a |your )?(?:\w+ ){0,3}(?:orders?|requests?)\b").expect("an order said to be missing"));
+    let open = OPEN.get_or_init(|| Regex::new(r"\b(?:nếu|khi|if|when|whether)\b").expect("not said as a fact"));
+    sentences(&written(text)).into_iter().filter(|sentence| !sentence.trim_end().ends_with('?') && !open.is_match(sentence))
+        .any(|sentence| absent.captures_iter(sentence).any(|found| !["giá", "vị", "giản"].iter().any(|word| found.get(1).is_some_and(|gap| gap.as_str().trim_start().starts_with(word)))))
+}
+
 pub(crate) fn price_line(summary: &str, reason: &str, reply: &str) -> Option<String> {
     static REFUSED: OnceLock<Regex> = OnceLock::new();
     if !STAFF_QUOTES.contains(&reason) { return Some(summary.to_owned()); }
@@ -260,6 +269,12 @@ mod tests {
         ] {
             assert!(!promises_a_free_slot(text), "{text}");
         }
+    }
+
+    #[test]
+    fn an_order_said_to_be_missing_is_recognised_as_a_claim() {
+        for text in ["Mình chưa thấy đơn tổng vệ sinh nào trong các yêu cầu đã gửi của bạn.", "Bạn không có yêu cầu nào đang chờ.", "Kael không tìm thấy đơn đó.", "I can't find that order."] { assert!(denies_an_order(text), "{text}"); }
+        for text in ["Nhân viên chưa có báo giá cho yêu cầu này.", "Nếu bạn chưa có yêu cầu nào thì mình tạo mới.", "Loại việc này chưa có đơn giá nào trong bảng.", "Bạn không có đơn nào khác đúng không?"] { assert!(!denies_an_order(text), "{text}"); }
     }
 
     #[test]

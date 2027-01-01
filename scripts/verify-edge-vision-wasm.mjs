@@ -1020,6 +1020,17 @@ const invited = await waitingOrder.send({ type: 'message', text: `Kael ơi, ki�
 assert.deepEqual([invited.events.filter(event => event.type === 'question').length, [...waitingOrder.db.tasks.values()].map(task => task.kind), invited.approval?.summary], [0, ['workflow_action'], 'Mời thêm thợ cho yêu cầu'], 'a question about a sent order opens its next step, never a second request');
 const nobodyFits = await waitingOrder.send({ type: 'approve', approval_id: invited.approval.id, fingerprint: invited.approval.fingerprint }, []);
 assert.match(nobodyFits.text, /^Hiện chưa có thợ phù hợp nào nhận được việc này[^]*mời thợ lại/);
+const sentOrders = { draft: null, opening: null, features: null, effects: 'service_request_redispatch', rest: path => path.startsWith('service_requests') ? Response.json([unmanned])
+  : path === 'rpc/get_dispatch_summary' ? Response.json([{ request_id: unmanned.id, state: 'no_worker', rounds: 1, can_retry: true, can_cancel: true, retries_left: 3 }]) : Response.json([]) };
+const cleaningQuestion = ['ask_user_choice', { topic: 'coverage', job: 'Tổng vệ sinh nhà', question: 'Diện tích bạn nêu là cả nhà hay mới tính một tầng?', options: [] }, 'Mình chưa thấy đơn tổng vệ sinh nào trong các yêu cầu đã gửi của bạn.'];
+const toldToInvite = await openChat(sentOrders);
+const reinvited = await toldToInvite.send({ type: 'message', text: 'mời thợ lại cho cái đơn tổng vệ sinh giùm' }, [cleaningQuestion, ['customer_requests', { limit: 5 }],
+  ['task_create', { title: 'Mời thêm thợ', kind: 'workflow_action', status: 'running', note: '' }],
+  () => ['service_request_redispatch', { task_id: [...toldToInvite.db.tasks.keys()].at(-1), request_id: unmanned.id, rounds: 1 }], 'Đơn tổng vệ sinh 65m² chưa có thợ phù hợp. Bạn trượt thẻ để mời thêm thợ nhé.']);
+assert.deepEqual([reinvited.events.filter(event => event.type === 'question').length, [...toldToInvite.db.tasks.values()].map(task => task.kind), reinvited.approval?.summary, /chưa thấy đơn/.test(reinvited.text)], [0, ['workflow_action'], 'Mời thêm thợ cho yêu cầu', false], 'a command about a sent order reads the orders before it says anything');
+const unreadOrders = await openChat(sentOrders);
+const corrected = await unreadOrders.send({ type: 'message', text: 'bữa trước mình có nhờ dọn nhà đó, tới đâu rồi ta' }, ['Mình chưa thấy yêu cầu dọn nhà nào của bạn.', ['customer_requests', { limit: 5 }], 'Yêu cầu tổng vệ sinh 65m² của bạn vẫn đang chờ thợ phù hợp.']);
+assert.equal(corrected.text, 'Yêu cầu tổng vệ sinh 65m² của bạn vẫn đang chờ thợ phù hợp.');
 const eachOnce = await unlisted({ ask: ['quantity'] });
 const mounted = await eachOnce.send({ type: 'message', text: 'khoan tường treo giùm cái gương to với ráp cái tủ quần áo, nhà 45 Nguyễn Trãi q1' }, [
   ['ask_user_choice', { topic: 'quantity', job: 'Khoan tường treo gương và ráp tủ quần áo', question: 'Bạn cần treo mấy cái gương và ráp mấy cái tủ ạ?', options: ['1 gương và 1 tủ', 'Nhiều hơn thế'] }],

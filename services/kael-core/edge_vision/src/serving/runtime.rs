@@ -33,7 +33,7 @@ const ROOM: usize = INPUT_BOUND - 1500;
 const NO_CARD: &str = "Your last answer was not shown: it tells me to confirm on a card, but you opened no card in this turn and none is on screen. If I asked for that action or clearly want it, open the card now with the matching tool, creating its workflow_action task first when it needs one. If a fact is missing, ask only for that fact. Otherwise answer again without mentioning any card and name the exact place in the app instead. Do not mention this correction.";
 const NO_QUESTION: &str = "Your last answer was not shown: it points to choices on screen, but no question was shown in this turn. Either show it now with ask_user_choice, or ask in plain words. Do not mention this correction.";
 const NO_PRICE: &str = "Your last answer was not shown: I asked what a job costs, but no price was looked up in this turn. If I asked about a job that has no quote yet, call knowledge_search and then price_estimate_preview now, with the quantity I gave anywhere in this conversation; ask only for the quantity when I never gave it. If I asked about an order that was already sent, read customer_requests and answer from it. Otherwise answer again. Do not mention this correction.";
-const NO_ORDER: &str = "Your last answer was not shown: it states facts about one of my orders, but no order was read in this turn, so it may be out of date. Read my orders now with customer_requests, or worker_jobs when I am working as a Worker. Then answer my last message only from what that read says now, with the exact next step and button it names, even when it differs from what you said earlier.";
+const NO_ORDER: &str = "Your last answer was not shown: it states facts about my orders or says one is missing, but no order was read in this turn, so it may be wrong. Read my orders now with customer_requests, or worker_jobs when I am working as a Worker. Then answer my last message only from what that read says now, with the exact next step and button it names, even when it differs from what you said earlier.";
 const PRICE_TOOLS: [&str; 7] = ["price_estimate_preview", "price_proposal_prepare", "pricing_recovery_start", "pricing_recovery_issue", "customer_requests", "service_request_submit", "service_quote_decision"];
 const LEVELS: [(usize, usize); 6] = [(usize::MAX, usize::MAX), (12_000, usize::MAX), (6000, 6000), (3000, 3000), (1200, 1500), (0, 700)];
 const REMINDER: &str = " The previous answer did not match the response format. Return only the JSON object, starting with { and ending with }.";
@@ -376,7 +376,7 @@ impl Session {
         self.tally.borrow_mut().text = text.to_owned();
     }
 
-    fn written(&self) -> String {
+    pub(super) fn written(&self) -> String {
         self.tally.borrow().text.clone()
     }
 
@@ -945,7 +945,7 @@ impl Session {
             self.write(before);
             return Ok(None);
         }
-        if sovereign && !answered && step + 1 < limit && self.unread_order(talk) {
+        if sovereign && step + 1 < limit && self.unread_order(talk, answered) {
             talk.reread = true;
             self.note("kael_order_unread", json!({"step": step}));
             talk.redo(said, NO_ORDER);
@@ -1213,11 +1213,12 @@ impl Session {
             && self.opened + self.desk.config.limits.run_deadline_ms - mono() > PRICE_ROOM_MS
     }
 
-    fn unread_order(&self, talk: &Talk) -> bool {
+    fn unread_order(&self, talk: &Talk, answered: bool) -> bool {
         let read = if self.desk.actor.mode == "worker" { "worker_jobs" } else { "customer_requests" };
         if talk.reread || self.opened + self.desk.config.limits.run_deadline_ms - mono() < ORDER_ROOM_MS || talk.called(&[read]) || !talk.offered.iter().any(|tool| tool.id == read) { return false; }
         let said = self.written();
-        self.rule("order_reference_reply", json!({"mode": self.desk.actor.mode, "reads": [], "current": [], "text": said})).is_some_and(|masked| masked != json!(said))
+        self.holds("denies_an_order", json!({"text": said}))
+            || (!answered && self.rule("order_reference_reply", json!({"mode": self.desk.actor.mode, "reads": [], "current": [], "text": said})).is_some_and(|masked| masked != json!(said)))
     }
 
     fn card_open(&self) -> bool {

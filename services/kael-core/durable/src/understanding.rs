@@ -808,22 +808,55 @@ mod turn {
         said.intersection(&described).count() * 2 > said.len()
     }
 
+    fn plain_words(latest: &str) -> String {
+        normalize(latest).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+    }
+
+    fn wants_one_more(plain: &str) -> bool {
+        static AGAIN: OnceLock<Regex> = OnceLock::new();
+        AGAIN.get_or_init(|| Regex::new(r"\b(?:(?:dat|tao|len) (?:them|lai)|giong (?:don|vay|nhu|cai)|them (?:mot|1) (?:don|yeu cau))\b").expect("an order the customer wants once more")).is_match(plain)
+    }
+
+    pub(crate) fn names_a_sent_order(latest: &str) -> bool {
+        const BEFORE: [&str; 25] = ["cái", "chiếc", "hủy", "huỷ", "xem", "coi", "hỏi", "về", "tra", "check", "dõi", "cho", "của", "bên", "với", "giúp", "giùm", "dùm", "còn", "mấy", "các", "những", "mình", "nhận", "rồi"];
+        const AFTER: [&str; 11] = ["giản", "vị", "giá", "thuốc", "điệu", "thân", "sơ", "xin", "mới", "phương", "nguyên"];
+        static PLAIN: OnceLock<Regex> = OnceLock::new();
+        let plain = plain_words(latest);
+        if wants_one_more(&plain) { return false; }
+        if latest.is_ascii() {
+            return PLAIN.get_or_init(|| Regex::new(r"\b(?:huy|kiem tra|check) (?:(?:cai|giup|gium|dum|minh|lai) ){0,2}(?:don|yeu cau)\b|\bcai don\b|\bdon hang\b").expect("an order named without accents")).is_match(&plain);
+        }
+        let spoken = written(latest);
+        let words: Vec<&str> = spoken.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+        words.iter().enumerate().any(|(at, word)| match *word {
+            "đơn" => !words.get(at + 1).is_some_and(|next| AFTER.contains(next)) && (at == 0 || BEFORE.contains(&words[at - 1])),
+            "cầu" => at > 1 && words[at - 1] == "yêu" && BEFORE[..11].contains(&words[at - 2]),
+            _ => false,
+        })
+    }
+
     pub(crate) fn follows_a_sent_order(latest: &str) -> bool {
         static CODE: OnceLock<Regex> = OnceLock::new();
         static WAITS: OnceLock<Regex> = OnceLock::new();
-        static AGAIN: OnceLock<Regex> = OnceLock::new();
-        let plain = normalize(latest).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
-        if AGAIN.get_or_init(|| Regex::new(r"\b(?:(?:dat|tao|len) (?:them|lai)|giong (?:don|vay|nhu|cai)|them (?:mot|1) (?:don|yeu cau))\b").expect("an order the customer wants once more")).is_match(&plain) { return false; }
+        static INVITES: OnceLock<Regex> = OnceLock::new();
+        static FOR_IT: OnceLock<Regex> = OnceLock::new();
+        let plain = plain_words(latest);
+        if wants_one_more(&plain) { return false; }
         if CODE.get_or_init(|| Regex::new(r"(?i)\bNS(?:-[A-Z0-9]{4}){3}\b").expect("an order code")).is_match(latest) { return true; }
         let waits = WAITS.get_or_init(|| Regex::new(
             r"\b(?:sao|van|gio|nay)(?: \w+){0,2}? chua (?:co|thay|tim duoc|kiem duoc)(?: \w+){0,2}? tho\b|\btim (?:duoc|dc|ra) tho chua\b|\bchua (?:co )?(?:ai|tho nao) (?:nhan|chiu)\b"
         ).expect("a customer who waits for a worker"));
-        (waits.is_match(&plain) || own_records(latest, "client")) && !names_new_work(latest, &Subjects::new(), false)
+        let invites = INVITES.get_or_init(|| Regex::new(r"\b(?:moi|tim|kiem|goi|keu) (?:them|lai) (?:\w+ ){0,2}?tho\b|\b(?:moi|tim|kiem) (?:them |lai )?tho (?:lai|them|khac|tiep|nua)\b").expect("a customer who wants workers invited again"));
+        let for_it = FOR_IT.get_or_init(|| Regex::new(r"\bcho (?:cai )?(?:don|vu|viec|yeu cau)\b").expect("the order those workers are for"));
+        ((waits.is_match(&plain) || own_records(latest, "client")) && !names_new_work(latest, &Subjects::new(), false))
+            || (invites.is_match(&plain) && (for_it.is_match(&plain) || names_a_sent_order(latest) || subjects(&written(latest)).is_empty()))
     }
 
     pub(crate) fn sent_already(input: &Value) -> bool {
         let latest = input["latest"].as_str().unwrap_or_default();
-        if !matches!(input["reading"]["danger"].as_str(), None | Some("none")) || !follows_a_sent_order(latest) { return false; }
+        if !matches!(input["reading"]["danger"].as_str(), None | Some("none")) { return false; }
+        if input["orders"].is_null() && input["said"].as_str().is_some_and(crate::phrasing::denies_an_order) { return true; }
+        if input["drafted"] == true || !(follows_a_sent_order(latest) || names_a_sent_order(latest)) { return false; }
         let (Some(job), Some(orders)) = (input["job"].as_str().map(str::trim).filter(|job| !job.is_empty()), input["orders"].as_array()) else { return true; };
         orders.iter().any(|order| order["cancelled_at"].is_null() && order["job"]["stage"] != "completed" && order["description"].as_str().is_some_and(|described| one_job(job, described)))
     }
@@ -909,8 +942,9 @@ mod turn {
         let route = if known["draft"].is_object() {
             format!(" How this job gets its price, already settled by NestScout: {} Whenever you mention the price or who gives it, say the same and nothing that differs.", crate::market_evidence::sending_price_summary(&known))
         } else { String::new() };
+        let unsent = draft.is_object() && artifact["effect_result"]["status"] != "succeeded";
         let step = match next(artifact, reading) {
-            _ if matches!(reading["danger"].as_str(), None | Some("none")) && follows_a_sent_order(latest) => "This message is about an order already sent. Read customer_requests, answer from what it shows, then take the next step that order allows yourself. When its dispatch shows can_retry true, call service_request_redispatch in this reply: that tool opens the confirmation card by itself, so never ask first. Save no new request and ask no job question for it.".to_owned(),
+            _ if matches!(reading["danger"].as_str(), None | Some("none")) && (follows_a_sent_order(latest) || (!unsent && names_a_sent_order(latest))) => "This message is about an order already sent. Read customer_requests, answer from what it shows, then take the next step that order allows yourself. When the customer asks to cancel it and can_cancel is true, call service_request_cancel in this reply. When they wait for a worker or ask for one again and its dispatch shows can_retry true, call service_request_redispatch in this reply. Either tool opens the confirmation card by itself, so never ask first. Save no new request and ask no job question for it.".to_owned(),
             Some(topic) => format!("One job fact is still open: {topic}. {}Before any photo box, price research or submission, call ask_user_choice with topic \"{topic}\", job as one short Vietnamese line describing the work with only the customer's facts, and one short, natural question in the customer's own words. {} Write your whole reply in the same step as that call: answer what the customer asked first, then stop. The question already shows on screen under your reply, so do not repeat it, do not say you will ask, and ask for an address or a time only after it is answered.",
                 if facts["price_wanted"] == true && matches!(understanding["danger"].as_str(), None | Some("none" | "cleared")) { "The customer also asked about the price, so answer that in one sentence with the way this job gets its price. " } else { "" },
                 match topic {
@@ -1131,6 +1165,18 @@ mod tests {
         assert!(!sent(asked, "Chuyển nhà trọ sang quận 7", &orders));
         for latest in ["sao tới giờ vẫn chưa có thợ vậy", "tìm được thợ chưa bạn", "chưa ai nhận hả"] { assert!(follows_a_sent_order(latest), "{latest}"); }
         for latest in ["đặt lại giống đơn NS-EK3L-TF46-3U26 giúp mình", "nhà chưa có thợ quen, sửa giúp vòi nước nha", "tủ lạnh hết lạnh, sửa giúp mình"] { assert!(!follows_a_sent_order(latest), "{latest}"); }
+        let again = "mời thợ lại cho cái đơn tổng vệ sinh giùm";
+        assert!(sent(again, "Tổng vệ sinh nhà", &Value::Null) && sent(again, "Tổng vệ sinh căn hộ đang ở, 65m²", &orders) && !sent(again, "Sửa vòi nước bếp", &orders));
+        assert!(follows_a_sent_order(again) && follows_a_sent_order("moi them tho cho vu tong ve sinh di") && follows_a_sent_order("tìm thợ khác giùm mình đi"));
+        assert!(!follows_a_sent_order("mời thợ lại coi giùm cái máy lạnh") && !follows_a_sent_order("tìm thêm thợ sửa ống nước cho mình"));
+        assert!(names_a_sent_order("hủy đơn sơn tường giùm mình") && names_a_sent_order("đơn sơn tường tới đâu rồi") && names_a_sent_order("hủy yêu cầu sơn tường đi") && names_a_sent_order("huy don son tuong gium"));
+        assert!(!names_a_sent_order("lắp giường đơn cho bé") && !names_a_sent_order("làm cho đơn giản thôi") && !names_a_sent_order("dọn nhà theo yêu cầu") && !names_a_sent_order("don nha gium minh") && !names_a_sent_order("tạo đơn mới sửa vòi nước"));
+        let unread = |said: &str, orders: &Value, drafted: bool| sent_already(&json!({"latest": "kêu người làm tiếp vụ tổng vệ sinh", "job": "Tổng vệ sinh nhà", "said": said, "orders": orders, "drafted": drafted, "reading": {"danger": "none"}}));
+        let denied = "Mình chưa thấy đơn tổng vệ sinh nào trong các yêu cầu đã gửi của bạn.";
+        assert!(unread(denied, &Value::Null, true) && !unread(denied, &json!([]), true) && !unread("Mình lưu yêu cầu này nhé.", &Value::Null, true));
+        let cancelling = guidance(&Value::Null, &Value::Null, "hủy đơn sơn tường giùm mình");
+        assert!(cancelling.contains("already sent") && cancelling.contains("service_request_cancel"));
+        assert!(!guidance(&json!({"draft": {"description": "Sơn lại tường phòng ngủ", "service_id": "other"}}), &Value::Null, "cái đơn này đổi qua chủ nhật nha").contains("already sent"));
         let mut over = orders.clone();
         over[0]["cancelled_at"] = json!("09:00 01/01/2027");
         assert!(!sent(asked, "Tổng vệ sinh căn hộ đang ở, 65m²", &over));
