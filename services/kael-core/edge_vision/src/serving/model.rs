@@ -92,7 +92,7 @@ impl From<super::sse::Fault> for Failure {
     fn from(fault: super::sse::Fault) -> Self {
         match fault {
             super::sse::Fault::Syntax => Self::Syntax,
-            super::sse::Fault::Halt(_) => Self::Halt,
+            super::sse::Fault::Halt => Self::Halt,
         }
     }
 }

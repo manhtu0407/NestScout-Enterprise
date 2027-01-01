@@ -21,7 +21,7 @@ const { transitions } = kael.evaluate('contract');
 const canTransition = (from, to) => from === to || transitions[from].includes(to);
 const isTerminal = status => transitions[status].length === 0;
 
-export class ProviderError extends Error {
+class ProviderError extends Error {
   constructor(provider, kind, message, outputStarted) {
     super(message);
     Object.assign(this, { provider, kind, outputStarted });
@@ -293,7 +293,7 @@ export function memoryStore(db, owner) {
   };
 }
 
-export function backend(db, options = {}) {
+function backend(db, options = {}) {
   const calls = [];
   const fixtures = { requests: [], quotes: [], jobs: [], workerCards: [], earnings: [], search: null, ...options };
   const userFor = header => Object.values(options.identities ?? users).find(user => header === `Bearer ${user.token}`);

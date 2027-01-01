@@ -55,7 +55,7 @@ export async function completeModel(providers: ModelProvider[], { signal, ...req
   return { ...answer.turn as Row, notices: answer.notices ?? [] };
 }
 
-export function createModelProvider(id: 'anthropic' | 'deepseek', config: Row, fetcher: typeof fetch) {
+function createModelProvider(id: 'anthropic' | 'deepseek', config: Row, fetcher: typeof fetch) {
   return { id, model: String(config.model), complete: (request: ModelRequest, onText: (delta: string) => void) => completeModel([{ kind: id, config }], request, onText, fetcher) };
 }
 

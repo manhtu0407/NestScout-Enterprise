@@ -9,7 +9,7 @@ use super::host::{Signal, log};
 use super::reply::failure_message;
 use super::runtime::Outcome;
 use super::store::{Fault, Store, TaskSave};
-use super::text::{clip, text_or};
+use super::text::text_or;
 use super::tools::{Actor, confirmable};
 use super::workflow::{Effect, perform, pricing_allowed, record_visit, withdraw};
 use crate::agent::evaluate;

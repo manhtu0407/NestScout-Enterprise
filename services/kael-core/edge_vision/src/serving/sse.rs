@@ -1,10 +1,10 @@
 use std::collections::VecDeque;
 
-use super::host::{Halt, Response, Signal};
+use super::host::{Response, Signal};
 
 pub enum Fault {
     Syntax,
-    Halt(Halt),
+    Halt,
 }
 
 pub struct Events {
@@ -23,10 +23,10 @@ impl Events {
 
     pub async fn next(&mut self) -> Result<Option<String>, Fault> {
         loop {
-            if self.signal.aborted() { return Err(Fault::Halt(Halt::Aborted)); }
+            if self.signal.aborted() { return Err(Fault::Halt); }
             if let Some(message) = self.ready.pop_front() { return Ok(Some(message)); }
             if self.ended { return if self.buffer.is_empty() && self.data.is_empty() { Ok(None) } else { Err(Fault::Syntax) }; }
-            match self.response.chunk(self.signal).await.map_err(Fault::Halt)? {
+            match self.response.chunk(self.signal).await.map_err(|_| Fault::Halt)? {
                 Some(bytes) => self.feed(&bytes),
                 None => self.ended = true,
             }

@@ -61,7 +61,6 @@ assert.match(domain.agent.evaluate({ operation: 'submission_price_summary', arti
 const completedDraft = { id: 'task', kind: 'service_request', status: 'completed', conversation_id: 'conversation', artifact: pricedDraft };
 assert.deepEqual(domain.agent.evaluate({ operation: 'prepare_price', task: completedDraft, args: { task_id: 'task' },
   conversation: 'conversation', run_id: 'run', evidence: null }), { error: 'pricing_task_not_active' });
-const commercialTools = domain.agent.evaluate({ operation: 'commercial_tools' });
 for (const [action, status, outcome] of [
   ['start', 'ready', 'succeeded'], ['issue', 'proposed', 'succeeded'], ['start', 'proposed', 'uncertain'],
   ['start', 'unavailable', 'denied'], ['start', 'access_denied', 'denied'], ['start', 'unsupported_scope', 'denied'],
@@ -73,15 +72,10 @@ for (const [action, status, outcome] of [
   assert.equal(result.outcome, outcome);
   assert.equal(typeof result.content.error === 'string', outcome !== 'succeeded');
 }
-const recoveryTools = commercialTools.filter(tool => tool.id.startsWith('pricing_recovery_'));
-assert.deepEqual(recoveryTools.map(tool => tool.id), ['pricing_recovery_start', 'pricing_recovery_issue']);
-for (const tool of recoveryTools) {
-  assert.equal(tool.effect, 'service_quote_decision');
-  assert.equal(tool.requires, 'customer');
-  assert.deepEqual(tool.modes, ['client']);
+for (const id of ['pricing_recovery_start', 'pricing_recovery_issue']) {
   const taskId = '11111111-1111-4111-8111-111111111111';
-  assert.equal(domain.agent.evaluate({ operation: 'commercial_args', id: tool.id, args: { task_id: taskId } }), true);
-  assert.equal(domain.agent.evaluate({ operation: 'commercial_args', id: tool.id, args: { task_id: taskId, amount_minor: 1 } }), false);
+  assert.equal(domain.agent.evaluate({ operation: 'commercial_args', id, args: { task_id: taskId } }), true);
+  assert.equal(domain.agent.evaluate({ operation: 'commercial_args', id, args: { task_id: taskId, amount_minor: 1 } }), false);
 }
 const ownCode = 'NS-7K4M-9Q2D-3C5F';
 const revokedCode = 'NS-3456-789A-BCDE';

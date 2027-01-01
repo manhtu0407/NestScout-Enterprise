@@ -6,7 +6,7 @@ use crate::source_check;
 use crate::knowledge::{Retrieval, knowledge_queries, parse_retrieval, tool_result};
 use crate::market_evidence::{acknowledgement_only, answers_open_draft, completed_args, draft_matches, faucet_refinement, market_public, prepare_offer_artifact, price_wanted_again, priced_intent, proposal, question_below, quote_arguments, recovery_notice, recovery_offer, recovery_refusal, recovery_resumable, recovery_route, render_market_summary, render_single_source, render_offer, research_artifact, research_case, research_intent, scope_for, unsupported_claim, absent_control, without_absent_control, verified_amounts};
 use crate::memory;
-use crate::policy::{Class, find_tool, registry, validate_arguments};
+use crate::policy::{find_tool, registry, validate_arguments};
 use crate::order_reference;
 use crate::photo_evidence;
 use crate::photo_step;
@@ -228,8 +228,6 @@ pub(crate) fn evaluate(input: &Value) -> Option<Value> {
             let transport = input["http_status"].as_u64().map(crate::market_evidence::recovery_http_status);
             Some(crate::market_evidence::recovery_outcome(input["action"].as_str()?, input["status"].as_str().or(transport).unwrap_or("")))
         },
-        "commercial_tools" => Some(contracts(commerce, "knowledge")),
-        "photo_tools" => Some(contracts(photo, "kael_task")),
         "photo_guidance" => Some(json!(photo_step::GUIDANCE)),
         "photo_step" => Some(photo_step::step(&input["artifact"])),
         "photo_submission" => photo_evidence::submission(&input["artifact"]),
@@ -269,15 +267,6 @@ fn active_drafts<'a>(input: &'a Value, conversation: &str) -> Vec<&'a Value> {
 }
 
 fn photo(id: &str) -> bool { id == "service_request_photos" }
-
-fn contracts(owned: fn(&str) -> bool, resource: &str) -> Value {
-    Value::Array(registry().into_iter().filter(|tool| owned(tool.id)).map(|tool| json!({
-        "id":tool.id,"description":tool.description,"inputSchema":tool.schema,"sideEffect":tool.side_effect,
-        "executionClass":if tool.class == Class::Read { "authorized_read" } else { "internal_prepare" },
-        "resource":resource,"requires":tool.requires,"modes":tool.modes,"effect":tool.effect,"needsWebSearch":tool.needs_web,
-        "label":tool.label,"timeoutMs":8000,"retry":"none",
-    })).collect())
-}
 
 fn commerce(id: &str) -> bool {
     matches!(id, "price_proposal_prepare" | "pricing_recovery_start" | "pricing_recovery_issue")
