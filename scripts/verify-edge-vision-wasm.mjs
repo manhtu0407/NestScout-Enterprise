@@ -1076,12 +1076,13 @@ const sendAgain = (changes, said) => [['task_create', { title: washer.descriptio
   () => ['service_request_draft', { task_id: [...resent.db.tasks.keys()].at(-1), ...washer, ...changes, missing: [] }], () => ['service_request_submit', { task_id: [...resent.db.tasks.keys()].at(-1) }], said];
 const shifted = await resent.send({ type: 'message', text: 'à quên, máy LG 9kg cửa trước nha, mà đổi qua 2h chiều được không' }, [
   ['task_create', { title: 'Đổi giờ yêu cầu máy giặt sang 14h', kind: 'workflow_action', status: 'running', note: '' }],
-  ...sendAgain({ description: `${washer.description}. Máy LG 9kg cửa trước`, preferred_time: '14h Chủ Nhật 13/12/2026' }, 'Được bạn. Thẻ này thay cho đơn cũ, trượt xong thì đơn cũ mới được hủy.')]);
+  ...sendAgain({ description: `${washer.description}. Máy LG 9kg cửa trước\nThời gian mong muốn: ${washer.preferred_time}`, preferred_time: '14h Chủ Nhật 13/12/2026' }, 'Được bạn. Thẻ này thay cho đơn cũ, trượt xong thì đơn cũ mới được hủy.')]);
 assert.deepEqual([[...resent.db.tasks.values()].map(task => task.kind), shifted.approval?.details['Thời gian mong muốn'], board.length], [['service_request', 'service_request'], '14h Chủ Nhật 13/12/2026', 1], 'a changed order is sent again on one card and leaves no stray task');
 assert.ok(shifted.approval.details['Thay cho đơn'].startsWith(`${ownCode}. Đơn cũ được hủy`), JSON.stringify(shifted.approval.details));
 const swapped = await slide(shifted);
 assert.match(swapped.text, new RegExp(`mã đơn ${revokedCode}[^]*thay cho đơn cũ \\(mã đơn ${ownCode}\\); đơn cũ đã được hủy`));
 assert.deepEqual(board.map(order => Boolean(order.cancelled_at)), [true, false], 'one job never stays open as two orders');
+assert.equal(board[1].description, `${washer.description}. Máy LG 9kg cửa trước\nThời gian mong muốn: 14h Chủ Nhật 13/12/2026`, 'a moved order carries one visit time, never the old one beside the new one');
 const shiftedLate = await resent.send({ type: 'message', text: 'à quên, nhà có chó nữa á' }, [
   ['task_create', { title: 'Bổ sung thông tin nhà có chó', kind: 'workflow_action', status: 'running', note: '' }],
   ...sendAgain({ description: `${washer.description}. Máy LG 9kg cửa trước. Nhà có chó`, preferred_time: '14h Chủ Nhật 13/12/2026' }, 'Mình thêm vào rồi, bạn trượt thẻ để thay đơn nhé.')]);

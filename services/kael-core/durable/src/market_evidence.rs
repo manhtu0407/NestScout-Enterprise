@@ -1617,8 +1617,25 @@ pub(crate) fn changed_garden_work(description: &str, latest: &str, saved: &str, 
     wanted.is_some() && wanted != floors(&proposed)
 }
 
+const WANTED_TIME: &str = "Thời gian mong muốn";
+
+fn without_time_lines(draft: &Value) -> Option<Value> {
+    let written = draft["description"].as_str()?;
+    let (times, work): (Vec<&str>, Vec<&str>) = written.lines().partition(|line| line.trim_start().starts_with(WANTED_TIME));
+    let time = times.last()?.split_once(':').map_or("", |(_, time)| time.trim());
+    let mut draft = draft.clone();
+    draft["description"] = json!(work.join("\n").trim());
+    if !time.is_empty() && draft["preferred_time"].as_str().is_none_or(|kept| kept.trim().is_empty()) {
+        draft["preferred_time"] = json!(time);
+        if let Some(missing) = draft["missing"].as_array_mut() { missing.retain(|field| field != "preferred_time"); }
+    }
+    Some(draft)
+}
+
 pub(crate) fn revise_draft_artifact(artifact: &Value, draft: &Value) -> Value {
     let mut classified;
+    let plain = without_time_lines(draft);
+    let draft = plain.as_ref().unwrap_or(draft);
     let draft = if matches!(draft["service_id"].as_str(), Some("house-cleaning" | "")) && draft["description"].as_str().is_some_and(gardening) {
         classified = draft.clone();
         classified["service_id"] = json!("other");
@@ -2587,6 +2604,18 @@ Vệ sinh máy lạnh treo tường: 10.000đ/máy miễn phí đặt cọc ngay
         assert!(!changed_garden_work(&format!("{told}, {work}"), work, told, true));
         assert!(!changed_garden_work("Dọn vườn", "Không cần chuyển chậu nữa", told, true));
         assert!(!adds_garden_work("Chuyển nhà trọ", "Cần xe tải"));
+    }
+
+    #[test]
+    fn the_visit_time_of_a_sent_order_never_stays_in_the_work_of_its_replacement() {
+        let revised = |description: &str, time: &str, missing: Value| revise_draft_artifact(&json!({"effect_required": true}), &json!({"description": description, "location": "Quận 7", "preferred_time": time, "service_id": "other", "missing": missing}))["draft"].clone();
+        let old = "Thay ổ khóa cửa phòng ngủ, 1 cái.\nCửa gỗ.\nThời gian mong muốn: 15h Thứ Bảy 02/01/2027";
+        let moved = revised(old, "9h Chủ Nhật 03/01/2027", json!([]));
+        assert_eq!((&moved["description"], &moved["preferred_time"]), (&json!("Thay ổ khóa cửa phòng ngủ, 1 cái.\nCửa gỗ."), &json!("9h Chủ Nhật 03/01/2027")));
+        let kept = revised(old, "", json!(["preferred_time"]));
+        assert_eq!((&kept["preferred_time"], &kept["missing"]), (&json!("15h Thứ Bảy 02/01/2027"), &json!([])));
+        let plain = "Thay ổ khóa. Thời gian mong muốn: mình báo sau";
+        assert_eq!(revised(plain, "", json!(["preferred_time"]))["description"], plain);
     }
 
     #[test]
