@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type FormEvent } from 'react';
 
+import { SelectMenu } from './ui/select-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AdminClient } from '@/lib/client';
@@ -40,23 +41,25 @@ function QuoteForm({ client, request, reload }: { client: AdminClient; request: 
     }
   }
 
-  return <form onSubmit={submit} className="grid max-w-2xl gap-3">
-    <label className="grid gap-1 text-xs text-muted-foreground">Phạm vi khách sẽ đọc
-      <textarea name="scope" required minLength={10} maxLength={1000} rows={2} value={scope} disabled={busy} onChange={event => setScope(event.target.value)}
-        placeholder="Ví dụ: Vệ sinh 1 máy giặt cửa trên, chỉ gồm tiền công, chưa gồm vật tư."
-        className="w-full rounded-md border bg-card px-3 py-2 text-base text-foreground focus-visible:border-ring focus-visible:outline-none md:text-sm" /></label>
-    <div className="flex flex-wrap items-end gap-2">
-      <label className="grid gap-1 text-xs text-muted-foreground">Số tiền (đồng)
-        <Input name="amount" required inputMode="numeric" autoComplete="off" maxLength={14} value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></label>
-      <label className="grid gap-1 text-xs text-muted-foreground">Hiệu lực
-        <select name="hours" value={hours} disabled={busy} onChange={event => setHours(Number(event.target.value))} className="h-9 rounded-md border bg-card px-3 text-sm text-foreground">
-          {quoteHours.map(item => <option key={item} value={item}>{item} giờ</option>)}
-        </select></label>
-      <Button type="submit" disabled={busy || !terms}>{terms ? 'Gửi báo giá ' + money(terms.amount) : 'Gửi báo giá'}</Button>
-    </div>
-    <p className="text-xs text-muted-foreground">Số tiền tròn nghìn, từ 10.000 đ đến 100.000.000 đ. Gửi rồi thì không sửa được.</p>
-    {failed ? <p role="alert" className="text-sm text-destructive">Chưa xác nhận được báo giá. Tải lại để xem yêu cầu này còn chờ giá không rồi hãy gửi lại.</p> : null}
-  </form>;
+  return <details className="ns-disclosure" open>
+    <summary aria-disabled={busy} onClick={event => { if (busy) event.preventDefault(); }}>Nhập báo giá</summary>
+    <form onSubmit={submit} className="grid max-w-2xl gap-3">
+      <label className="grid gap-1 text-xs text-muted-foreground">Phạm vi khách sẽ đọc
+        <textarea name="scope" required minLength={10} maxLength={1000} rows={2} value={scope} disabled={busy} onChange={event => setScope(event.target.value)}
+          placeholder="Ví dụ: Vệ sinh 1 máy giặt cửa trên, chỉ gồm tiền công, chưa gồm vật tư."
+          className="w-full rounded-md border bg-card px-3 py-2 text-base text-foreground focus-visible:border-ring focus-visible:outline-none md:text-sm" /></label>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1 text-xs text-muted-foreground">Số tiền (đồng)
+          <Input name="amount" required inputMode="numeric" autoComplete="off" maxLength={14} value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></label>
+        <label className="grid gap-1 text-xs text-muted-foreground">Hiệu lực
+          <SelectMenu label="Hiệu lực" name="hours" value={String(hours)} disabled={busy} onChange={value => setHours(Number(value))}
+            options={quoteHours.map(item => ({ value: String(item), label: item + ' giờ' }))} /></label>
+        <Button type="submit" disabled={busy || !terms}>{terms ? 'Gửi báo giá ' + money(terms.amount) : 'Gửi báo giá'}</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Số tiền tròn nghìn, từ 10.000 đ đến 100.000.000 đ. Gửi rồi thì không sửa được.</p>
+      {failed ? <p role="alert" className="text-sm text-destructive">Chưa xác nhận được báo giá. Tải lại để xem yêu cầu này còn chờ giá không rồi hãy gửi lại.</p> : null}
+    </form>
+  </details>;
 }
 
 function Waiting({ client, item, reload }: { client: AdminClient; item: WaitingRequest; reload: () => void }) {

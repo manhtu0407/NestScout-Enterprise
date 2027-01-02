@@ -1,3 +1,4 @@
+import { QualityChart } from './activity-charts';
 import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -71,10 +72,13 @@ function DecisionForm({ client, event, decisions, reload }: { client: AdminClien
       {decisions.map(item => <Button key={item} size="sm" variant={choice === item ? 'default' : 'outline'} aria-pressed={choice === item} disabled={busy}
         onClick={() => { setChoice(item); setFailed(false); }}>{decisionLabel[item]}</Button>)}
     </div>
-    {choice ? <form onSubmit={submit} className="flex max-w-xl flex-wrap items-end gap-2">
-      <label className="grid min-w-56 flex-1 gap-1 text-xs text-muted-foreground">Lý do gửi cho thợ<Input name="note" required maxLength={500} disabled={busy} /></label>
-      <Button type="submit" disabled={busy}>Xác nhận: {decisionLabel[choice]}</Button>
-    </form> : null}
+    {choice ? <details key={choice} className="ns-disclosure" open>
+      <summary aria-disabled={busy} onClick={event => { if (busy) event.preventDefault(); }}>{decisionLabel[choice]}</summary>
+      <form onSubmit={submit} className="flex max-w-xl flex-wrap items-end gap-2">
+        <label className="grid min-w-56 flex-1 gap-1 text-xs text-muted-foreground">Lý do gửi cho thợ<Input name="note" required maxLength={500} disabled={busy} /></label>
+        <Button type="submit" disabled={busy}>Xác nhận: {decisionLabel[choice]}</Button>
+      </form>
+    </details> : null}
     {failed ? <p role="alert" className="text-destructive">Chưa ghi nhận được quyết định. Tải lại để kiểm tra trạng thái.</p> : null}
   </div>;
 }
@@ -92,6 +96,7 @@ export function QualityReview({ client, revision, reload, deny }: { client: Admi
   return <section className="grid gap-3" aria-labelledby="quality">
     <h2 id="quality" className="admin-section-title">Chất lượng dịch vụ</h2>
     {!review ? <LoadState failed={load?.failed} retry={reload} /> : <>
+      <QualityChart review={review} />
       <Panel urgent title="Khiếu nại điểm vi phạm" count={review.appeals.length}>
         {review.appeals.map(item => <li key={item.event_id} className="grid gap-3 px-4 py-3">
           <div className="flex items-start justify-between gap-3">
@@ -134,14 +139,14 @@ export function QualityReview({ client, revision, reload, deny }: { client: Admi
           {review.unsettled.map(item => <Row key={item.job_id} title={`${item.reference ?? 'Chưa có mã đơn'} · ${nameOf(item.display_name, item.worker_id)}`}
             detail={`Xong ${formatDate(item.completed_at)}${item.auto_accepted ? ' · Tự động nghiệm thu' : ''}`} tag={<StatusTag alert={item.state === 'review'}>{paymentLabel[item.state] ?? item.state}</StatusTag>} />)}
         </Panel>
-        <Panel title="Khách hủy sát giờ hoặc vắng mặt" note="Trong 30 ngày. Chỉ để theo dõi, chưa thu phí hay đặt cọc." count={review.customers.length}>
+        <div className="col-span-full"><Panel title="Khách hủy sát giờ hoặc vắng mặt" note="Trong 30 ngày. Chỉ để theo dõi, chưa thu phí hay đặt cọc." count={review.customers.length}>
           {review.customers.map(item => <Row key={item.customer_id} title={nameOf(item.display_name, item.customer_id)}
             tag={<StatusTag>{item.late_cancels} hủy · {item.no_shows} vắng</StatusTag>} />)}
-        </Panel>
-        {review.months.length ? <section className="overflow-hidden rounded-xl border bg-card">
+        </Panel></div>
+        {review.months.length ? <section className="col-span-full min-w-0 overflow-hidden rounded-xl border bg-card">
           <h3 className="px-4 py-3 text-sm font-semibold">Hủy và vắng mặt theo tháng</h3>
           <div className="overflow-x-auto border-t">
-            <table className="w-full text-sm tabular-nums">
+            <table className="ns-months w-full text-sm tabular-nums">
               <thead className="text-xs text-muted-foreground">
                 <tr><th scope="col" className="px-4 py-2 text-left font-medium">Tháng</th>
                   {['Thợ rút sát giờ', 'Thợ không tới', 'Khách hủy sát giờ', 'Khách vắng mặt'].map(label => <th key={label} scope="col" className="px-4 py-2 text-right font-medium">{label}</th>)}</tr>

@@ -1,5 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react';
 
+import { SelectMenu } from './ui/select-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AdminClient } from '@/lib/client';
@@ -38,12 +39,13 @@ export function FinanceCollectionReviews({ client, revision, reload, deny }: {
 function CollectionRow({ client, row, reload }: { client: AdminClient; row: CollectionReview; reload: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [choice, setChoice] = useState('');
   const maySettle = row.final && row.currency === 'VND' && row.expected === row.observed
     && (row.reason === 'late' || row.reason === 'uncertain');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (!row.action && choice !== 'retain' && !(choice === 'settle' && maySettle))) return;
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setFailed(false);
@@ -72,14 +74,14 @@ function CollectionRow({ client, row, reload }: { client: AdminClient; row: Coll
     </div>
     {!row.reconciled_at ? <form className="mt-2 grid max-w-md gap-2" onSubmit={submit}>
       {!row.action ? <>
-        <label className="grid gap-1">Quyết định <select className="rounded-md border bg-card p-2" name="action" required defaultValue="" disabled={busy}>
-          <option value="" disabled>Chọn cách xử lý</option>
-          <option value="retain">Lưu để xử lý riêng</option>
-          {maySettle ? <option value="settle">Quyết toán theo bằng chứng</option> : null}
-        </select></label>
+        <label className="grid gap-1">Quyết định <SelectMenu label="Quyết định" name="action" required
+          value={choice} onChange={setChoice} disabled={busy} placeholder="Chọn cách xử lý" options={[
+            { value: 'retain', label: 'Lưu để xử lý riêng' },
+            ...(maySettle ? [{ value: 'settle', label: 'Quyết toán theo bằng chứng' }] : []),
+          ]} /></label>
         <label className="grid gap-1">Căn cứ đối soát <Input name="note" required minLength={4} maxLength={500} disabled={busy} /></label>
       </> : null}
-      <Button type="submit" disabled={busy}>{row.action ? 'Xác nhận đối soát độc lập' : 'Ghi quyết định'}</Button>
+      <Button type="submit" disabled={busy || (!row.action && !choice)}>{row.action ? 'Xác nhận đối soát độc lập' : 'Ghi quyết định'}</Button>
       {failed ? <p role="alert" className="text-destructive">Chưa cập nhật được. Kiểm tra quyền và bằng chứng trước khi thử lại.</p> : null}
     </form> : null}
   </details>;
