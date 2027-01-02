@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from '@/components/tallie/section-icons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { checkAdminAccess, type AdminAccess } from '@/lib/admin-access';
@@ -12,7 +12,7 @@ import { useTheme } from './tallie/theme-provider';
 
 type Access = { token: string; state: AdminAccess };
 
-export function Auth({ children }: { children: (client: AdminClient, deny: () => void, signOut: () => void, sandbox: boolean) => ReactNode }) {
+export function Auth({ children }: { children: (client: AdminClient, deny: () => void, signOut: () => void, sandbox: boolean, userId: string) => ReactNode }) {
   const [client, setClient] = useState<AdminClient | null | undefined>(undefined);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [access, setAccess] = useState<Access>();
@@ -105,8 +105,8 @@ export function Auth({ children }: { children: (client: AdminClient, deny: () =>
   }
 
   const current = token && access?.token === token ? access : undefined;
-  if (client && !signingOut && (current?.state === 'allowed' || current?.state === 'sandbox')) {
-    return children(client, deny, signOut, current.state === 'sandbox');
+  if (client && session && !signingOut && (current?.state === 'allowed' || current?.state === 'sandbox')) {
+    return children(client, deny, signOut, current.state === 'sandbox', session.user.id);
   }
 
   return (

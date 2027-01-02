@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Settings } from 'lucide-react';
+import { ShieldCheck } from '@/components/tallie/section-icons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -62,23 +62,24 @@ export function AccountSettings({ client, deny }: { client: AdminClient; deny: (
 
   return <Sheet open={open} onOpenChange={changeOpen}>
     <SheetTrigger asChild>
-      <Button variant="outline" size="icon" aria-label="Cài đặt tài khoản" title="Cài đặt tài khoản">
-        <Settings aria-hidden />
-      </Button>
+      <Button variant="outline">Đổi mật khẩu</Button>
     </SheetTrigger>
     <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-md" showCloseButton={!busy}>
       <SheetHeader className="border-b px-6 py-5 pr-16">
-        <SheetTitle>Cài đặt tài khoản</SheetTitle>
+        <SheetTitle><ShieldCheck size={24} aria-hidden />Đổi mật khẩu</SheetTitle>
         <SheetDescription>Đổi mật khẩu khi đang đăng nhập với xác thực hai bước.</SheetDescription>
       </SheetHeader>
-      <form className="flex flex-col gap-4 p-6" onSubmit={changePassword} aria-busy={busy}>
+      <form className="ns-settings" onSubmit={changePassword} aria-busy={busy}>
         <label className="grid gap-2">Mật khẩu mới
           <Input name="password" type="password" autoComplete="new-password" disabled={busy} required />
         </label>
         <label className="grid gap-2">Xác nhận mật khẩu mới
           <Input name="confirmation" type="password" autoComplete="new-password" disabled={busy} required />
         </label>
-        <Button type="submit" disabled={busy}>{busy ? 'Đang đổi mật khẩu…' : 'Đổi mật khẩu'}</Button>
+        <div className="ns-actions">
+          <Button type="button" variant="outline" disabled={busy} onClick={() => changeOpen(false)}>Hủy</Button>
+          <Button type="submit" disabled={busy}>{busy ? 'Đang đổi mật khẩu…' : 'Đổi mật khẩu'}</Button>
+        </div>
         {feedback && <p className={feedback.error ? 'text-sm text-destructive' : 'text-sm text-foreground'}
           role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
       </form>

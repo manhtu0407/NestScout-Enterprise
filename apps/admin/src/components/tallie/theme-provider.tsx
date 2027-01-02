@@ -2,7 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useSyncExternalStore,
   type ReactNode,
@@ -31,8 +31,8 @@ function getSystemTheme(): "dark" | "light" {
   return window.matchMedia(systemThemeQuery).matches ? "dark" : "light";
 }
 
-function getServerSystemTheme(): "dark" | "light" {
-  return "light";
+function getServerSystemTheme() {
+  return null;
 }
 
 function watchSystemTheme(onChange: () => void) {
@@ -73,13 +73,14 @@ export function ThemeProvider({
     getServerSystemTheme,
   );
 
-  const resolvedTheme = theme === "system" ? systemTheme : theme;
+  const resolvedTheme = theme === "system" ? systemTheme ?? "light" : theme;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (systemTheme === null) return;
     const root = document.documentElement;
     root.classList.remove("light", "dark");
     root.classList.add(resolvedTheme);
-  }, [resolvedTheme]);
+  }, [resolvedTheme, systemTheme]);
 
   const setTheme = useCallback(
     (nextTheme: Theme) => {

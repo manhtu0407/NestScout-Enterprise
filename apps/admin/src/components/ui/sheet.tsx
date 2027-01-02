@@ -2,9 +2,8 @@
 
 import { createContext, useContext, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { X } from '@/components/tallie/section-icons';
 import { AnimatePresence, motion, type Variants } from 'motion/react';
-import { horizonEasing, horizonLayout } from '../../../../mobile/src/theme/layout';
 import { cn } from '@/lib/utils';
 
 const SheetOpen = createContext(false);
@@ -45,24 +44,15 @@ function SheetContent({ className, children, side = 'right', showCloseButton = t
   ComponentProps<typeof Dialog.Content> & { side?: Side; showCloseButton?: boolean }) {
   const isOpen = useContext(SheetOpen);
   const reduce = useSyncExternalStore(subscribeMotionPreference, () => window.matchMedia(reduceMotionQuery).matches, () => false);
-  const drawer = side === 'left';
-  const timings = drawer ? horizonLayout.sidebar : horizonLayout.editSheet;
-  const compactDuration = drawer ? horizonLayout.sidebar.reducedDuration : 0;
-  const displacement = reduce ? {} : sideStyles[side].displacement;
-  const enter = {
-    duration: (reduce ? compactDuration : timings.enterDuration) / 1000,
-    ease: drawer ? horizonEasing.standard : horizonEasing.sheetEnter,
-  } as const;
-  const exit = {
-    duration: (reduce ? compactDuration : timings.exitDuration) / 1000,
-    ease: horizonEasing.standard,
-  } as const;
+  const displacement = reduce ? {} : side === 'right' ? { x: 42 } : sideStyles[side].displacement;
+  const enter = { duration: reduce ? 0 : 0.26, ease: [0.18, 0.8, 0.22, 1] } as const;
+  const exit = { duration: reduce ? 0 : 0.16, ease: [0.4, 0, 0.8, 0.4] } as const;
   const overlay: Variants = {
     open: { opacity: 1, transition: enter },
     closed: { opacity: 0, transition: exit },
   };
   const panel: Variants = {
-    open: { opacity: 1, x: 0, y: 0, transition: reduce ? { ...enter, x: { duration: 0 }, y: { duration: 0 } } : enter },
+    open: { opacity: 1, x: 0, y: 0, transition: enter },
     closed: { opacity: 0, ...displacement, transition: exit },
   };
 
@@ -78,8 +68,8 @@ function SheetContent({ className, children, side = 'right', showCloseButton = t
             className={cn('fixed z-50 flex flex-col gap-4 bg-popover shadow-(--panel-shadow)', sideStyles[side].position, className)}
             variants={panel} initial="closed" animate="open" exit="closed">
             {children}
-            {showCloseButton && <Dialog.Close className="admin-feedback absolute top-4 right-4 inline-grid size-9 place-items-center rounded-full bg-secondary text-secondary-foreground hover:bg-accent">
-              <X className="size-4" aria-hidden /><span className="sr-only">Đóng</span>
+            {showCloseButton && <Dialog.Close data-slot="sheet-close" className="admin-feedback absolute top-4 right-4 inline-grid size-9 place-items-center rounded-full bg-secondary text-secondary-foreground hover:bg-accent">
+              <X size={18} aria-hidden /><span className="sr-only">Đóng</span>
             </Dialog.Close>}
           </motion.div>
         </Dialog.Content>

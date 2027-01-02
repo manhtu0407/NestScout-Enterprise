@@ -1,3 +1,4 @@
+import { initialThemeScript } from '@/lib/theme';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { designLanguageCss } from '@/lib/design-language';
@@ -17,9 +18,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     process.env.NEXT_PUBLIC_ADMIN_SUPABASE_KEY,
   );
   const policy = ["connect-src 'self'" + (environment ? ' ' + environment.url : ''), "object-src 'none'", "base-uri 'none'", "form-action 'self'"].join('; ');
-  return <html lang="vi">
+  return <html lang="vi" suppressHydrationWarning>
     <head>
       {process.env.NODE_ENV === 'production' && <meta httpEquiv="Content-Security-Policy" content={policy} />}
+      <script>{initialThemeScript}</script>
       <style>{designLanguageCss}</style>
     </head>
     <body>{children}</body>

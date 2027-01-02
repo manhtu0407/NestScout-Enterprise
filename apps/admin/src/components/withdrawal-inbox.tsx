@@ -1,3 +1,4 @@
+import { SegmentedGauge } from './segmented-gauge';
 import { useCallback, useState, type FormEvent } from 'react';
 import { toQR } from 'toqr';
 
@@ -36,7 +37,17 @@ export function WithdrawalInbox({ client, request, revision, reload, deny }: {
   if (!load?.value) return <LoadState failed={load?.failed} retry={reload} />;
   const items = load.value.items?.filter(item => item.sandbox && item.synthetic_reconciliation) ?? [];
 
+  const paid = items.filter(item => item.state === 'paid').length;
   return <section className="grid gap-4" aria-label="Hộp thư yêu cầu rút tiền">
+    {!request && items.length > 0 && <section className="ns-chart">
+      <h2 className="admin-section-title">Đối soát thử nghiệm</h2>
+      <div className="ns-worker-summary">
+        <SegmentedGauge share={paid / items.length} caption="Đã đối soát" />
+        <dl>{Object.entries(stateLabel).map(([state, title]) => <div key={state}>
+          <dt>{title}</dt><dd>{items.filter(item => item.state === state).length}</dd>
+        </div>)}</dl>
+      </div>
+    </section>}
     {request ? <a href="#rut-tien" className="w-fit underline">Tất cả yêu cầu rút tiền</a> : null}
     {items.length === 0 ? <p className="rounded-xl border bg-card p-4" role="status">Không có yêu cầu rút tiền thử nghiệm trong danh sách này.</p>
       : items.map(item => request ? <WithdrawalDetails key={item.id} client={client} item={item} reload={reload} />
@@ -74,7 +85,7 @@ function WithdrawalDetails({ client, item, reload }: { client: AdminClient; item
     }
   }
 
-  return <div className="grid gap-4 rounded-xl border bg-card p-4 md:p-6">
+  return <div className="ns-review-detail grid gap-4 rounded-xl border bg-card p-4 md:p-6">
     <h2 className="admin-section-title">{item.worker_name}</h2>
     <p>{stateLabel[item.state]} · {formatAmount.format(BigInt(item.amount))}{item.sandbox ? ' · Thử nghiệm' : ''}</p>
     <dl className="grid gap-2 break-words text-sm sm:grid-cols-2">
@@ -94,21 +105,24 @@ function WithdrawalDetails({ client, item, reload }: { client: AdminClient; item
       {choices.map(choice => <Button key={choice} disabled={busy} variant={change === choice ? 'default' : 'outline'}
         aria-pressed={change === choice} onClick={() => { setChange(choice); setFailure(false); }}>{stateLabel[choice]}</Button>)}
     </div> : null}
-    {change ? <form key={change} onSubmit={submit} className="grid max-w-md gap-2">
-      <label className="grid gap-1">Lý do hoặc nội dung đối soát <Input name="reason" required maxLength={240} disabled={busy} /></label>
-      {item.synthetic_reconciliation && (change === 'paid' || change === 'failed')
-        ? <p role="status">Đối soát dữ liệu thử nghiệm · {item.memo} · {formatAmount.format(BigInt(item.amount))}</p> : null}
-      {change === 'failed' && !item.synthetic_reconciliation ? <label className="grid gap-1">Mã tham chiếu sao kê đã kiểm tra <Input name="statement" required maxLength={100} disabled={busy} /></label> : null}
-      {change === 'paid' && !item.synthetic_reconciliation ? <>
-        <label className="grid gap-1">Mã giao dịch ngân hàng <Input name="transaction" required maxLength={100} disabled={busy} /></label>
-        <label className="grid gap-1">Mã tham chiếu sao kê đã kiểm tra <Input name="statement" required maxLength={100} disabled={busy} /></label>
-        <label className="grid gap-1">Thời gian trên sao kê (giờ Việt Nam) <Input name="bank_time" type="datetime-local" required disabled={busy} /></label>
-        <label className="grid gap-1">Số tiền trên sao kê <Input name="amount" inputMode="numeric" pattern="[1-9][0-9]{0,12}" required disabled={busy} /></label>
-        <label className="grid gap-1">Tài khoản nhận trên sao kê <Input name="account" inputMode="numeric" pattern="[0-9]{6,19}" required disabled={busy} /></label>
-        <label className="grid gap-1">Nội dung trên sao kê <Input name="memo" required maxLength={22} disabled={busy} /></label>
-      </> : null}
-      {failure ? <p role="alert" className="text-destructive">Chưa cập nhật được yêu cầu. Tải lại để kiểm tra trạng thái trước khi thử lại.</p> : null}
-      <Button type="submit" disabled={busy}>Lưu kết quả</Button>
-    </form> : null}
+    {change ? <details key={change} className="ns-disclosure" open>
+      <summary aria-disabled={busy} onClick={event => { if (busy) event.preventDefault(); }}>{stateLabel[change]}</summary>
+      <form key={change} onSubmit={submit} className="grid max-w-md gap-2">
+        <label className="grid gap-1">Lý do hoặc nội dung đối soát <Input name="reason" required maxLength={240} disabled={busy} /></label>
+        {item.synthetic_reconciliation && (change === 'paid' || change === 'failed')
+          ? <p role="status">Đối soát dữ liệu thử nghiệm · {item.memo} · {formatAmount.format(BigInt(item.amount))}</p> : null}
+        {change === 'failed' && !item.synthetic_reconciliation ? <label className="grid gap-1">Mã tham chiếu sao kê đã kiểm tra <Input name="statement" required maxLength={100} disabled={busy} /></label> : null}
+        {change === 'paid' && !item.synthetic_reconciliation ? <>
+          <label className="grid gap-1">Mã giao dịch ngân hàng <Input name="transaction" required maxLength={100} disabled={busy} /></label>
+          <label className="grid gap-1">Mã tham chiếu sao kê đã kiểm tra <Input name="statement" required maxLength={100} disabled={busy} /></label>
+          <label className="grid gap-1">Thời gian trên sao kê (giờ Việt Nam) <Input name="bank_time" type="datetime-local" required disabled={busy} /></label>
+          <label className="grid gap-1">Số tiền trên sao kê <Input name="amount" inputMode="numeric" pattern="[1-9][0-9]{0,12}" required disabled={busy} /></label>
+          <label className="grid gap-1">Tài khoản nhận trên sao kê <Input name="account" inputMode="numeric" pattern="[0-9]{6,19}" required disabled={busy} /></label>
+          <label className="grid gap-1">Nội dung trên sao kê <Input name="memo" required maxLength={22} disabled={busy} /></label>
+        </> : null}
+        {failure ? <p role="alert" className="text-destructive">Chưa cập nhật được yêu cầu. Tải lại để kiểm tra trạng thái trước khi thử lại.</p> : null}
+        <Button type="submit" disabled={busy}>Lưu kết quả</Button>
+      </form>
+    </details> : null}
   </div>;
 }

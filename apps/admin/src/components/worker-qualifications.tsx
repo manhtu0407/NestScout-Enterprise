@@ -1,9 +1,11 @@
 import { useCallback, useState, type FormEvent } from 'react';
 
+import { SelectMenu } from './ui/select-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { AdminClient } from '@/lib/client';
 import { ReadError } from '@/lib/data';
+import { serviceName } from '@/lib/quotes';
 import { formatDate } from '@/lib/labels';
 import {
   decisionVersion, decisionsFor, isQualificationDetail, isQualificationPage, needsReason, qualificationStatuses,
@@ -31,7 +33,7 @@ export function WorkerQualifications({ client, worker, revision, reload, deny }:
   client: AdminClient; worker: string | null; revision: number; reload: () => void; deny: () => void;
 }) {
   return worker ? <QualificationDetailView client={client} worker={worker} revision={revision} reload={reload} deny={deny} />
-    : <div className="grid gap-10">
+    : <div className="ns-reviews grid gap-5">
       <QualificationList client={client} revision={revision} reload={reload} deny={deny} />
       <QualityReview client={client} revision={revision} reload={reload} deny={deny} />
     </div>;
@@ -48,11 +50,11 @@ function QualificationList({ client, revision, reload, deny }: { client: AdminCl
   const load = useRead(`${status}/${revision}`, loader, deny);
   if (load && load.value === null) return <p className="rounded-xl border bg-card p-4" role="status">Tài khoản này chưa được cấp quyền duyệt hồ sơ thợ.</p>;
   return <section className="grid gap-3" aria-label="Hồ sơ thợ chờ duyệt">
-    <label className="flex w-fit items-center gap-2 text-sm">Trạng thái
-      <select aria-label="Lọc trạng thái hồ sơ" value={status} className="h-9 rounded-md border bg-card px-3" onChange={event => setStatus(event.target.value as QualificationStatus)}>
-        {qualificationStatuses.map(item => <option key={item} value={item}>{statusLabel[item]}</option>)}
-      </select>
-    </label>
+    <div className="ns-list-head"><h2 className="admin-section-title">Hồ sơ đăng ký</h2>
+    <label className="flex max-w-full items-center gap-2 text-sm">Trạng thái
+      <SelectMenu label="Lọc trạng thái hồ sơ" value={status} onChange={value => setStatus(value as QualificationStatus)}
+        options={qualificationStatuses.map(item => ({ value: item, label: statusLabel[item] }))} />
+    </label></div>
     {!load?.value ? <LoadState failed={load?.failed} retry={reload} />
       : <QualificationPageList key={`${status}/${revision}`} client={client} first={load.value} status={status} deny={deny} />}
   </section>;
@@ -137,7 +139,7 @@ function Review({ client, detail, reload }: { client: AdminClient; detail: Quali
     }
   }
 
-  return <div className="grid gap-4 rounded-xl border bg-card p-4 md:p-6">
+  return <div className="ns-review-detail grid gap-4 rounded-xl border bg-card p-4 md:p-6">
     <a href="#duyet-ho-so" className="w-fit underline">Tất cả hồ sơ</a>
     <h2 className="admin-section-title">{profile?.display_name ?? 'Chưa có hồ sơ công khai'}</h2>
     <p role="status">{statusLabel[detail.status]} · Phiên bản {detail.profile_version}{detail.submitted_version === null ? '' : ` · Đã gửi phiên bản ${detail.submitted_version}`}</p>
@@ -147,6 +149,9 @@ function Review({ client, detail, reload }: { client: AdminClient; detail: Quali
       <div><dt className="text-muted-foreground">Khu vực</dt><dd>{profile.area} · {profile.radius_km} km</dd></div>
       <div><dt className="text-muted-foreground">Kinh nghiệm</dt><dd>{profile.experience_years} năm</dd></div>
       <div><dt className="text-muted-foreground">Kỹ năng</dt><dd>{profile.skills.join(', ') || '—'}</dd></div>
+      <div className="sm:col-span-2"><dt className="text-muted-foreground">Dịch vụ đăng ký</dt>
+        <dd>{Array.isArray(profile.service_ids) && profile.service_ids.length ? profile.service_ids.map(serviceName).join(', ') : 'Chưa ghi nhận'}</dd>
+      </div>
       <div className="sm:col-span-2"><dt className="text-muted-foreground">Giới thiệu</dt><dd>{profile.about || '—'}</dd></div>
     </dl> : null}
     <section aria-label="Tệp đã tải lên" className="grid gap-2">
@@ -162,11 +167,14 @@ function Review({ client, detail, reload }: { client: AdminClient; detail: Quali
       {decisions.map(item => <Button key={item} disabled={busy} variant={choice === item ? 'default' : 'outline'} aria-pressed={choice === item}
         onClick={() => { setChoice(item); setFailure(undefined); }}>{decisionLabel[item]}</Button>)}
     </div> : null}
-    {choice ? <form key={choice} onSubmit={submit} className="grid max-w-md gap-2">
-      <label className="grid gap-1">Lý do {needsReason(choice) ? '' : '(không bắt buộc)'}
-        <Input name="reason" required={needsReason(choice)} maxLength={500} disabled={busy} /></label>
-      <Button type="submit" disabled={busy}>Xác nhận: {decisionLabel[choice]}</Button>
-    </form> : null}
+    {choice ? <details key={choice} className="ns-disclosure" open>
+      <summary aria-disabled={busy} onClick={event => { if (busy) event.preventDefault(); }}>{decisionLabel[choice]}</summary>
+      <form key={choice} onSubmit={submit} className="grid max-w-md gap-2">
+        <label className="grid gap-1">Lý do {needsReason(choice) ? '' : '(không bắt buộc)'}
+          <Input name="reason" required={needsReason(choice)} maxLength={500} disabled={busy} /></label>
+        <Button type="submit" disabled={busy}>Xác nhận: {decisionLabel[choice]}</Button>
+      </form>
+    </details> : null}
     {failure ? <p role="alert" className="text-destructive">{failure}</p> : null}
     <section aria-label="Lịch sử quyết định" className="grid gap-1">
       <h3 className="font-medium">Lịch sử</h3>

@@ -1,3 +1,6 @@
+import { moneyShare } from '@/lib/chart-share';
+import { SegmentedGauge } from './segmented-gauge';
+import { ArrowUpRight, ChartNoAxesCombined, Wallet, ReceiptText } from '@/components/tallie/section-icons';
 import { StatusTag } from './status-tag';
 
 const metrics = [
@@ -32,12 +35,50 @@ export type FinanceSummaryData = Record<typeof metrics[number][0], string> & {
 const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const count = new Intl.NumberFormat('vi-VN');
 
+type MoneyPair = { title: string; values: [[string, string], [string, string]] };
+
+function MoneyDistribution({ title, values }: MoneyPair) {
+  const amounts = [BigInt(values[0][1]), BigInt(values[1][1])] as const;
+  const share = moneyShare(...amounts);
+  return <section className="ns-chart ns-money-chart">
+    <h3 className="admin-section-title">{title}</h3>
+    <div className="ns-worker-summary">
+      <SegmentedGauge share={share} caption={values[0][0]} />
+      <dl>{values.map(([name, amount]) => <div key={name}>
+        <dt>{name}</dt><dd>{currency.format(BigInt(amount))}</dd>
+      </div>)}</dl>
+    </div>
+    <p className="ns-hint">{share !== undefined ? 'Tỷ trọng theo số tiền của hai nhóm' : amounts.every(n => n === BigInt(0)) ? 'Chưa phát sinh số tiền' : 'Không đủ điều kiện tính tỷ trọng'}</p>
+  </section>;
+}
+
+export function PayoutCharts({ data }: { data: FinanceSummaryData }) {
+  return <div className="ns-worker-overview ns-payout">
+    <MoneyDistribution title="Tiến độ chi trả" values={[['Đã chi trả', data.payout_paid], ['Đang giữ để chi trả', data.payout_pending]]} />
+    <section className="ns-chart ns-payable">
+      <div className="ns-chart-head"><h3 className="admin-section-title">Số dư phải trả thợ</h3><Wallet size={22} aria-hidden /></div>
+      <strong>{currency.format(BigInt(data.worker_payable))}</strong>
+      <a href="#hoa-hong">Xem quyết toán và hoa hồng <ArrowUpRight size={18} aria-hidden /></a>
+    </section>
+  </div>;
+}
+
 export function FinanceSummary({ data }: { data: FinanceSummaryData }) {
-  return <section aria-label={data.sandbox ? 'Sổ quyết toán thử nghiệm' : 'Sổ quyết toán NestScout'} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-    {metrics.map(([key, title]) => <div key={key} className="grid gap-3 rounded-xl border bg-card p-4">
+  return <section aria-label={data.sandbox ? 'Sổ quyết toán thử nghiệm' : 'Sổ quyết toán NestScout'} className="ns-ledger grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <h2 className="ns-group"><ChartNoAxesCombined size={17} aria-hidden />Quyết toán và hoa hồng</h2>
+    {metrics.slice(0, 4).map(([key, title]) => <div key={key} className="grid gap-3 rounded-xl border bg-card p-4">
       <h2 className="text-sm text-muted-foreground">{title}</h2>
       <p className="text-2xl font-semibold tabular-nums">{currency.format(BigInt(data[key]))}</p>
     </div>)}
+    <div className="ns-worker-overview col-span-full">
+      <MoneyDistribution title="Thu hoa hồng" values={[['Đã thu', data.commission_collected], ['Phải thu', data.commission_receivable]]} />
+      <MoneyDistribution title="Cơ cấu chi phí" values={[['Ưu đãi', data.promotion_cost], ['Thưởng thợ', data.reward_cost]]} />
+    </div>
+    <h2 className="ns-group"><Wallet size={17} aria-hidden />Dòng tiền và chi phí</h2>
+    <dl className="ns-money">{metrics.slice(4).filter(([key]) => key !== 'promotion_cost' && key !== 'reward_cost').map(([key, title]) => <div key={key}>
+      <dt>{title}</dt><dd>{currency.format(BigInt(data[key]))}</dd>
+    </div>)}</dl>
+    <h2 className="ns-group"><ReceiptText size={17} aria-hidden />Theo dõi và đối soát</h2>
     <div className="grid gap-3 rounded-xl border bg-card p-4">
       <h2 className="text-sm text-muted-foreground">Giao dịch cần xem xét</h2>
       <p className="text-2xl font-semibold tabular-nums">{count.format(data.payment_exceptions)}</p>

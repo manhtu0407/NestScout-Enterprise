@@ -67,7 +67,14 @@
   body { background-color: var(--background); color: var(--foreground); }
   * { @apply border-border; }
   button:not(:disabled) { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+  :focus-visible { outline: none; }
+  :is(button,a,summary):focus-visible { text-decoration:underline; text-underline-offset:3px; }
+  :is(button,a):focus-visible:has(> :is(svg,.ns-icon):only-child) { outline:2px solid var(--ring); outline-offset:-2px; }
+  :is(button,a,summary,[tabindex]):focus-visible { background-color:color-mix(in srgb,var(--ring) 14%,var(--card)); color:var(--foreground); }
+  :is(input,textarea):focus-visible { border-color:var(--ring); }
+  @media (forced-colors: active) {
+    :focus-visible { outline:2px solid Highlight; outline-offset:-2px; }
+  }
 }
 
 @layer components {
